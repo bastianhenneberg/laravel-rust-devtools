@@ -6,21 +6,22 @@ so it is held to library standards, not application standards.
 
 ## Layout
 
-- `crates/laravel-rust-devtools/` — the published crate.
-- `playground/` — a Laravel for Rust application (Inertia + React) that installs the crate. It is
-  where the crate is built, linted, tested and looked at. Not published.
+- `crates/laravel-rust-devtools/` — the published crate. Its integration tests run against a minimal
+  application defined in `tests/common` (in-memory SQLite, no `.env`), as the framework's package
+  guide recommends. There is no example application and no DevStack in this repository: the
+  toolbar is looked at in connect-manager-rust, which installs it as a path dependency.
 - `.agents/skills/` — agent skills (see Skills below).
 
 ## Commands
 
-- Lint: `cargo clippy --workspace --all-targets -- -D warnings` (the crate only builds together with
-  an app that picks a database driver, so always `--workspace`).
-- Test: `cargo test --workspace`
+- Lint: `cargo clippy --workspace --all-targets --locked -- -D warnings`
+- Test: `cargo test --workspace --locked`
 - Format: `cargo fmt --all`
 - Dependencies: `cargo deny check`
-- Docs: `cargo doc -p laravel-rust-devtools --no-deps`
-- Playground frontend: `npm run types:check`, `npm run check`, `npm run build` in `playground/`.
-- No host dev server. The playground runs in the DevStack (`ai-brain-harness devstack start laravel-rust-devtools`).
+- Docs: `RUSTDOCFLAGS="-D warnings" cargo doc -p laravel-rust-devtools --no-deps`
+- Package: `cargo package -p laravel-rust-devtools --locked` (builds the crate on its own, as
+  crates.io will; it must never need a database driver to compile).
+- No host dev server.
 
 ## Skills
 
@@ -54,10 +55,11 @@ every agent working here, reviewers included.
 - Follow the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/checklist.html), the
   [Pragmatic Rust Guidelines](https://microsoft.github.io/rust-guidelines/) and the
   `rust-best-practices` skill. The Laravel for Rust skills win for anything the framework covers.
-- Lints live in `[workspace.lints]`: no `unsafe`, no `unwrap`/`expect`/`panic!` outside tests, clippy
-  `pedantic`. The crate adds `missing_docs`, `unreachable_pub` and `missing_debug_implementations` in
-  its `lib.rs`. Fix a lint rather than silencing it; when silencing is right, use `#[expect(..)]` with
-  a reason.
+- Lints live in `[workspace.lints]` (the Pragmatic Rust Guidelines' set from M-STATIC-VERIFICATION,
+  plus: no `unsafe`, no `unwrap`/`expect`/`panic!`/`todo!` outside tests, no `#[allow]`). The crate
+  adds `missing_docs`, `unreachable_pub`, `clippy::missing_errors_doc` and
+  `clippy::must_use_candidate` in its `lib.rs`. Fix a lint rather than silencing it; when silencing
+  is right, use `#[expect(.., reason = "..")]`.
 - Small public surface: `pub(crate)` wherever possible, `#[non_exhaustive]` where growth is expected,
   every public item documented with an example that compiles (doctest).
 - Own error types, never `String` errors. No panics in library code.
@@ -81,6 +83,6 @@ every agent working here, reviewers included.
 ## Definition of done
 
 - Every endpoint is tested: disabled, foreign network, invalid input, success.
-- A visual E2E check in the playground (DevStack): desktop and 1170×2532, German and English, light
-  and dark. Look at the screenshots yourself.
+- A visual E2E check in connect-manager-rust's DevStack, by its E2E rules: desktop and 1170×2532,
+  German and English, light and dark. Look at the screenshots yourself.
 - A fresh reviewer checks each step against the rules above before the next step starts.

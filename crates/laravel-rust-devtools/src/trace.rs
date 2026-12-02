@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 
 /// The fields a span or log line carried, by name.
 ///
-/// Values are JSON values: strings, numbers and booleans as `tracing` recorded them.
+/// Values are JSON values: strings, numbers and booleans as `tracing` recorded them. They are
+/// [`serde_json::Value`]s, so `serde_json` 1.x is part of this crate's public API.
 ///
 /// ```
 /// use laravel_rust_devtools::Trace;
@@ -30,20 +31,26 @@ pub type Fields = BTreeMap<String, serde_json::Value>;
 /// ```
 /// use laravel_rust_devtools::TraceId;
 ///
-/// let id = TraceId::new();
+/// let id = TraceId::generate();
 /// let text = id.to_string();
 ///
 /// assert_eq!(text.len(), 32);
 /// assert_eq!(text.parse::<TraceId>(), Ok(id));
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TraceId(u128);
 
 impl TraceId {
     /// A new ID: the current time in milliseconds, then the process ID, then a counter, so two
     /// processes writing to the same history never collide.
+    ///
+    /// ```
+    /// use laravel_rust_devtools::TraceId;
+    ///
+    /// assert!(TraceId::generate() < TraceId::generate());
+    /// ```
     #[must_use]
-    pub fn new() -> Self {
+    pub fn generate() -> Self {
         static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
         let millis = SystemTime::now()
@@ -55,9 +62,9 @@ impl TraceId {
     }
 }
 
-impl Default for TraceId {
-    fn default() -> Self {
-        Self::new()
+impl fmt::Debug for TraceId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "TraceId({self})")
     }
 }
 
@@ -220,7 +227,8 @@ pub enum Level {
 #[non_exhaustive]
 pub struct SpanRecord {
     /// The index of the span that contains this one in [`Trace::spans`]; `None` when the trace's own
-    /// work contains it directly.
+    /// work contains it directly. A span the trace left out, for its limits or its `TRACE` level,
+    /// passes its place to what it contains: they point to the nearest recorded span around it.
     pub parent: Option<usize>,
     /// What the span measured.
     pub kind: SpanKind,
@@ -263,7 +271,8 @@ pub struct LogRecord {
     /// The line's message.
     pub message: String,
     /// The index of the span the line was written in, in [`Trace::spans`]; `None` for the trace's
-    /// own work.
+    /// own work. A line written in a span the trace left out points to the nearest recorded span
+    /// around it.
     pub span: Option<usize>,
     /// The line's other fields.
     pub fields: Fields,
@@ -451,8 +460,8 @@ mod tests {
 
     #[test]
     fn ids_are_ordered_by_time_and_unique() {
-        let first = TraceId::new();
-        let second = TraceId::new();
+        let first = TraceId::generate();
+        let second = TraceId::generate();
 
         assert!(first < second);
         assert_ne!(first, second);
@@ -460,7 +469,7 @@ mod tests {
 
     #[test]
     fn an_id_reads_back_what_it_writes() {
-        let id = TraceId::new();
+        let id = TraceId::generate();
 
         assert_eq!(id.to_string().parse::<TraceId>(), Ok(id));
     }
@@ -481,7 +490,7 @@ mod tests {
     #[test]
     fn a_trace_survives_json() {
         let trace = Trace {
-            id: TraceId::new(),
+            id: TraceId::generate(),
             kind: TraceKind::Request,
             name: "GET /orders".to_owned(),
             started_at: UNIX_EPOCH + Duration::from_millis(1_764_700_000_123),

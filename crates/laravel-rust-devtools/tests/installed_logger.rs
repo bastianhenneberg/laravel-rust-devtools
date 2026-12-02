@@ -12,7 +12,7 @@ use laravel_rust_devtools::{Collector, MemoryStore, SpanKind, Store};
 #[test]
 fn the_logger_s_layer_records_requests() {
     let store = Arc::new(MemoryStore::new(10));
-    let collector = Collector::new(Arc::clone(&store) as Arc<dyn Store>);
+    let collector = Collector::new(Arc::clone(&store));
     let app = common::configure()
         .with_envs([("RUST_LOG", "warn")])
         .with_logging(move |logging, _| {

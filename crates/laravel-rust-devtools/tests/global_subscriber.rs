@@ -23,7 +23,7 @@ fn store() -> &'static MemoryStore {
 
     STORE.get_or_init(|| {
         let store = Arc::new(MemoryStore::new(1_000));
-        let collector = Collector::new(Arc::clone(&store) as Arc<dyn Store>);
+        let collector = Collector::new(Arc::clone(&store));
         tracing::subscriber::set_global_default(tracing_subscriber::registry().with(collector)).unwrap();
         store
     })
@@ -78,6 +78,10 @@ fn create() -> Application {
                     tracing::info!("one transaction");
                     Ok("transaction")
                 });
+                route.get("/literal", async || -> laravel::Result<&'static str> {
+                    db::query!("SELECT 'top-secret-literal'").statement().await?;
+                    Ok("literal")
+                });
                 route.get("/background", async || -> laravel::Result<&'static str> {
                     laravel::task::background(async {
                         RELEASE_BACKGROUND.notified().await;
@@ -118,10 +122,9 @@ fn parallel_requests_keep_their_own_spans_and_lines() {
     assert_eq!(queries.len(), 20);
     for trace in &queries {
         assert_eq!(names(trace), ["SELECT"]);
-        let own: Vec<_> = trace.logs.iter().filter(|log| log.target != "sqlx::query").collect();
-        assert_eq!(own.len(), 2, "{:#?}", trace.logs);
-        assert_eq!(own[0].message, "one query");
-        assert_eq!(own[1].target, "laravel::request");
+        assert_eq!(trace.logs.len(), 2, "{:#?}", trace.logs);
+        assert_eq!(trace.logs[0].message, "one query");
+        assert_eq!(trace.logs[1].target, "laravel::request");
     }
 
     let transactions = traces("GET /parallel/transaction");
@@ -130,6 +133,24 @@ fn parallel_requests_keep_their_own_spans_and_lines() {
         assert_eq!(names(trace), ["BEGIN", "SELECT", "COMMIT"]);
         assert!(trace.logs.iter().any(|log| log.message == "one transaction"));
     }
+}
+
+#[test]
+fn a_query_s_literals_stay_out_of_the_trace() {
+    store();
+    runtime().block_on(async {
+        create().get("/literal").await.assert_ok();
+    });
+
+    let [trace] = traces("GET /literal").try_into().unwrap();
+    assert_eq!(trace.spans[0].fields["db.query.text"], "SELECT ?");
+    // sqlx writes its own line for each query, on SQLite's worker thread, with the SQL as written.
+    assert!(
+        trace.logs.iter().all(|log| !log.target.starts_with("sqlx")),
+        "{:#?}",
+        trace.logs
+    );
+    assert!(!serde_json::to_string(&trace).unwrap().contains("top-secret-literal"));
 }
 
 #[test]

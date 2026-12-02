@@ -23,11 +23,21 @@ use crate::trace::{Trace, TraceId, TraceSummary};
 pub trait Store: fmt::Debug + Send + Sync {
     /// Keep a finished trace, dropping the oldest when the store is full.
     ///
+    /// The [`Collector`](crate::Collector) calls it; an application rarely does.
+    ///
     /// The work that produced the trace has already ended, but the caller may still be on its
     /// thread: a store that writes somewhere slow hands the trace on rather than waiting.
     fn put(&self, trace: Trace);
 
     /// Summaries of the kept traces, the most recent first.
+    ///
+    /// ```
+    /// use laravel_rust_devtools::{Store, StoreError};
+    ///
+    /// fn names(store: &dyn Store) -> Result<Vec<String>, StoreError> {
+    ///     Ok(store.list()?.into_iter().map(|summary| summary.name).collect())
+    /// }
+    /// ```
     ///
     /// # Errors
     ///
@@ -36,6 +46,17 @@ pub trait Store: fmt::Debug + Send + Sync {
 
     /// The trace with this ID, if the store still keeps it.
     ///
+    /// ```
+    /// use laravel_rust_devtools::{MemoryStore, Store, TraceId};
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let store = MemoryStore::new(100);
+    /// let id: TraceId = "0000019ad5c3e1f20000000000000001".parse()?;
+    ///
+    /// assert_eq!(store.get(id)?, None);
+    /// # Ok(()) }
+    /// ```
+    ///
     /// # Errors
     ///
     /// Returns an error when the store can't be read.
@@ -43,10 +64,39 @@ pub trait Store: fmt::Debug + Send + Sync {
 
     /// Forget every trace.
     ///
+    /// ```
+    /// use laravel_rust_devtools::{MemoryStore, Store};
+    ///
+    /// # fn main() -> Result<(), laravel_rust_devtools::StoreError> {
+    /// let store = MemoryStore::new(100);
+    /// store.clear()?;
+    /// # Ok(()) }
+    /// ```
+    ///
     /// # Errors
     ///
     /// Returns an error when the store can't be written.
     fn clear(&self) -> Result<(), StoreError>;
+}
+
+/// A shared store, so a [`Collector`](crate::Collector) can record into a store that the
+/// application reads.
+impl<S: Store + ?Sized> Store for std::sync::Arc<S> {
+    fn put(&self, trace: Trace) {
+        (**self).put(trace);
+    }
+
+    fn list(&self) -> Result<Vec<TraceSummary>, StoreError> {
+        (**self).list()
+    }
+
+    fn get(&self, id: TraceId) -> Result<Option<Trace>, StoreError> {
+        (**self).get(id)
+    }
+
+    fn clear(&self) -> Result<(), StoreError> {
+        (**self).clear()
+    }
 }
 
 /// Why a [`Store`] couldn't read or write its traces.
@@ -106,6 +156,12 @@ pub struct MemoryStore {
 
 impl MemoryStore {
     /// A store that keeps the `capacity` most recent traces, and at least one.
+    ///
+    /// ```
+    /// use laravel_rust_devtools::MemoryStore;
+    ///
+    /// assert_eq!(MemoryStore::new(0).capacity(), 1);
+    /// ```
     #[must_use]
     pub fn new(capacity: usize) -> Self {
         let capacity = capacity.max(1);
@@ -117,6 +173,12 @@ impl MemoryStore {
     }
 
     /// How many traces the store keeps.
+    ///
+    /// ```
+    /// use laravel_rust_devtools::MemoryStore;
+    ///
+    /// assert_eq!(MemoryStore::new(100).capacity(), 100);
+    /// ```
     #[must_use]
     pub fn capacity(&self) -> usize {
         self.capacity
@@ -161,7 +223,7 @@ mod tests {
 
     fn trace(name: &str) -> Trace {
         Trace {
-            id: TraceId::new(),
+            id: TraceId::generate(),
             kind: TraceKind::Request,
             name: name.to_owned(),
             started_at: SystemTime::now(),
@@ -210,7 +272,7 @@ mod tests {
         store.put(trace("GET /b"));
 
         assert_eq!(store.get(id).unwrap(), Some(wanted));
-        assert_eq!(store.get(TraceId::new()).unwrap(), None);
+        assert_eq!(store.get(TraceId::generate()).unwrap(), None);
     }
 
     #[test]

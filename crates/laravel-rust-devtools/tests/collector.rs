@@ -1,5 +1,9 @@
 //! The collector against the framework's real spans: what a request, its queries, cache calls, log
 //! lines and the application's own spans become.
+//!
+//! Each test records with its own subscriber on its own thread (`set_default`), so tests can run
+//! side by side. That subscriber doesn't see other threads, such as SQLite's worker:
+//! `global_subscriber.rs` covers what happens there.
 
 mod common;
 
@@ -83,7 +87,7 @@ fn create() -> Application {
 /// Record into a fresh store on this test's thread, which runs the whole test.
 fn recording(limits: Limits) -> (Arc<MemoryStore>, DefaultGuard) {
     let store = Arc::new(MemoryStore::new(10));
-    let collector = Collector::new(Arc::clone(&store) as Arc<dyn Store>).with_limits(limits);
+    let collector = Collector::new(Arc::clone(&store)).with_limits(limits);
     let guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(collector));
 
     (store, guard)
@@ -211,7 +215,7 @@ async fn trace_level_spans_are_left_out_but_not_what_they_contain(app: Applicati
 
 #[laravel::test(app = create)]
 async fn limits_cap_a_trace_and_count_what_they_left_out(app: Application) {
-    let (store, _recording) = recording(Limits::default().spans(2).logs(3));
+    let (store, _recording) = recording(Limits::default().with_spans(2).with_logs(3));
 
     app.get("/queries").await.assert_ok();
 
@@ -225,7 +229,7 @@ async fn limits_cap_a_trace_and_count_what_they_left_out(app: Application) {
 
 #[laravel::test(app = create)]
 async fn a_long_value_is_cut_to_the_limit(app: Application) {
-    let (store, _recording) = recording(Limits::default().value_len(10));
+    let (store, _recording) = recording(Limits::default().with_value_len(10));
 
     app.get("/long").await.assert_ok();
 
@@ -257,6 +261,27 @@ async fn a_failed_request_and_its_query_are_marked(app: Application) {
     assert!(trace.failed);
     assert_eq!(names(&trace), ["SELECT missing"]);
     assert!(trace.spans[0].failed);
+}
+
+#[test]
+fn a_request_whose_client_left_takes_the_status_of_its_line() {
+    let (store, _recording) = recording(Limits::default());
+
+    // The framework leaves the span's status empty when the client leaves before the response, and
+    // writes the line with nginx's 499.
+    let request = tracing::info_span!(
+        target: "laravel::request",
+        "request",
+        method = "GET",
+        path = "/gone",
+        http.response.status_code = tracing::field::Empty,
+    );
+    request
+        .in_scope(|| tracing::info!(target: "laravel::request", status = 499_u16, duration_ms = 1.5, "GET /gone 499"));
+
+    let trace = the_trace(&store);
+    assert_eq!(trace.name, "GET /gone");
+    assert_eq!(trace.status, Some(499));
 }
 
 #[laravel::test(app = create)]

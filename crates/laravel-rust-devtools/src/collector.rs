@@ -20,8 +20,8 @@ use crate::trace::{Dropped, Fields, Level, LogRecord, SpanKind, SpanRecord, Trac
 /// ```
 /// use laravel_rust_devtools::Limits;
 ///
-/// let limits = Limits::default().spans(5_000).logs(1_000);
-/// assert_eq!(limits.max_spans(), 5_000);
+/// let limits = Limits::default().with_spans(5_000).with_logs(1_000);
+/// assert_eq!(limits.spans(), 5_000);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -43,41 +43,71 @@ impl Default for Limits {
 
 impl Limits {
     /// Keep at most `spans` spans per trace.
+    ///
+    /// ```
+    /// # use laravel_rust_devtools::Limits;
+    /// assert_eq!(Limits::default().with_spans(10).spans(), 10);
+    /// ```
     #[must_use]
-    pub fn spans(mut self, spans: usize) -> Self {
+    pub fn with_spans(mut self, spans: usize) -> Self {
         self.spans = spans;
         self
     }
 
     /// Keep at most `logs` log lines per trace.
+    ///
+    /// ```
+    /// # use laravel_rust_devtools::Limits;
+    /// assert_eq!(Limits::default().with_logs(10).logs(), 10);
+    /// ```
     #[must_use]
-    pub fn logs(mut self, logs: usize) -> Self {
+    pub fn with_logs(mut self, logs: usize) -> Self {
         self.logs = logs;
         self
     }
 
     /// Cut a field's text after `bytes` bytes, at a character boundary.
+    ///
+    /// ```
+    /// # use laravel_rust_devtools::Limits;
+    /// assert_eq!(Limits::default().with_value_len(256).value_len(), 256);
+    /// ```
     #[must_use]
-    pub fn value_len(mut self, bytes: usize) -> Self {
+    pub fn with_value_len(mut self, bytes: usize) -> Self {
         self.value_len = bytes;
         self
     }
 
     /// The most spans a trace keeps.
+    ///
+    /// ```
+    /// # use laravel_rust_devtools::Limits;
+    /// assert_eq!(Limits::default().spans(), 1_000);
+    /// ```
     #[must_use]
-    pub fn max_spans(&self) -> usize {
+    pub fn spans(&self) -> usize {
         self.spans
     }
 
     /// The most log lines a trace keeps.
+    ///
+    /// ```
+    /// # use laravel_rust_devtools::Limits;
+    /// assert_eq!(Limits::default().logs(), 500);
+    /// ```
     #[must_use]
-    pub fn max_logs(&self) -> usize {
+    pub fn logs(&self) -> usize {
         self.logs
     }
 
     /// The longest field text a trace keeps, in bytes.
+    ///
+    /// ```
+    /// # use laravel_rust_devtools::Limits;
+    /// assert_eq!(Limits::default().value_len(), 4 * 1024);
+    /// ```
     #[must_use]
-    pub fn max_value_len(&self) -> usize {
+    pub fn value_len(&self) -> usize {
         self.value_len
     }
 }
@@ -85,9 +115,15 @@ impl Limits {
 /// A `tracing` layer that records each request, console command, queued job, scheduled task,
 /// workflow step and tick as a [`Trace`] and puts it in a [`Store`] when the work ends.
 ///
-/// It records the spans and log lines inside each unit of work, at `DEBUG` and above. Spans outside
-/// any unit of work, such as a queue worker polling for jobs, aren't recorded. Fields whose name
-/// suggests a secret, such as `password` or `token`, are recorded as `[masked]`.
+/// It records the spans and log lines inside each unit of work, at `DEBUG` and above: the
+/// framework's, the application's and its packages'. It leaves out what the libraries under the
+/// framework write, such as `sqlx` or `hyper`: their lines repeat the framework's, and `sqlx`'s
+/// carry a query's SQL with its literals, which the framework's own query spans leave out. Spans
+/// outside any unit of work, such as a queue worker polling for jobs, aren't recorded.
+///
+/// Fields whose name suggests a secret, such as `password`, `x-api-key` or `session_id`, are
+/// recorded as `[masked]`. Masking goes by name: a secret in a log line's message, or in the value
+/// of a field with an ordinary name, is recorded as it was written.
 ///
 /// ```no_run
 /// use std::sync::Arc;
@@ -106,15 +142,37 @@ pub struct Collector {
 
 impl Collector {
     /// A collector that puts finished traces in `store`, within the default [`Limits`].
+    ///
+    /// To read the traces while the collector records them, pass an `Arc` of the store and keep a
+    /// clone.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use laravel_rust_devtools::{Collector, MemoryStore, Store};
+    ///
+    /// let store = Arc::new(MemoryStore::new(100));
+    /// let collector = Collector::new(store.clone());
+    /// # let _ = (collector, store.list());
+    /// ```
     #[must_use]
-    pub fn new(store: Arc<dyn Store>) -> Self {
+    pub fn new(store: impl Store + 'static) -> Self {
         Self {
-            store,
+            store: Arc::new(store),
             limits: Limits::default(),
         }
     }
 
     /// Record within `limits` instead of the default ones.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use laravel_rust_devtools::{Collector, Limits, MemoryStore};
+    ///
+    /// let collector = Collector::new(Arc::new(MemoryStore::new(100))).with_limits(Limits::default().with_spans(200));
+    /// # let _ = collector;
+    /// ```
     #[must_use]
     pub fn with_limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
@@ -131,6 +189,41 @@ const SCHEDULE: &str = "laravel::schedule";
 const WORKFLOW: &str = "laravel::workflow";
 const TICK: &str = "laravel::tick";
 const UNTRACED: &str = "laravel::untraced";
+
+/// Libraries under the framework whose lines and spans a trace leaves out. Their lines repeat
+/// what the framework records, and `sqlx`'s carry a query's literals.
+const LIBRARIES: &[&str] = &[
+    "sqlx",
+    "hyper",
+    "hyper_util",
+    "h2",
+    "tower",
+    "tower_http",
+    "axum",
+    "tokio",
+    "mio",
+    "runtime",
+    "rustls",
+    "reqwest",
+    "want",
+    "redis",
+    "lettre",
+    "minijinja",
+    "tungstenite",
+    "opentelemetry",
+    "aws_config",
+    "aws_runtime",
+    "aws_sdk_s3",
+    "aws_sdk_sqs",
+    "aws_smithy_runtime",
+    "aws_smithy_http_client",
+];
+
+fn from_library(metadata: &Metadata<'_>) -> bool {
+    let target = metadata.target();
+    let crate_name = target.split_once("::").map_or(target, |(crate_name, _)| crate_name);
+    LIBRARIES.contains(&crate_name)
+}
 
 fn work(metadata: &Metadata<'_>) -> Option<TraceKind> {
     match (metadata.target(), metadata.name()) {
@@ -179,8 +272,9 @@ struct Building {
     kind: TraceKind,
     /// The name of the work's span, for work that doesn't name itself.
     span_name: &'static str,
-    /// Whether the trace went to the store. Detached tasks can keep the work's span open after the
-    /// work ended; what they do later isn't part of it.
+    /// Whether the trace went to the store. Work started in the background, such as with
+    /// `laravel::task::background`, keeps the request's span open after the response; what it does
+    /// later isn't part of the request.
     finished: bool,
     started: Instant,
     started_at: SystemTime,
@@ -216,7 +310,9 @@ where
         } else {
             match span.parent().as_ref().and_then(|parent| place_of(parent)) {
                 Some(Located::Untraced) => Some(Place::Untraced),
-                Some(Located::In { trace, parent }) if *metadata.level() > tracing::Level::DEBUG => {
+                Some(Located::In { trace, parent })
+                    if *metadata.level() > tracing::Level::DEBUG || from_library(metadata) =>
+                {
                     Some(Place::Hidden { trace, parent })
                 }
                 Some(Located::In { trace, parent }) => Some(self.open(attrs, metadata, trace, parent)),
@@ -245,13 +341,33 @@ where
 
     fn on_event(&self, event: &Event<'_>, ctx: Context<'_, S>) {
         let metadata = event.metadata();
-        if *metadata.level() > tracing::Level::DEBUG {
+        if *metadata.level() > tracing::Level::DEBUG || from_library(metadata) {
             return;
         }
         let Some(span) = ctx.event_span(event) else { return };
         let Some(Located::In { trace, parent }) = place_of(&span) else {
             return;
         };
+
+        // The framework writes a request's line once the response has been sent, and ends the
+        // request there, as it does for its OpenTelemetry span: work the request started in the
+        // background holds the request's span until that work is done.
+        let ends_request =
+            parent.is_none() && metadata.target() == REQUEST && metadata.fields().field("duration_ms").is_some();
+
+        let mut building = lock(&trace);
+        if building.finished {
+            return;
+        }
+        let ends_request = ends_request && building.kind == TraceKind::Request;
+        let has_room = building.logs.len() < self.limits.logs;
+        if !has_room {
+            building.dropped.logs += 1;
+            if !ends_request {
+                return;
+            }
+        }
+        drop(building);
 
         let mut fields = Fields::new();
         let mut message = None;
@@ -265,14 +381,14 @@ where
         if building.finished {
             return;
         }
-        // The framework writes a request's line when the response has been sent, and ends the
-        // request there: a detached task, such as a transaction's commit, may hold its span longer.
-        let ends_request = building.kind == TraceKind::Request
-            && parent.is_none()
-            && metadata.target() == REQUEST
-            && fields.contains_key("duration_ms");
-
-        if building.logs.len() < self.limits.logs {
+        if ends_request && let Some(status) = fields.get("status").cloned() {
+            // A client that left before the response leaves the span without a status.
+            building
+                .fields
+                .entry("http.response.status_code".to_owned())
+                .or_insert(status);
+        }
+        if has_room {
             let at = building.started.elapsed();
             building.logs.push(LogRecord {
                 at,
@@ -282,8 +398,6 @@ where
                 span: parent,
                 fields,
             });
-        } else {
-            building.dropped.logs += 1;
         }
 
         if ends_request {
@@ -355,7 +469,7 @@ impl Collector {
         attributes.record(&mut Recorder::new(&mut fields, self.limits));
 
         Building {
-            id: TraceId::new(),
+            id: TraceId::generate(),
             kind,
             span_name: attributes.metadata().name(),
             finished: false,
@@ -481,7 +595,8 @@ fn level(metadata: &Metadata<'_>) -> Level {
     }
 }
 
-/// Words in a field's name that mark its value as a secret.
+/// Words in a field's name that mark its value as a secret, compared without case, and with `-`
+/// and `.` counting as `_`, so `X-Api-Key` and `api.key` match `api_key`.
 const SECRETS: &[&str] = &[
     "password",
     "passwd",
@@ -489,6 +604,8 @@ const SECRETS: &[&str] = &[
     "token",
     "authorization",
     "cookie",
+    "session",
+    "signature",
     "api_key",
     "apikey",
     "private_key",
@@ -498,8 +615,22 @@ const SECRETS: &[&str] = &[
 const MASKED: &str = "[masked]";
 
 fn is_secret(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    SECRETS.iter().any(|secret| name.contains(secret))
+    let name = name.as_bytes();
+    SECRETS.iter().any(|secret| {
+        name.windows(secret.len()).any(|window| {
+            window
+                .iter()
+                .zip(secret.bytes())
+                .all(|(&byte, wanted)| normalized(byte) == wanted)
+        })
+    })
+}
+
+fn normalized(byte: u8) -> u8 {
+    match byte {
+        b'-' | b'.' => b'_',
+        _ => byte.to_ascii_lowercase(),
+    }
 }
 
 /// Records `tracing` fields as JSON values, within the limits, masking secrets.
@@ -592,6 +723,12 @@ mod tests {
             "x-csrf-token",
             "Authorization",
             "cookie",
+            "x-api-key",
+            "api-key",
+            "api.key",
+            "private-key",
+            "session_id",
+            "signature",
         ] {
             assert!(is_secret(name), "{name}");
         }

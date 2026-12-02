@@ -4,8 +4,8 @@
 all-features = true
 
 [advisories]
-# Unmaintained crates deep in the tree are reported, but only our direct ones fail the build...
-unmaintained = "workspace"
+# Unmaintained crates fail the check anywhere in the tree, not only our direct dependencies.
+unmaintained = "all"
 yanked = "deny"
 
 [licenses]

@@ -117,15 +117,24 @@ impl Limits {
 ///
 /// It records the spans and log lines inside each unit of work, at `DEBUG` and above, that come
 /// from the framework (targets under `laravel::`) or from the application's own code: its crates
-/// and the packages it builds from a path, but no crate it downloads from a registry or Git. So the
-/// libraries under the framework stay out, whichever there are: `sqlx`'s lines, for one, carry a
-/// query's SQL with its literals, which the framework's query spans leave out. Lines that come
-/// through the `log` crate are judged by the target and file they were written with. To record a
-/// downloaded package too, name it with [`with_crates`](Self::with_crates). Spans outside any unit
-/// of work, such as a queue worker polling for jobs, aren't recorded.
+/// and the packages it builds from a path. Lines that come through the `log` crate are judged by
+/// the target and file they were written with, and a line that names no file is left out. Spans
+/// outside any unit of work, such as a queue worker polling for jobs, aren't recorded.
 ///
-/// What a mail or SMS says stays out: the framework's `log` mailer writes each mail's recipients,
-/// subject and text, and the trace keeps only its ID.
+/// The libraries under the framework stay out, in two ways:
+///
+/// - Libraries whose lines carry values are never recorded, wherever their sources are and even
+///   when named with [`with_crates`](Self::with_crates): `sqlx` and its `sqlx_*` drivers, whose
+///   lines carry a query's SQL with its literals, and `lettre`, whose lines carry the SMTP
+///   conversation.
+/// - The rest are told apart by where Cargo keeps their sources: a crate from a registry or Git.
+///   A build that keeps them elsewhere, such as `cargo vendor`, Nix or `--remap-path-prefix`, records
+///   their lines too. To record a downloaded package, name it with
+///   [`with_crates`](Self::with_crates).
+///
+/// What a mail, SMS or broadcast says stays out: the framework's `log` mailer writes each mail's
+/// recipients, subject and text, and the trace keeps only its ID. A failed mailer's error is
+/// recorded as `[masked]`, since the provider's answer may name the recipients.
 ///
 /// Fields whose name suggests a secret, such as `password`, `x-api-key` or `session_id`, are
 /// recorded as `[masked]`. Masking goes by name: a secret in a log line's message, or in the value
@@ -190,6 +199,10 @@ impl Collector {
     /// Also record the spans and lines of these downloaded crates, such as packages the
     /// application installed from crates.io. Names may be written with `-` or `_`.
     ///
+    /// A line belongs to a crate by its target's first part, which is the crate's name unless the
+    /// crate sets targets of its own: name those instead. Libraries whose lines carry values, such
+    /// as `sqlx`, stay out even when named.
+    ///
     /// ```
     /// use std::sync::Arc;
     ///
@@ -215,12 +228,23 @@ impl Collector {
             return true;
         }
         let crate_name = target.split_once("::").map_or(target, |(crate_name, _)| crate_name);
+        if carries_values(crate_name) {
+            return false;
+        }
         if self.crates.iter().any(|name| name == crate_name) {
             return true;
         }
 
         file.is_some_and(|file| !downloaded(file))
     }
+}
+
+/// Whether a library's lines carry values: SQL with its literals, or a mail's SMTP conversation.
+///
+/// This list keeps values out of a trace, whatever the build. Where a library's sources are only
+/// keeps out noise: a build that moves them, such as `cargo vendor`, defeats it.
+fn carries_values(crate_name: &str) -> bool {
+    matches!(crate_name, "sqlx" | "lettre") || crate_name.starts_with("sqlx_")
 }
 
 /// Whether `file` belongs to a crate Cargo downloaded: from a registry, such as crates.io, or from
@@ -246,16 +270,34 @@ const WORKFLOW: &str = "laravel::workflow";
 const TICK: &str = "laravel::tick";
 const UNTRACED: &str = "laravel::untraced";
 
-/// What a mail or SMS line may keep: which message it was, never what it says or to whom.
-const MESSAGE_FIELDS: &[&str] = &[
-    "id",
-    "mailer",
-    "sender",
-    "failover",
-    "provider_id",
-    "attachments",
-    "error",
-];
+/// The fields a line may keep when its target writes what a message says, and to whom.
+#[derive(Clone, Copy)]
+struct Kept {
+    fields: &'static [&'static str],
+    /// Kept as `[masked]`: that there was one, not what it said.
+    masked: &'static [&'static str],
+}
+
+/// Mail and SMS lines keep which message it was. A failed mailer's error may quote the provider's
+/// answer, which can name the recipients.
+const MESSAGE: Kept = Kept {
+    fields: &["id", "mailer", "sender", "failover", "provider_id", "attachments"],
+    masked: &["error"],
+};
+
+/// The `log` broadcaster's lines keep which event went where, not its payload or socket.
+const BROADCAST: Kept = Kept {
+    fields: &["event", "channels"],
+    masked: &[],
+};
+
+fn kept(target: &str) -> Option<Kept> {
+    match target {
+        "laravel::mail" | "laravel::sms" => Some(MESSAGE),
+        "laravel::events::broadcast" => Some(BROADCAST),
+        _ => None,
+    }
+}
 
 fn work(metadata: &Metadata<'_>) -> Option<TraceKind> {
     match (metadata.target(), metadata.name()) {
@@ -422,7 +464,7 @@ where
             fields: &mut fields,
             message: Some(&mut message),
             limits: self.limits,
-            only: matches!(target, "laravel::mail" | "laravel::sms").then_some(MESSAGE_FIELDS),
+            only: kept(target),
             skip_log: bridged.is_some(),
         });
 
@@ -711,7 +753,7 @@ struct Recorder<'a> {
     message: Option<&'a mut Option<String>>,
     limits: Limits,
     /// The only fields to keep, if not all.
-    only: Option<&'static [&'static str]>,
+    only: Option<Kept>,
     /// Leave out the `log.*` fields that carry a `log` line's origin.
     skip_log: bool,
 }
@@ -732,14 +774,20 @@ impl<'a> Recorder<'a> {
         if self.skip_log && name.starts_with("log.") {
             return false;
         }
-        self.only.is_none_or(|only| name == "message" || only.contains(&name))
+        self.only
+            .is_none_or(|kept| name == "message" || kept.fields.contains(&name) || kept.masked.contains(&name))
     }
 
     fn insert(&mut self, field: &Field, value: serde_json::Value) {
         if !self.keeps(field) {
             return;
         }
-        let value = if is_secret(field.name()) { MASKED.into() } else { value };
+        let masked = self.only.is_some_and(|kept| kept.masked.contains(&field.name()));
+        let value = if masked || is_secret(field.name()) {
+            MASKED.into()
+        } else {
+            value
+        };
         self.fields.insert(field.name().to_owned(), value);
     }
 
@@ -857,6 +905,7 @@ mod tests {
         assert!(collector.admits("laravel::db", Some(REGISTRY)));
         assert!(collector.admits("app::orders", Some("src/orders.rs")));
         assert!(!collector.admits("sqlx::query", Some(REGISTRY)));
+        assert!(!collector.admits("lettre::transport", Some(REGISTRY)));
         assert!(!collector.admits("app::orders", None));
     }
 
@@ -866,6 +915,25 @@ mod tests {
 
         assert!(collector.admits("laravel_rust_permissions::check", Some(REGISTRY)));
         assert!(!collector.admits("laravel_rust_other", Some(REGISTRY)));
+    }
+
+    #[test]
+    fn libraries_that_carry_values_stay_out_wherever_their_sources_are() {
+        let collector = Collector::new(MemoryStore::new(1)).with_crates(["sqlx", "sqlx-postgres", "lettre"]);
+
+        for (target, file) in [
+            ("sqlx::query", "/app/vendor/sqlx-core-0.8.6/src/logger.rs"),
+            (
+                "sqlx_postgres::connection",
+                "/deps/sqlx-postgres-0.8.6/src/connection.rs",
+            ),
+            ("sqlx", "external/crates__sqlx-core-0.8.6/src/lib.rs"),
+            ("lettre::transport::smtp", "src/main.rs"),
+        ] {
+            assert!(!collector.admits(target, Some(file)), "{target}");
+        }
+        assert!(!collector.admits("sqlx_app::orders", Some("src/orders.rs")));
+        assert!(collector.admits("sqlxtra::orders", Some("src/orders.rs")));
     }
 
     #[test]

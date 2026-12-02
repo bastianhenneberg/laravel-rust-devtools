@@ -264,6 +264,51 @@ async fn a_failed_request_and_its_query_are_marked(app: Application) {
 }
 
 #[test]
+fn a_failed_mailer_s_error_is_masked() {
+    let (store, _recording) = recording(Limits::default());
+
+    let request = tracing::info_span!(target: "laravel::request", "request", method = "POST", path = "/invite");
+    request.in_scope(|| {
+        // As the failover mailer writes when SES refuses an unverified address.
+        tracing::warn!(
+            target: "laravel::mail",
+            failover = "failover",
+            mailer = "ses",
+            error = %"SES didn't send the email: Email address is not verified: someone@example.com",
+            "Mailer failed, trying the next one",
+        );
+    });
+    drop(request);
+
+    let trace = the_trace(&store);
+    let json = serde_json::to_string(&trace).unwrap();
+    assert!(!json.contains("someone@example.com"), "{json}");
+    assert_eq!(trace.logs[0].fields["error"], "[masked]");
+    assert_eq!(trace.logs[0].fields["mailer"], "ses");
+}
+
+#[test]
+fn a_broadcast_s_payload_stays_out() {
+    let (store, _recording) = recording(Limits::default());
+
+    let request = tracing::info_span!(target: "laravel::request", "request", method = "POST", path = "/orders");
+    request.in_scope(|| {
+        tracing::info!(
+            target: "laravel::events::broadcast",
+            event = %"OrderShipped",
+            channels = %"private-orders.1",
+            payload = %r#"{"address":"Main Street 1"}"#,
+            socket_id = "123.456",
+            "Broadcasting event",
+        );
+    });
+    drop(request);
+
+    let trace = the_trace(&store);
+    assert_eq!(trace.logs[0].fields.keys().collect::<Vec<_>>(), ["channels", "event"]);
+}
+
+#[test]
 fn a_request_whose_client_left_takes_the_status_of_its_line() {
     let (store, _recording) = recording(Limits::default());
 

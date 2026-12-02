@@ -115,11 +115,17 @@ impl Limits {
 /// A `tracing` layer that records each request, console command, queued job, scheduled task,
 /// workflow step and tick as a [`Trace`] and puts it in a [`Store`] when the work ends.
 ///
-/// It records the spans and log lines inside each unit of work, at `DEBUG` and above: the
-/// framework's, the application's and its packages'. It leaves out what the libraries under the
-/// framework write, such as `sqlx` or `hyper`: their lines repeat the framework's, and `sqlx`'s
-/// carry a query's SQL with its literals, which the framework's own query spans leave out. Spans
-/// outside any unit of work, such as a queue worker polling for jobs, aren't recorded.
+/// It records the spans and log lines inside each unit of work, at `DEBUG` and above, that come
+/// from the framework (targets under `laravel::`) or from the application's own code: its crates
+/// and the packages it builds from a path, but no crate it downloads from a registry or Git. So the
+/// libraries under the framework stay out, whichever there are: `sqlx`'s lines, for one, carry a
+/// query's SQL with its literals, which the framework's query spans leave out. Lines that come
+/// through the `log` crate are judged by the target and file they were written with. To record a
+/// downloaded package too, name it with [`with_crates`](Self::with_crates). Spans outside any unit
+/// of work, such as a queue worker polling for jobs, aren't recorded.
+///
+/// What a mail or SMS says stays out: the framework's `log` mailer writes each mail's recipients,
+/// subject and text, and the trace keeps only its ID.
 ///
 /// Fields whose name suggests a secret, such as `password`, `x-api-key` or `session_id`, are
 /// recorded as `[masked]`. Masking goes by name: a secret in a log line's message, or in the value
@@ -138,6 +144,7 @@ impl Limits {
 pub struct Collector {
     store: Arc<dyn Store>,
     limits: Limits,
+    crates: Vec<String>,
 }
 
 impl Collector {
@@ -160,6 +167,7 @@ impl Collector {
         Self {
             store: Arc::new(store),
             limits: Limits::default(),
+            crates: Vec::new(),
         }
     }
 
@@ -178,6 +186,54 @@ impl Collector {
         self.limits = limits;
         self
     }
+
+    /// Also record the spans and lines of these downloaded crates, such as packages the
+    /// application installed from crates.io. Names may be written with `-` or `_`.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use laravel_rust_devtools::{Collector, MemoryStore};
+    ///
+    /// let collector = Collector::new(Arc::new(MemoryStore::new(100))).with_crates(["laravel-rust-permissions"]);
+    /// # let _ = collector;
+    /// ```
+    #[must_use]
+    pub fn with_crates<I>(mut self, crates: I) -> Self
+    where
+        I: IntoIterator,
+        I::Item: Into<String>,
+    {
+        self.crates
+            .extend(crates.into_iter().map(|name| name.into().replace('-', "_")));
+        self
+    }
+
+    /// Whether what `target` wrote, in `file`, belongs in a trace.
+    fn admits(&self, target: &str, file: Option<&str>) -> bool {
+        if target == "laravel" || target.starts_with("laravel::") {
+            return true;
+        }
+        let crate_name = target.split_once("::").map_or(target, |(crate_name, _)| crate_name);
+        if self.crates.iter().any(|name| name == crate_name) {
+            return true;
+        }
+
+        file.is_some_and(|file| !downloaded(file))
+    }
+}
+
+/// Whether `file` belongs to a crate Cargo downloaded: from a registry, such as crates.io, or from
+/// Git. The application's own crates and its path dependencies are anywhere else.
+fn downloaded(file: &str) -> bool {
+    [
+        "/registry/src/",
+        "\\registry\\src\\",
+        "/git/checkouts/",
+        "\\git\\checkouts\\",
+    ]
+    .iter()
+    .any(|directory| file.contains(directory))
 }
 
 // The framework's span targets and names. Laravel for Rust doesn't export them, so tests with the
@@ -190,40 +246,16 @@ const WORKFLOW: &str = "laravel::workflow";
 const TICK: &str = "laravel::tick";
 const UNTRACED: &str = "laravel::untraced";
 
-/// Libraries under the framework whose lines and spans a trace leaves out. Their lines repeat
-/// what the framework records, and `sqlx`'s carry a query's literals.
-const LIBRARIES: &[&str] = &[
-    "sqlx",
-    "hyper",
-    "hyper_util",
-    "h2",
-    "tower",
-    "tower_http",
-    "axum",
-    "tokio",
-    "mio",
-    "runtime",
-    "rustls",
-    "reqwest",
-    "want",
-    "redis",
-    "lettre",
-    "minijinja",
-    "tungstenite",
-    "opentelemetry",
-    "aws_config",
-    "aws_runtime",
-    "aws_sdk_s3",
-    "aws_sdk_sqs",
-    "aws_smithy_runtime",
-    "aws_smithy_http_client",
+/// What a mail or SMS line may keep: which message it was, never what it says or to whom.
+const MESSAGE_FIELDS: &[&str] = &[
+    "id",
+    "mailer",
+    "sender",
+    "failover",
+    "provider_id",
+    "attachments",
+    "error",
 ];
-
-fn from_library(metadata: &Metadata<'_>) -> bool {
-    let target = metadata.target();
-    let crate_name = target.split_once("::").map_or(target, |(crate_name, _)| crate_name);
-    LIBRARIES.contains(&crate_name)
-}
 
 fn work(metadata: &Metadata<'_>) -> Option<TraceKind> {
     match (metadata.target(), metadata.name()) {
@@ -311,7 +343,8 @@ where
             match span.parent().as_ref().and_then(|parent| place_of(parent)) {
                 Some(Located::Untraced) => Some(Place::Untraced),
                 Some(Located::In { trace, parent })
-                    if *metadata.level() > tracing::Level::DEBUG || from_library(metadata) =>
+                    if *metadata.level() > tracing::Level::DEBUG
+                        || !self.admits(metadata.target(), metadata.file()) =>
                 {
                     Some(Place::Hidden { trace, parent })
                 }
@@ -341,7 +374,21 @@ where
 
     fn on_event(&self, event: &Event<'_>, ctx: Context<'_, S>) {
         let metadata = event.metadata();
-        if *metadata.level() > tracing::Level::DEBUG || from_library(metadata) {
+        if *metadata.level() > tracing::Level::DEBUG {
+            return;
+        }
+        // A line from the `log` crate arrives with the target `log`; the target and file it was
+        // written with are among its fields.
+        let bridged = (metadata.target() == "log").then(|| {
+            let mut origin = LogOrigin::default();
+            event.record(&mut origin);
+            origin
+        });
+        let (target, file) = match &bridged {
+            Some(origin) => (origin.target.as_deref().unwrap_or("log"), origin.file.as_deref()),
+            None => (metadata.target(), metadata.file()),
+        };
+        if !self.admits(target, file) {
             return;
         }
         let Some(span) = ctx.event_span(event) else { return };
@@ -375,6 +422,8 @@ where
             fields: &mut fields,
             message: Some(&mut message),
             limits: self.limits,
+            only: matches!(target, "laravel::mail" | "laravel::sms").then_some(MESSAGE_FIELDS),
+            skip_log: bridged.is_some(),
         });
 
         let mut building = lock(&trace);
@@ -388,16 +437,19 @@ where
                 .entry("http.response.status_code".to_owned())
                 .or_insert(status);
         }
-        if has_room {
+        // Other threads of the same work may have filled the trace while the fields were recorded.
+        if building.logs.len() < self.limits.logs {
             let at = building.started.elapsed();
             building.logs.push(LogRecord {
                 at,
                 level: level(metadata),
-                target: metadata.target().to_owned(),
+                target: target.to_owned(),
                 message: message.unwrap_or_default(),
                 span: parent,
                 fields,
             });
+        } else if has_room {
+            building.dropped.logs += 1;
         }
 
         if ends_request {
@@ -633,12 +685,35 @@ fn normalized(byte: u8) -> u8 {
     }
 }
 
+/// The target and file a line from the `log` crate was written with.
+#[derive(Default)]
+struct LogOrigin {
+    target: Option<String>,
+    file: Option<String>,
+}
+
+impl Visit for LogOrigin {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        match field.name() {
+            "log.target" => self.target = Some(value.to_owned()),
+            "log.file" => self.file = Some(value.to_owned()),
+            _ => {}
+        }
+    }
+
+    fn record_debug(&mut self, _: &Field, _: &dyn fmt::Debug) {}
+}
+
 /// Records `tracing` fields as JSON values, within the limits, masking secrets.
 struct Recorder<'a> {
     fields: &'a mut Fields,
     /// Where an event's `message` goes; a span's is a field like any other.
     message: Option<&'a mut Option<String>>,
     limits: Limits,
+    /// The only fields to keep, if not all.
+    only: Option<&'static [&'static str]>,
+    /// Leave out the `log.*` fields that carry a `log` line's origin.
+    skip_log: bool,
 }
 
 impl<'a> Recorder<'a> {
@@ -647,15 +722,31 @@ impl<'a> Recorder<'a> {
             fields,
             message: None,
             limits,
+            only: None,
+            skip_log: false,
         }
     }
 
+    fn keeps(&self, field: &Field) -> bool {
+        let name = field.name();
+        if self.skip_log && name.starts_with("log.") {
+            return false;
+        }
+        self.only.is_none_or(|only| name == "message" || only.contains(&name))
+    }
+
     fn insert(&mut self, field: &Field, value: serde_json::Value) {
+        if !self.keeps(field) {
+            return;
+        }
         let value = if is_secret(field.name()) { MASKED.into() } else { value };
         self.fields.insert(field.name().to_owned(), value);
     }
 
     fn text(&mut self, field: &Field, mut text: String) {
+        if !self.keeps(field) {
+            return;
+        }
         truncate(&mut text, self.limits.value_len);
         if field.name() == "message"
             && let Some(message) = self.message.as_deref_mut()
@@ -713,6 +804,7 @@ fn truncate(text: &mut String, len: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::MemoryStore;
 
     #[test]
     fn secrets_are_recognised_by_their_name() {
@@ -735,6 +827,45 @@ mod tests {
         for name in ["user", "db.query.text", "cache.key", "route"] {
             assert!(!is_secret(name), "{name}");
         }
+    }
+
+    const REGISTRY: &str =
+        "/home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sqlx-core-0.8.6/src/logger.rs";
+
+    #[test]
+    fn crates_from_a_registry_or_git_are_downloaded() {
+        for file in [
+            REGISTRY,
+            "/usr/local/cargo/registry/src/index.crates.io-0/hyper-1.0.0/src/proto.rs",
+            "/home/dev/.cargo/git/checkouts/fork-0a1b/2c3d/src/lib.rs",
+            r"C:\Users\dev\.cargo\registry\src\index.crates.io-0\h2-0.4.0\src\lib.rs",
+        ] {
+            assert!(downloaded(file), "{file}");
+        }
+        for file in [
+            "src/http/handlers/orders.rs",
+            "/home/dev/work/packages/permissions/src/lib.rs",
+        ] {
+            assert!(!downloaded(file), "{file}");
+        }
+    }
+
+    #[test]
+    fn the_framework_and_the_application_s_own_code_are_recorded() {
+        let collector = Collector::new(MemoryStore::new(1));
+
+        assert!(collector.admits("laravel::db", Some(REGISTRY)));
+        assert!(collector.admits("app::orders", Some("src/orders.rs")));
+        assert!(!collector.admits("sqlx::query", Some(REGISTRY)));
+        assert!(!collector.admits("app::orders", None));
+    }
+
+    #[test]
+    fn a_named_crate_is_recorded_though_downloaded() {
+        let collector = Collector::new(MemoryStore::new(1)).with_crates(["laravel-rust-permissions"]);
+
+        assert!(collector.admits("laravel_rust_permissions::check", Some(REGISTRY)));
+        assert!(!collector.admits("laravel_rust_other", Some(REGISTRY)));
     }
 
     #[test]

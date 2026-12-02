@@ -26,3 +26,5 @@ tracing-subscriber = { version = "0.3.19", default-features = false, features = 
 laravel-rust = { version = "0.1.4", default-features = false, features = ["database-sqlite"] }
 # Already in the tree through laravel-rust: a multi-threaded runtime, as an application serves on.
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync"] }
+# Already in the tree: libraries under the framework write through it.
+log = "0.4.27"

@@ -1,6 +1,7 @@
 //! The `tracing` layer that turns the framework's spans into [`Trace`]s.
 
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Instant, SystemTime};
 
@@ -135,8 +136,9 @@ impl Limits {
 ///   [`with_crates`](Self::with_crates).
 ///
 /// What a mail, SMS or broadcast says stays out: the framework's `log` mailer writes each mail's
-/// recipients, subject and text, and the trace keeps only its ID. A failed mailer's error is
-/// recorded as `[masked]`, since the provider's answer may name the recipients.
+/// recipients, subject and text, and the trace keeps only its ID. What an error says is recorded
+/// as `[masked]` too, unless turned on with [`with_error_text`](Self::with_error_text): a trace
+/// keeps an error's kind, where it was raised and when.
 ///
 /// Fields whose name suggests a secret, such as `password`, `x-api-key` or `session_id`, are
 /// recorded as `[masked]`. Masking goes by name: a secret in a log line's message, or in the value
@@ -153,9 +155,13 @@ impl Limits {
 /// ```
 #[derive(Debug, Clone)]
 pub struct Collector {
+    /// Tells this collector's places in a span's extensions from another's: an application may
+    /// add more than one.
+    id: u64,
     store: Arc<dyn Store>,
     limits: Limits,
     crates: Vec<String>,
+    error_text: bool,
 }
 
 impl Collector {
@@ -175,10 +181,14 @@ impl Collector {
     /// ```
     #[must_use]
     pub fn new(store: impl Store + 'static) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+
         Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
             store: Arc::new(store),
             limits: Limits::default(),
             crates: Vec::new(),
+            error_text: false,
         }
     }
 
@@ -222,6 +232,57 @@ impl Collector {
         self.crates
             .extend(crates.into_iter().map(|name| name.into().replace('-', "_")));
         self
+    }
+
+    /// Record what errors say, instead of `[masked]`, while looking for a bug. Off by default.
+    ///
+    /// An error's text can quote what the application handled: a response body from an API, the
+    /// recipient a mail provider refused, a Redis command's arguments. So by default a trace keeps
+    /// what kind of error it was, where it was raised and when, and records its text as
+    /// `[masked]`: a reported error's message and causes, the text of a job that will be retried,
+    /// and every field named `error`. Turned on, everyone who can read the traces sees those
+    /// texts, through the toolbar and through the MCP server alike.
+    ///
+    /// ```
+    /// use std::sync::Arc;
+    ///
+    /// use laravel_rust_devtools::{Collector, MemoryStore};
+    ///
+    /// let collector = Collector::new(Arc::new(MemoryStore::new(100))).with_error_text(true);
+    /// # let _ = collector;
+    /// ```
+    #[must_use]
+    pub fn with_error_text(mut self, error_text: bool) -> Self {
+        self.error_text = error_text;
+        self
+    }
+
+    /// The fields of what `target` writes that are recorded as `[masked]`.
+    fn masked(&self, target: &str) -> &'static [&'static str] {
+        match (target, self.error_text) {
+            // The `Set-Cookie` header of a cookie that couldn't be parsed, unencrypted.
+            (COOKIE, false) => &["error", "header"],
+            (COOKIE, true) => &["header"],
+            (ERRORS, false) => &["error", "causes"],
+            (_, false) => &["error"],
+            (_, true) => &[],
+        }
+    }
+
+    /// The message of a line `target` wrote, with the error text it quotes masked unless errors'
+    /// texts are recorded.
+    fn message(&self, target: &str, message: String) -> String {
+        if self.error_text {
+            return message;
+        }
+        if target == ERRORS {
+            // A reported error's line is its text.
+            return MASKED.to_owned();
+        }
+        match message.strip_prefix(RETRIED) {
+            Some(_) if target == QUEUE => format!("{RETRIED}{MASKED}"),
+            _ => message,
+        }
     }
 
     /// Whether what `target` wrote, in `file`, belongs in a trace.
@@ -274,28 +335,30 @@ const WORKFLOW: &str = "laravel::workflow";
 const TICK: &str = "laravel::tick";
 const UNTRACED: &str = "laravel::untraced";
 
-/// The fields a line may keep when its target writes what a message says, and to whom.
-#[derive(Clone, Copy)]
-struct Kept {
-    fields: &'static [&'static str],
-    /// Kept as `[masked]`: that there was one, not what it said.
-    masked: &'static [&'static str],
-}
+// The targets and the one message whose error text a trace masks: the framework writes every other
+// error's text in a field named `error`.
+const ERRORS: &str = "laravel::errors";
+const COOKIE: &str = "laravel::cookie";
+const RETRIED: &str = "The job failed and will be retried: ";
 
-/// Mail and SMS lines keep which message it was. A failed mailer's error may quote the provider's
-/// answer, which can name the recipients.
-const MESSAGE: Kept = Kept {
-    fields: &["id", "mailer", "sender", "failover", "provider_id", "attachments"],
-    masked: &["error"],
-};
+/// Mail and SMS lines keep which message it was, never what it says or to whom. A failed mailer's
+/// `error` is masked like any other.
+const MESSAGE: &[&str] = &[
+    "id",
+    "mailer",
+    "sender",
+    "failover",
+    "provider_id",
+    "attachments",
+    "error",
+];
 
 /// The `log` broadcaster's lines keep which event went where, not its payload or socket.
-const BROADCAST: Kept = Kept {
-    fields: &["event", "channels"],
-    masked: &[],
-};
+const BROADCAST: &[&str] = &["event", "channels"];
 
-fn kept(target: &str) -> Option<Kept> {
+/// The only fields a line of `target` keeps, if not all: for the targets that write what a
+/// message says, and to whom.
+fn kept(target: &str) -> Option<&'static [&'static str]> {
     match target {
         "laravel::mail" | "laravel::sms" => Some(MESSAGE),
         "laravel::broadcast" => Some(BROADCAST),
@@ -328,7 +391,22 @@ fn span_kind(metadata: &Metadata<'_>) -> SpanKind {
     }
 }
 
-/// Where a span stands, kept in its extensions.
+/// Where a span stands for each collector, kept in its extensions.
+#[derive(Default)]
+struct Places(Vec<(u64, Place)>);
+
+impl Places {
+    fn get(&self, collector: u64) -> Option<&Place> {
+        self.0.iter().find(|(id, _)| *id == collector).map(|(_, place)| place)
+    }
+
+    fn remove(&mut self, collector: u64) -> Option<Place> {
+        let index = self.0.iter().position(|(id, _)| *id == collector)?;
+        Some(self.0.swap_remove(index).1)
+    }
+}
+
+/// Where a span stands.
 enum Place {
     /// The span is a unit of work, and its trace is being built.
     Root(Arc<Mutex<Building>>),
@@ -386,7 +464,7 @@ where
         let place = if metadata.target() == UNTRACED {
             Some(Place::Untraced)
         } else {
-            match span.parent().as_ref().and_then(|parent| place_of(parent)) {
+            match span.parent().as_ref().and_then(|parent| place_of(parent, self.id)) {
                 Some(Located::Untraced) => Some(Place::Untraced),
                 Some(Located::In { trace, parent })
                     if *metadata.level() > tracing::Level::DEBUG
@@ -400,18 +478,31 @@ where
         };
 
         if let Some(place) = place {
-            span.extensions_mut().insert(place);
+            let mut extensions = span.extensions_mut();
+            if let Some(places) = extensions.get_mut::<Places>() {
+                places.0.push((self.id, place));
+            } else {
+                extensions.insert(Places(vec![(self.id, place)]));
+            }
         }
     }
 
     fn on_record(&self, id: &Id, values: &Record<'_>, ctx: Context<'_, S>) {
         let Some(span) = ctx.span(id) else { return };
         let extensions = span.extensions();
-        match extensions.get::<Place>() {
-            Some(Place::Root(trace)) => values.record(&mut Recorder::new(&mut lock(trace).fields, self.limits)),
+        match extensions.get::<Places>().and_then(|places| places.get(self.id)) {
+            Some(Place::Root(trace)) => values.record(&mut Recorder::new(
+                &mut lock(trace).fields,
+                self.limits,
+                self.masked(""),
+            )),
             Some(Place::Span { trace, index }) => {
                 if let Some(open) = lock(trace).spans.get_mut(*index) {
-                    values.record(&mut Recorder::new(&mut open.record.fields, self.limits));
+                    values.record(&mut Recorder::new(
+                        &mut open.record.fields,
+                        self.limits,
+                        self.masked(""),
+                    ));
                 }
             }
             Some(Place::Hidden { .. } | Place::Untraced) | None => {}
@@ -438,7 +529,7 @@ where
             return;
         }
         let Some(span) = ctx.event_span(event) else { return };
-        let Some(Located::In { trace, parent }) = place_of(&span) else {
+        let Some(Located::In { trace, parent }) = place_of(&span, self.id) else {
             return;
         };
 
@@ -469,8 +560,10 @@ where
             message: Some(&mut message),
             limits: self.limits,
             only: kept(target),
+            masked: self.masked(target),
             skip_log: bridged.is_some(),
         });
+        let message = message.map(|message| self.message(target, message));
 
         let mut building = lock(&trace);
         if building.finished {
@@ -507,7 +600,11 @@ where
 
     fn on_close(&self, id: Id, ctx: Context<'_, S>) {
         let Some(span) = ctx.span(&id) else { return };
-        let Some(place) = span.extensions_mut().remove::<Place>() else {
+        let Some(place) = span
+            .extensions_mut()
+            .get_mut::<Places>()
+            .and_then(|places| places.remove(self.id))
+        else {
             return;
         };
 
@@ -539,12 +636,12 @@ enum Located {
     Untraced,
 }
 
-fn place_of<S>(span: &SpanRef<'_, S>) -> Option<Located>
+fn place_of<S>(span: &SpanRef<'_, S>, collector: u64) -> Option<Located>
 where
     S: for<'lookup> LookupSpan<'lookup>,
 {
     let extensions = span.extensions();
-    match extensions.get::<Place>()? {
+    match extensions.get::<Places>()?.get(collector)? {
         Place::Root(trace) => Some(Located::In {
             trace: Arc::clone(trace),
             parent: None,
@@ -564,7 +661,7 @@ where
 impl Collector {
     fn start(&self, kind: TraceKind, attributes: &Attributes<'_>) -> Building {
         let mut fields = Fields::new();
-        attributes.record(&mut Recorder::new(&mut fields, self.limits));
+        attributes.record(&mut Recorder::new(&mut fields, self.limits, self.masked("")));
 
         Building {
             id: TraceId::generate(),
@@ -599,7 +696,7 @@ impl Collector {
         }
 
         let mut fields = Fields::new();
-        attributes.record(&mut Recorder::new(&mut fields, self.limits));
+        attributes.record(&mut Recorder::new(&mut fields, self.limits, self.masked("")));
         let now = Instant::now();
         let start = now.duration_since(building.started);
         building.spans.push(OpenSpan {
@@ -757,18 +854,21 @@ struct Recorder<'a> {
     message: Option<&'a mut Option<String>>,
     limits: Limits,
     /// The only fields to keep, if not all.
-    only: Option<Kept>,
+    only: Option<&'static [&'static str]>,
+    /// The fields kept as `[masked]`: that there was one, not what it said.
+    masked: &'static [&'static str],
     /// Leave out the `log.*` fields that carry a `log` line's origin.
     skip_log: bool,
 }
 
 impl<'a> Recorder<'a> {
-    fn new(fields: &'a mut Fields, limits: Limits) -> Self {
+    fn new(fields: &'a mut Fields, limits: Limits, masked: &'static [&'static str]) -> Self {
         Self {
             fields,
             message: None,
             limits,
             only: None,
+            masked,
             skip_log: false,
         }
     }
@@ -778,15 +878,14 @@ impl<'a> Recorder<'a> {
         if self.skip_log && name.starts_with("log.") {
             return false;
         }
-        self.only
-            .is_none_or(|kept| name == "message" || kept.fields.contains(&name) || kept.masked.contains(&name))
+        self.only.is_none_or(|only| name == "message" || only.contains(&name))
     }
 
     fn insert(&mut self, field: &Field, value: serde_json::Value) {
         if !self.keeps(field) {
             return;
         }
-        let masked = self.only.is_some_and(|kept| kept.masked.contains(&field.name()));
+        let masked = self.masked.contains(&field.name());
         let value = if masked || is_secret(field.name()) {
             MASKED.into()
         } else {

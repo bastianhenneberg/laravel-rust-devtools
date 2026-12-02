@@ -12,8 +12,11 @@ All notable changes to this project are documented here. The format follows
   scheduled task, workflow step and tick as a `Trace`: its spans (queries, cache, Redis, outgoing
   HTTP, mail, the application's own) and log lines, within `Limits`, with secret-looking fields
   masked. It records the framework and the application's own crates, and leaves out the crates
-  Cargo downloaded unless they are named with `Collector::with_crates`. Libraries whose lines carry
-  values (`sqlx`, `sqlx_*`, `lettre`, `aws_smithy_runtime`) stay out in any build, also when vendored or named. A mail's,
-  SMS's or broadcast's content stays out, and a failed mailer's error is masked.
+  Cargo downloaded unless they are named with `Collector::with_crates`. Libraries whose lines
+  carry values (`sqlx`, `sqlx_*`, `lettre`, `aws_smithy_runtime`) stay out in any build, also
+  when vendored or named. A mail's, SMS's or broadcast's content stays out.
+- What an error says is recorded as `[masked]` by default, since it can quote a response body or
+  a recipient: a trace keeps the error's kind, where it was raised and when.
+  `Collector::with_error_text` records the text while looking for a bug.
 - `Store`, where finished traces are kept, and `MemoryStore`, which keeps the most recent ones in
   memory.

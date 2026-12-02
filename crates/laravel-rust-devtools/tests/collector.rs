@@ -264,7 +264,7 @@ async fn a_failed_request_and_its_query_are_marked(app: Application) {
 }
 
 #[test]
-fn a_failed_mailer_s_error_is_masked() {
+fn a_failed_mailer_s_error_naming_a_recipient_is_masked() {
     let (store, _recording) = recording(Limits::default());
 
     let request = tracing::info_span!(target: "laravel::request", "request", method = "POST", path = "/invite");
@@ -285,6 +285,29 @@ fn a_failed_mailer_s_error_is_masked() {
     assert!(!json.contains("someone@example.com"), "{json}");
     assert_eq!(trace.logs[0].fields["error"], "[masked]");
     assert_eq!(trace.logs[0].fields["mailer"], "ses");
+}
+
+#[test]
+fn a_retried_job_s_error_is_masked() {
+    let (store, _recording) = recording(Limits::default());
+
+    // As the queue worker writes it (laravel-rust-queue `worker.rs`); a worker of its own would be
+    // needed to fail a job for real.
+    let job = tracing::info_span!(target: "laravel::queue", "job", job = "SendInvoice");
+    job.in_scope(|| {
+        tracing::warn!(
+            target: "laravel::queue",
+            job = "SendInvoice",
+            attempt = 1_u32,
+            "The job failed and will be retried: {}",
+            "SMTP refused top-secret@example.com",
+        );
+    });
+    drop(job);
+
+    let trace = the_trace(&store);
+    assert_eq!(trace.logs[0].message, "The job failed and will be retried: [masked]");
+    assert_eq!(trace.logs[0].fields["job"], "SendInvoice");
 }
 
 #[test]

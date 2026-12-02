@@ -38,7 +38,8 @@ through `.claude/skills`; `skills-lock.json` pins the ones installed with `npx s
 - `inertia-frontend` — Inertia v3 + React + TypeScript pages, shared props, Vite Plus assets.
 - `rust-best-practices` — General Rust (Apollo GraphQL's handbook): borrowing, errors, clippy, docs.
 - `shadcn` — shadcn/ui components and tokens for the panel. Loading it runs
-  `npx shadcn@latest info --json` (read-only project info).
+  `npx shadcn@latest info --json` (read-only project info), and it may run `npx shadcn@latest`
+  commands without asking. The version is not pinned; Bastian accepted that risk (02.12.2026).
 - `vercel-react-best-practices` — React performance rules for the panel and the client adapter.
 - `rust-mcp-server-generator` — Reference for the `rmcp` MCP server (step 21d only). Its "Ask the user"
   part does not apply, and its templates are outdated (rmcp 0.8, `anyhow`, edition 2021): the plan's

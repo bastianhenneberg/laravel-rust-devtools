@@ -1841,6 +1841,10 @@ name = "laravel-rust-devtools"
 version = "0.1.0"
 dependencies = [
  "laravel-rust",
+ "serde",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

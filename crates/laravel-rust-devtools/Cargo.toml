@@ -16,6 +16,11 @@ workspace = true
 
 [dependencies]
 laravel-rust = { version = "0.1.4", default-features = false }
+# All four already come with laravel-rust, in the same versions: nothing new enters the tree.
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
+tracing = "0.1.41"
+tracing-subscriber = { version = "0.3.19", default-features = false, features = ["registry", "std"] }
 
 [dev-dependencies]
 laravel-rust = { version = "0.1.4", default-features = false, features = ["database-sqlite"] }

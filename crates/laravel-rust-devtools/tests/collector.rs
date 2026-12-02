@@ -1,0 +1,235 @@
+//! The collector against the framework's real spans: what a request, its queries, cache calls, log
+//! lines and the application's own spans become.
+
+mod common;
+
+use std::sync::Arc;
+
+use laravel::testing::prelude::*;
+use laravel::{cache, db};
+use laravel_rust_devtools::{Collector, Level, Limits, MemoryStore, SpanKind, Store, Trace, TraceKind};
+use tracing::Instrument;
+use tracing::subscriber::DefaultGuard;
+use tracing_subscriber::layer::SubscriberExt;
+
+fn create() -> Application {
+    common::configure()
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.get("/plain", async || "plain");
+                route.get("/query", async || -> laravel::Result<&'static str> {
+                    db::query!("SELECT 1").statement().await?;
+                    Ok("query")
+                });
+                route.get("/queries", async || -> laravel::Result<&'static str> {
+                    for _ in 0..5 {
+                        db::query!("SELECT 1").statement().await?;
+                        tracing::info!("queried");
+                    }
+                    Ok("queries")
+                });
+                route.get("/transaction", async || -> laravel::Result<&'static str> {
+                    db::transaction(async |tx| {
+                        db::query!(tx, "SELECT 1").statement().await?;
+                        Ok::<_, laravel::Error>(())
+                    })
+                    .await?;
+                    Ok("transaction")
+                });
+                route.get("/cache", async || -> laravel::Result<String> {
+                    cache::put("greeting", "hello", 10.minutes()).await?;
+                    let greeting: Option<String> = cache::get("greeting").await?;
+                    Ok(greeting.unwrap_or_default())
+                });
+                route.get("/log", async || {
+                    tracing::info!(user = "ada", password = "hunter2", "signed in");
+                    "log"
+                });
+                route.get("/own-span", async || -> laravel::Result<&'static str> {
+                    async { db::query!("SELECT 1").statement().await }
+                        .instrument(tracing::info_span!("import", rows = 3))
+                        .await?;
+                    Ok("own span")
+                });
+                route.get("/trace-level", async || -> laravel::Result<&'static str> {
+                    async { db::query!("SELECT 1").statement().await }
+                        .instrument(tracing::trace_span!("chatty"))
+                        .await?;
+                    Ok("trace level")
+                });
+                route.get("/broken", async || -> laravel::Result<&'static str> {
+                    db::query!("SELECT * FROM missing").statement().await?;
+                    Ok("unreachable")
+                });
+            });
+        })
+        .create()
+}
+
+/// Record into a fresh store on this test's thread, which runs the whole test.
+fn recording(limits: Limits) -> (Arc<MemoryStore>, DefaultGuard) {
+    let store = Arc::new(MemoryStore::new(10));
+    let collector = Collector::new(Arc::clone(&store) as Arc<dyn Store>).with_limits(limits);
+    let guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(collector));
+
+    (store, guard)
+}
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a store that fails, or a missing trace, fails the test"
+)]
+fn the_trace(store: &MemoryStore) -> Trace {
+    let list = store.list().unwrap();
+    assert_eq!(list.len(), 1, "expected one trace, got {list:#?}");
+
+    store.get(list[0].id).unwrap().unwrap()
+}
+
+fn names(trace: &Trace) -> Vec<&str> {
+    trace.spans.iter().map(|span| span.name.as_str()).collect()
+}
+
+#[laravel::test(app = create)]
+async fn a_request_becomes_a_trace(app: Application) {
+    let (store, _recording) = recording(Limits::default());
+
+    app.get("/plain").await.assert_ok();
+
+    let trace = the_trace(&store);
+    assert_eq!(trace.kind, TraceKind::Request);
+    assert_eq!(trace.name, "GET /plain");
+    assert_eq!(trace.status, Some(200));
+    assert!(!trace.failed);
+    assert_eq!(trace.fields["route"], "/plain");
+    assert_eq!(names(&trace), Vec::<&str>::new());
+    assert!(!trace.fields.keys().any(|key| key.starts_with("otel.")));
+}
+
+#[laravel::test(app = create)]
+async fn a_query_is_recorded_with_its_sanitized_text(app: Application) {
+    let (store, _recording) = recording(Limits::default());
+
+    app.get("/query").await.assert_ok();
+
+    let trace = the_trace(&store);
+    let [query] = trace.spans.as_slice() else {
+        panic!("expected one span, got {:?}", names(&trace));
+    };
+    assert_eq!(query.kind, SpanKind::Query);
+    assert_eq!(query.name, "SELECT");
+    assert_eq!(query.parent, None);
+    assert_eq!(query.fields["db.query.text"], "SELECT ?");
+    assert_eq!(query.fields["db.system.name"], "sqlite");
+    assert!(query.duration.is_some());
+    assert!(!query.failed);
+    assert_eq!(trace.summary().queries, 1);
+}
+
+#[laravel::test(app = create)]
+async fn a_transaction_is_recorded_and_its_request_still_ends(app: Application) {
+    let (store, _recording) = recording(Limits::default());
+
+    app.get("/transaction").await.assert_ok();
+
+    let trace = the_trace(&store);
+    assert_eq!(names(&trace), ["BEGIN", "SELECT", "COMMIT"]);
+    assert!(trace.spans.iter().all(|span| span.kind == SpanKind::Query));
+}
+
+#[laravel::test(app = create)]
+async fn cache_calls_are_recorded_by_key(app: Application) {
+    let (store, _recording) = recording(Limits::default());
+
+    app.get("/cache").await.assert_ok().assert_see("hello");
+
+    let trace = the_trace(&store);
+    let cache: Vec<_> = trace.spans.iter().filter(|span| span.kind == SpanKind::Cache).collect();
+    assert_eq!(cache.len(), 2, "{:?}", names(&trace));
+    assert!(cache.iter().all(|span| span.fields["cache.key"] == "greeting"));
+    assert!(
+        trace.logs.iter().any(|log| log.message == "Cache hit"),
+        "{:#?}",
+        trace.logs
+    );
+}
+
+#[laravel::test(app = create)]
+async fn log_lines_are_recorded_and_secrets_masked(app: Application) {
+    let (store, _recording) = recording(Limits::default());
+
+    app.get("/log").await.assert_ok();
+
+    let trace = the_trace(&store);
+    let line = trace.logs.iter().find(|log| log.message == "signed in").unwrap();
+    assert_eq!(line.level, Level::Info);
+    assert_eq!(line.span, None);
+    assert_eq!(line.fields["user"], "ada");
+    assert_eq!(line.fields["password"], "[masked]");
+    assert!(!serde_json::to_string(&trace).unwrap().contains("hunter2"));
+}
+
+#[laravel::test(app = create)]
+async fn the_application_s_own_spans_contain_its_queries(app: Application) {
+    let (store, _recording) = recording(Limits::default());
+
+    app.get("/own-span").await.assert_ok();
+
+    let trace = the_trace(&store);
+    assert_eq!(names(&trace), ["import", "SELECT"]);
+    let (import, query) = (&trace.spans[0], &trace.spans[1]);
+    assert_eq!(import.kind, SpanKind::Other);
+    assert_eq!(import.parent, None);
+    assert_eq!(import.fields["rows"], 3);
+    assert_eq!(query.parent, Some(0));
+}
+
+#[laravel::test(app = create)]
+async fn trace_level_spans_are_left_out_but_not_what_they_contain(app: Application) {
+    let (store, _recording) = recording(Limits::default());
+
+    app.get("/trace-level").await.assert_ok();
+
+    let trace = the_trace(&store);
+    assert_eq!(names(&trace), ["SELECT"]);
+    assert_eq!(trace.spans[0].parent, None);
+}
+
+#[laravel::test(app = create)]
+async fn limits_cap_a_trace_and_count_what_they_left_out(app: Application) {
+    let (store, _recording) = recording(Limits::default().spans(2).logs(3));
+
+    app.get("/queries").await.assert_ok();
+
+    let trace = the_trace(&store);
+    assert_eq!(names(&trace), ["SELECT", "SELECT"]);
+    assert_eq!(trace.dropped.spans, 3);
+    assert_eq!(trace.logs.len(), 3);
+    // Five lines of its own and the request's line.
+    assert_eq!(trace.dropped.logs, 3);
+}
+
+#[laravel::test(app = create)]
+async fn a_failed_request_and_its_query_are_marked(app: Application) {
+    let (store, _recording) = recording(Limits::default());
+
+    app.get("/broken").await.assert_server_error();
+
+    let trace = the_trace(&store);
+    assert_eq!(trace.status, Some(500));
+    assert!(trace.failed);
+    assert_eq!(names(&trace), ["SELECT missing"]);
+    assert!(trace.spans[0].failed);
+}
+
+#[laravel::test(app = create)]
+async fn work_outside_a_unit_of_work_is_not_recorded(_app: Application) -> laravel::Result<()> {
+    let (store, _recording) = recording(Limits::default());
+
+    db::query!("SELECT 1").statement().await?;
+    tracing::info!("not in a request");
+
+    assert_eq!(store.list().unwrap(), Vec::new());
+
+    Ok(())
+}

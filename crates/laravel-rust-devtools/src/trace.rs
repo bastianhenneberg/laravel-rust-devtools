@@ -1,0 +1,521 @@
+//! What one unit of work recorded: a request, a console command, a queued job, a scheduled task, a
+//! workflow step or a tick, with the spans and log lines that ran inside it.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::str::FromStr;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+/// The fields a span or log line carried, by name.
+///
+/// Values are JSON values: strings, numbers and booleans as `tracing` recorded them.
+///
+/// ```
+/// use laravel_rust_devtools::Trace;
+///
+/// fn route(trace: &Trace) -> Option<&str> {
+///     trace.fields.get("route")?.as_str()
+/// }
+/// ```
+pub type Fields = BTreeMap<String, serde_json::Value>;
+
+/// The ID of a [`Trace`]: unique across the application's processes, and ordered by when the trace
+/// started, so sorting IDs sorts traces by time.
+///
+/// It reads and writes as 32 lowercase hexadecimal digits.
+///
+/// ```
+/// use laravel_rust_devtools::TraceId;
+///
+/// let id = TraceId::new();
+/// let text = id.to_string();
+///
+/// assert_eq!(text.len(), 32);
+/// assert_eq!(text.parse::<TraceId>(), Ok(id));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TraceId(u128);
+
+impl TraceId {
+    /// A new ID: the current time in milliseconds, then the process ID, then a counter, so two
+    /// processes writing to the same history never collide.
+    #[must_use]
+    pub fn new() -> Self {
+        static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+        let millis = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_millis());
+        let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed) & 0xFFFF_FFFF_FFFF;
+
+        Self(((millis & 0xFFFF_FFFF_FFFF) << 80) | (u128::from(std::process::id()) << 48) | u128::from(sequence))
+    }
+}
+
+impl Default for TraceId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl fmt::Display for TraceId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:032x}", self.0)
+    }
+}
+
+/// Why a string isn't a [`TraceId`].
+///
+/// ```
+/// use laravel_rust_devtools::TraceId;
+///
+/// assert!("not an id".parse::<TraceId>().is_err());
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ParseTraceIdError;
+
+impl fmt::Display for ParseTraceIdError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a trace ID is 32 hexadecimal digits")
+    }
+}
+
+impl std::error::Error for ParseTraceIdError {}
+
+impl FromStr for TraceId {
+    type Err = ParseTraceIdError;
+
+    /// Reads the 32 hexadecimal digits that [`TraceId`]'s `Display` writes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ParseTraceIdError`] when the string isn't exactly 32 hexadecimal digits.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        if s.len() != 32 || !s.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(ParseTraceIdError);
+        }
+
+        u128::from_str_radix(s, 16)
+            .map(Self)
+            .map_err(|_unreachable| ParseTraceIdError)
+    }
+}
+
+impl Serialize for TraceId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for TraceId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = <std::borrow::Cow<'de, str>>::deserialize(deserializer)?;
+        text.parse().map_err(serde::de::Error::custom)
+    }
+}
+
+/// What kind of work a [`Trace`] recorded.
+///
+/// ```
+/// use laravel_rust_devtools::TraceKind;
+///
+/// fn label(kind: TraceKind) -> &'static str {
+///     match kind {
+///         TraceKind::Request => "request",
+///         TraceKind::Job => "job",
+///         _ => "other work",
+///     }
+/// }
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum TraceKind {
+    /// An HTTP request.
+    Request,
+    /// A console command, except the long-running ones such as `serve` or `queue:work`.
+    Command,
+    /// One attempt of a queued job.
+    Job,
+    /// A scheduled task.
+    ScheduledTask,
+    /// A workflow advancing, or one of its steps.
+    Workflow,
+    /// A tick: work the application repeats on an interval.
+    Tick,
+}
+
+/// What a [`SpanRecord`] measured, from the framework's span targets.
+///
+/// ```
+/// use laravel_rust_devtools::{SpanKind, Trace};
+///
+/// fn queries(trace: &Trace) -> usize {
+///     trace.spans.iter().filter(|span| span.kind == SpanKind::Query).count()
+/// }
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum SpanKind {
+    /// A database statement, including a transaction's `BEGIN` and `COMMIT`.
+    Query,
+    /// A cache operation.
+    Cache,
+    /// A Redis command.
+    Redis,
+    /// An outgoing HTTP request.
+    Http,
+    /// Rendering or sending a mail.
+    Mail,
+    /// Sending an SMS.
+    Sms,
+    /// A unit of work nested in another, such as a job the request ran synchronously.
+    Work,
+    /// Any other span: the application's own, or a package's.
+    Other,
+}
+
+/// The level of a [`LogRecord`].
+///
+/// ```
+/// use laravel_rust_devtools::{Level, LogRecord, Trace};
+///
+/// fn warnings(trace: &Trace) -> Vec<&LogRecord> {
+///     trace.logs.iter().filter(|log| log.level >= Level::Warn).collect()
+/// }
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum Level {
+    /// `tracing::Level::DEBUG`.
+    Debug,
+    /// `tracing::Level::INFO`.
+    Info,
+    /// `tracing::Level::WARN`.
+    Warn,
+    /// `tracing::Level::ERROR`.
+    Error,
+}
+
+/// One span inside a [`Trace`], such as a query.
+///
+/// ```
+/// use laravel_rust_devtools::{SpanKind, SpanRecord, Trace};
+///
+/// fn slowest_query(trace: &Trace) -> Option<&SpanRecord> {
+///     trace
+///         .spans
+///         .iter()
+///         .filter(|span| span.kind == SpanKind::Query)
+///         .max_by_key(|span| span.duration)
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct SpanRecord {
+    /// The index of the span that contains this one in [`Trace::spans`]; `None` when the trace's own
+    /// work contains it directly.
+    pub parent: Option<usize>,
+    /// What the span measured.
+    pub kind: SpanKind,
+    /// The span's name: the framework's short description, such as `SELECT users` for a query, or
+    /// the name the code gave the span.
+    pub name: String,
+    /// The `tracing` target, such as `laravel::db`.
+    pub target: String,
+    /// When the span started, after the trace started.
+    #[serde(rename = "start_us", with = "micros")]
+    pub start: Duration,
+    /// How long the span ran; `None` when it hadn't ended when the trace ended.
+    #[serde(rename = "duration_us", with = "option_micros")]
+    pub duration: Option<Duration>,
+    /// Whether the span ended in an error.
+    pub failed: bool,
+    /// The span's fields, such as `db.query.text`.
+    pub fields: Fields,
+}
+
+/// One log line written inside a [`Trace`].
+///
+/// ```
+/// use laravel_rust_devtools::Trace;
+///
+/// fn messages(trace: &Trace) -> Vec<&str> {
+///     trace.logs.iter().map(|log| log.message.as_str()).collect()
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct LogRecord {
+    /// When the line was written, after the trace started.
+    #[serde(rename = "at_us", with = "micros")]
+    pub at: Duration,
+    /// The line's level.
+    pub level: Level,
+    /// The `tracing` target, such as the module that wrote the line.
+    pub target: String,
+    /// The line's message.
+    pub message: String,
+    /// The index of the span the line was written in, in [`Trace::spans`]; `None` for the trace's
+    /// own work.
+    pub span: Option<usize>,
+    /// The line's other fields.
+    pub fields: Fields,
+}
+
+/// How much a [`Trace`] left out to stay within its [`Limits`](crate::Limits).
+///
+/// ```
+/// use laravel_rust_devtools::Trace;
+///
+/// fn is_complete(trace: &Trace) -> bool {
+///     trace.dropped.spans == 0 && trace.dropped.logs == 0
+/// }
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct Dropped {
+    /// Spans that weren't recorded.
+    pub spans: usize,
+    /// Log lines that weren't recorded.
+    pub logs: usize,
+}
+
+/// One unit of work and everything recorded inside it.
+///
+/// ```
+/// use laravel_rust_devtools::{MemoryStore, Store, StoreError};
+///
+/// fn latest_queries(store: &MemoryStore) -> Result<Vec<String>, StoreError> {
+///     let Some(latest) = store.list()?.into_iter().next() else {
+///         return Ok(Vec::new());
+///     };
+///     let Some(trace) = store.get(latest.id)? else {
+///         return Ok(Vec::new());
+///     };
+///
+///     Ok(trace.spans.into_iter().map(|span| span.name).collect())
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct Trace {
+    /// The trace's ID.
+    pub id: TraceId,
+    /// What kind of work it was.
+    pub kind: TraceKind,
+    /// What ran: `GET /orders` for a request, the command's, job's, task's or workflow's name.
+    pub name: String,
+    /// When the work started.
+    #[serde(rename = "started_at_ms", with = "unix_millis")]
+    pub started_at: SystemTime,
+    /// How long the work ran.
+    #[serde(rename = "duration_us", with = "micros")]
+    pub duration: Duration,
+    /// A request's response status.
+    pub status: Option<u16>,
+    /// Whether the work ended in an error, such as a request answered with a server error.
+    pub failed: bool,
+    /// The fields of the work's own span, such as a request's `route`.
+    pub fields: Fields,
+    /// The spans that ran inside the work, in the order they started.
+    pub spans: Vec<SpanRecord>,
+    /// The log lines written inside the work, in the order they were written.
+    pub logs: Vec<LogRecord>,
+    /// What the trace left out to stay within its limits.
+    pub dropped: Dropped,
+}
+
+impl Trace {
+    /// The trace's summary, for lists.
+    ///
+    /// ```
+    /// use laravel_rust_devtools::Trace;
+    ///
+    /// fn line(trace: &Trace) -> String {
+    ///     let summary = trace.summary();
+    ///     format!("{} ({} queries)", summary.name, summary.queries)
+    /// }
+    /// ```
+    #[must_use]
+    pub fn summary(&self) -> TraceSummary {
+        let queries = self.spans.iter().filter(|span| span.kind == SpanKind::Query).count();
+
+        TraceSummary {
+            id: self.id,
+            kind: self.kind,
+            name: self.name.clone(),
+            started_at: self.started_at,
+            duration: self.duration,
+            status: self.status,
+            failed: self.failed,
+            queries,
+            logs: self.logs.len(),
+        }
+    }
+}
+
+/// What a list of traces shows about each, without its spans and log lines.
+///
+/// ```
+/// use laravel_rust_devtools::{MemoryStore, Store, StoreError};
+///
+/// fn failed(store: &MemoryStore) -> Result<usize, StoreError> {
+///     Ok(store.list()?.iter().filter(|summary| summary.failed).count())
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct TraceSummary {
+    /// The trace's ID.
+    pub id: TraceId,
+    /// What kind of work it was.
+    pub kind: TraceKind,
+    /// What ran.
+    pub name: String,
+    /// When the work started.
+    #[serde(rename = "started_at_ms", with = "unix_millis")]
+    pub started_at: SystemTime,
+    /// How long the work ran.
+    #[serde(rename = "duration_us", with = "micros")]
+    pub duration: Duration,
+    /// A request's response status.
+    pub status: Option<u16>,
+    /// Whether the work ended in an error.
+    pub failed: bool,
+    /// How many queries it ran.
+    pub queries: usize,
+    /// How many log lines it wrote.
+    pub logs: usize,
+}
+
+// JSON carries times as whole numbers, which every client reads without a date library.
+
+mod micros {
+    use std::time::Duration;
+
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(duration: &Duration, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u64(u64::try_from(duration.as_micros()).unwrap_or(u64::MAX))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Duration, D::Error> {
+        u64::deserialize(deserializer).map(Duration::from_micros)
+    }
+}
+
+mod option_micros {
+    use std::time::Duration;
+
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    #[expect(clippy::ref_option, reason = "serde's `with` passes the field by reference")]
+    pub(super) fn serialize<S: Serializer>(duration: &Option<Duration>, serializer: S) -> Result<S::Ok, S::Error> {
+        match duration {
+            Some(duration) => super::micros::serialize(duration, serializer),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Duration>, D::Error> {
+        Ok(Option::<u64>::deserialize(deserializer)?.map(Duration::from_micros))
+    }
+}
+
+mod unix_millis {
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(time: &SystemTime, serializer: S) -> Result<S::Ok, S::Error> {
+        let millis = time.duration_since(UNIX_EPOCH).map_or(0, |since| since.as_millis());
+        serializer.serialize_u64(u64::try_from(millis).unwrap_or(u64::MAX))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SystemTime, D::Error> {
+        let millis = u64::deserialize(deserializer)?;
+        Ok(UNIX_EPOCH + Duration::from_millis(millis))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_ordered_by_time_and_unique() {
+        let first = TraceId::new();
+        let second = TraceId::new();
+
+        assert!(first < second);
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn an_id_reads_back_what_it_writes() {
+        let id = TraceId::new();
+
+        assert_eq!(id.to_string().parse::<TraceId>(), Ok(id));
+    }
+
+    #[test]
+    fn only_32_hexadecimal_digits_are_an_id() {
+        for text in [
+            "",
+            "abc",
+            &"g".repeat(32),
+            &"0".repeat(33),
+            "+0000000000000000000000000000000",
+        ] {
+            assert_eq!(text.parse::<TraceId>(), Err(ParseTraceIdError), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_trace_survives_json() {
+        let trace = Trace {
+            id: TraceId::new(),
+            kind: TraceKind::Request,
+            name: "GET /orders".to_owned(),
+            started_at: UNIX_EPOCH + Duration::from_millis(1_764_700_000_123),
+            duration: Duration::from_micros(4_321),
+            status: Some(200),
+            failed: false,
+            fields: Fields::from([("route".to_owned(), "/orders".into())]),
+            spans: vec![SpanRecord {
+                parent: None,
+                kind: SpanKind::Query,
+                name: "SELECT orders".to_owned(),
+                target: "laravel::db".to_owned(),
+                start: Duration::from_micros(12),
+                duration: None,
+                failed: false,
+                fields: Fields::new(),
+            }],
+            logs: vec![LogRecord {
+                at: Duration::from_micros(40),
+                level: Level::Info,
+                target: "app".to_owned(),
+                message: "listed".to_owned(),
+                span: Some(0),
+                fields: Fields::new(),
+            }],
+            dropped: Dropped { spans: 1, logs: 2 },
+        };
+
+        let json = serde_json::to_value(&trace).unwrap();
+
+        assert_eq!(json["started_at_ms"], 1_764_700_000_123_u64);
+        assert_eq!(json["duration_us"], 4_321);
+        assert_eq!(json["spans"][0]["duration_us"], serde_json::Value::Null);
+        assert_eq!(json["kind"], "request");
+        assert_eq!(serde_json::from_value::<Trace>(json).unwrap(), trace);
+    }
+}

@@ -1,11 +1,14 @@
 //! What reaches a trace through the application's logger: lines from the `log` crate, which the
-//! logger hands on with the target `log`, and the `log` mailer's lines. `init_logging` installs the
-//! process's subscriber, so this file is a process of its own.
+//! logger hands on with the target `log`, and the lines the framework's `log` mailer, SMS sender
+//! and broadcaster and its failover mailer write, from real calls so their targets are the
+//! framework's. `init_logging` installs the process's subscriber once, so this file is a process of
+//! its own and its tests share one application.
 
 mod common;
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
+use laravel::event::Event;
 use laravel::mail::{self, Message};
 use laravel::testing::prelude::*;
 use laravel_rust_devtools::{Collector, MemoryStore, Store, Trace};
@@ -13,6 +16,12 @@ use laravel_rust_devtools::{Collector, MemoryStore, Store, Trace};
 /// A file of a crate Cargo downloaded, as a library's `log` line names it.
 const LIBRARY_FILE: &str =
     "/home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/reqwest-0.12.0/src/connect.rs";
+
+#[derive(Event, serde::Serialize, serde::Deserialize)]
+#[event(broadcast(public = "orders"))]
+struct OrderShipped {
+    address: String,
+}
 
 /// Write a line as a downloaded library does through `log`.
 fn library_line(target: &str, text: &str) {
@@ -27,14 +36,20 @@ fn library_line(target: &str, text: &str) {
     );
 }
 
+fn traces() -> &'static [Trace] {
+    static TRACES: OnceLock<Vec<Trace>> = OnceLock::new();
+    TRACES.get_or_init(record)
+}
+
 #[expect(
     clippy::unwrap_used,
     reason = "a test helper: a logger or store that fails fails the test"
 )]
-fn traces() -> Vec<Trace> {
+fn record() -> Vec<Trace> {
     let store = Arc::new(MemoryStore::new(10));
     let collector = Collector::new(Arc::clone(&store));
     let app = common::configure()
+        .with_envs([("BROADCAST_CONNECTION", "log"), ("QUEUE_CONNECTION", "sync")])
         .with_logging(move |logging, _| {
             logging.layer(collector.clone());
         })
@@ -57,6 +72,30 @@ fn traces() -> Vec<Trace> {
                         .await?;
                     Ok("mail")
                 });
+                route.get("/failover", async || -> laravel::Result<&'static str> {
+                    // Neither Resend nor SES is set up here, so both fail and each failure is
+                    // logged with its error.
+                    let sent = mail::mailer("failover")
+                        .to("failover@example.com")
+                        .send(Message::new().subject("Reset").text("top-secret-token"))
+                        .await;
+                    let _ = sent.unwrap_err();
+                    Ok("failover")
+                });
+                route.get("/sms", async || -> laravel::Result<&'static str> {
+                    // `log` is the framework's default SMS sender.
+                    laravel::sms::to("+15555550123")
+                        .send("Your code is top-secret-code")
+                        .await?;
+                    Ok("sms")
+                });
+                route.get("/ship", async || -> laravel::Result<&'static str> {
+                    laravel::broadcast::event(OrderShipped {
+                        address: "top-secret-street 7".into(),
+                    })
+                    .await?;
+                    Ok("shipped")
+                });
             });
         })
         .create();
@@ -69,6 +108,9 @@ fn traces() -> Vec<Trace> {
         .block_on(async {
             app.get("/log-crate").await.assert_ok();
             app.get("/mail").await.assert_ok();
+            app.get("/failover").await.assert_ok();
+            app.get("/sms").await.assert_ok();
+            app.get("/ship").await.assert_ok();
         });
 
     store
@@ -114,4 +156,58 @@ fn libraries_writing_through_log_stay_out_and_a_mail_s_content_stays_out() {
             .iter()
             .any(|log| log.message == "Mail logged" && log.fields.contains_key("id"))
     );
+}
+
+/// The trace `name`, which must hold a line with `message`, and none of `contents`.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a trace that is missing fails the test"
+)]
+fn holds_no_content(name: &str, message: &str, contents: &[&str]) -> &'static Trace {
+    let trace = traces().iter().find(|trace| trace.name == name).unwrap();
+    let json = serde_json::to_string(trace).unwrap();
+    assert!(
+        trace.logs.iter().any(|log| log.message == message),
+        "no {message:?} in {json}"
+    );
+    for content in contents {
+        assert!(!json.contains(content), "{content} in {json}");
+    }
+    trace
+}
+
+#[test]
+fn a_failed_mailer_s_error_is_masked() {
+    let trace = holds_no_content(
+        "GET /failover",
+        "Mailer failed, trying the next one",
+        &["failover@example.com", "top-secret", "Reset"],
+    );
+
+    let failed = trace
+        .logs
+        .iter()
+        .find(|log| log.message == "Mailer failed, trying the next one")
+        .unwrap();
+    assert_eq!(failed.target, "laravel::mail");
+    assert_eq!(failed.fields["error"], "[masked]");
+    assert!(failed.fields.contains_key("mailer"), "{:?}", failed.fields);
+}
+
+#[test]
+fn an_sms_s_number_and_text_stay_out() {
+    holds_no_content("GET /sms", "SMS logged", &["5555550123", "top-secret"]);
+}
+
+#[test]
+fn a_broadcast_s_payload_stays_out() {
+    let trace = holds_no_content("GET /ship", "Broadcasting event", &["top-secret"]);
+
+    let broadcast = trace
+        .logs
+        .iter()
+        .find(|log| log.message == "Broadcasting event")
+        .unwrap();
+    assert_eq!(broadcast.target, "laravel::broadcast");
+    assert_eq!(broadcast.fields.keys().collect::<Vec<_>>(), ["channels", "event"]);
 }

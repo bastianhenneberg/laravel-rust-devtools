@@ -124,9 +124,11 @@ impl Limits {
 /// The libraries under the framework stay out, in two ways:
 ///
 /// - Libraries whose lines carry values are never recorded, wherever their sources are and even
-///   when named with [`with_crates`](Self::with_crates): `sqlx` and its `sqlx_*` drivers, whose
-///   lines carry a query's SQL with its literals, and `lettre`, whose lines carry the SMTP
-///   conversation.
+///   when named with [`with_crates`](Self::with_crates): `sqlx` and every crate named `sqlx_*`,
+///   whose lines carry a query's SQL with its literals; `lettre`, whose lines carry the SMTP
+///   conversation; and `aws_smithy_runtime`, whose lines carry an S3 object's key. The list covers
+///   the libraries under the framework: an application that adds a library of its own that logs
+///   values, and builds from vendored or remapped sources, has to filter that library itself.
 /// - The rest are told apart by where Cargo keeps their sources: a crate from a registry or Git.
 ///   A build that keeps them elsewhere, such as `cargo vendor`, Nix or `--remap-path-prefix`, records
 ///   their lines too. To record a downloaded package, name it with
@@ -239,12 +241,14 @@ impl Collector {
     }
 }
 
-/// Whether a library's lines carry values: SQL with its literals, or a mail's SMTP conversation.
+/// Whether a library's lines carry values: SQL with its literals, a mail's SMTP conversation, or
+/// an S3 object's key (`aws_smithy_runtime` logs the endpoint parameters, which hold it).
 ///
-/// This list keeps values out of a trace, whatever the build. Where a library's sources are only
-/// keeps out noise: a build that moves them, such as `cargo vendor`, defeats it.
+/// This list keeps values out of a trace, whatever the build. Where a library's sources are keeps
+/// out only noise: a build that moves them, such as `cargo vendor`, defeats it. Every crate named
+/// `sqlx_*` is left out, an application's own too, so that no driver of `sqlx` slips through.
 fn carries_values(crate_name: &str) -> bool {
-    matches!(crate_name, "sqlx" | "lettre") || crate_name.starts_with("sqlx_")
+    matches!(crate_name, "sqlx" | "lettre" | "aws_smithy_runtime") || crate_name.starts_with("sqlx_")
 }
 
 /// Whether `file` belongs to a crate Cargo downloaded: from a registry, such as crates.io, or from
@@ -294,7 +298,7 @@ const BROADCAST: Kept = Kept {
 fn kept(target: &str) -> Option<Kept> {
     match target {
         "laravel::mail" | "laravel::sms" => Some(MESSAGE),
-        "laravel::events::broadcast" => Some(BROADCAST),
+        "laravel::broadcast" => Some(BROADCAST),
         _ => None,
     }
 }
@@ -929,6 +933,10 @@ mod tests {
             ),
             ("sqlx", "external/crates__sqlx-core-0.8.6/src/lib.rs"),
             ("lettre::transport::smtp", "src/main.rs"),
+            (
+                "aws_smithy_runtime::client::orchestrator::endpoints",
+                "/deps/aws-smithy-runtime-1.16.4/src/lib.rs",
+            ),
         ] {
             assert!(!collector.admits(target, Some(file)), "{target}");
         }

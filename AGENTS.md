@@ -22,6 +22,10 @@ so it is held to library standards, not application standards.
 - Package: `cargo package -p laravel-rust-devtools --locked` (builds the crate on its own, as
   crates.io will; it must never need a database driver to compile).
 - No host dev server.
+- `.cargo/config.toml` puts intermediate builds in `~/.cargo/build/laravel-rust`, which every clone
+  and worktree of this repository, and connect-manager-rust, share; `CARGO_TARGET_DIR` doesn't
+  change that. For a run of its own, such as a review in a fresh clone, set
+  `CARGO_BUILD_BUILD_DIR` too.
 
 ## Skills
 

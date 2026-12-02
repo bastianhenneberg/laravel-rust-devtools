@@ -9,7 +9,7 @@ so it is held to library standards, not application standards.
 - `crates/laravel-rust-devtools/` — the published crate.
 - `playground/` — a Laravel for Rust application (Inertia + React) that installs the crate. It is
   where the crate is built, linted, tested and looked at. Not published.
-- `.agents/skills/` — the framework's skills (from `laravel new --rust`) and `rust-best-practices`.
+- `.agents/skills/` — agent skills (see Skills below).
 
 ## Commands
 
@@ -21,6 +21,31 @@ so it is held to library standards, not application standards.
 - Docs: `cargo doc -p laravel-rust-devtools --no-deps`
 - Playground frontend: `npm run types:check`, `npm run check`, `npm run build` in `playground/`.
 - No host dev server. The playground runs in the DevStack (`ai-brain-harness devstack start laravel-rust-devtools`).
+
+## Skills
+
+Load the relevant skill under `.agents/skills/` when working on these areas (Claude Code finds them
+through `.claude/skills`; `skills-lock.json` pins the ones installed with `npx skills add`):
+
+- `writing-laravel-rust-apps` — Locating version-matched framework docs
+  (`scripts/docs-path.sh`), application structure, handlers, and Rust style.
+- `database-and-models` — Models, typed queries, relationships, migrations, schema builder, factories.
+- `validation-and-input` — Typed request bodies, query structs, authorization hooks, custom rules.
+- `auth-and-authorization` — Session/request authentication, auth pages, policies, permission checks.
+- `queues-and-workflows` — Queued jobs, durable workflows, events, listeners, scheduled tasks.
+- `testing-laravel-rust-apps` — Feature tests, database/factory setup, fakes, testing jobs directly.
+- `inertia-frontend` — Inertia v3 + React + TypeScript pages, shared props, Vite Plus assets.
+- `rust-best-practices` — General Rust (Apollo GraphQL's handbook): borrowing, errors, clippy, docs.
+- `shadcn` — shadcn/ui components and tokens for the panel. Loading it runs
+  `npx shadcn@latest info --json` (read-only project info).
+- `vercel-react-best-practices` — React performance rules for the panel and the client adapter.
+- `rust-mcp-server-generator` — Reference for the `rmcp` MCP server (step 21d only). Its "Ask the user"
+  part does not apply, and its templates are outdated (rmcp 0.8, `anyhow`, edition 2021): the plan's
+  choices win — current `rmcp`, stdio only, behind the `mcp` feature, own error types.
+
+When skills disagree, the Laravel for Rust skills win for anything the framework covers;
+`rust-best-practices` and the guidelines below cover plain Rust beyond that. These skills apply to
+every agent working here, reviewers included.
 
 ## Rules for the crate
 

@@ -57,6 +57,20 @@ fn create() -> Application {
                         .await?;
                     Ok("trace level")
                 });
+                route.get("/long", async || {
+                    tracing::info!(detail = "x".repeat(100), "long");
+                    "long"
+                });
+                route.get("/hidden-log", async || {
+                    async {
+                        async { tracing::info!("inside") }
+                            .instrument(tracing::trace_span!("chatty"))
+                            .await;
+                    }
+                    .instrument(tracing::info_span!("outer"))
+                    .await;
+                    "hidden log"
+                });
                 route.get("/broken", async || -> laravel::Result<&'static str> {
                     db::query!("SELECT * FROM missing").statement().await?;
                     Ok("unreachable")
@@ -207,6 +221,29 @@ async fn limits_cap_a_trace_and_count_what_they_left_out(app: Application) {
     assert_eq!(trace.logs.len(), 3);
     // Five lines of its own and the request's line.
     assert_eq!(trace.dropped.logs, 3);
+}
+
+#[laravel::test(app = create)]
+async fn a_long_value_is_cut_to_the_limit(app: Application) {
+    let (store, _recording) = recording(Limits::default().value_len(10));
+
+    app.get("/long").await.assert_ok();
+
+    let trace = the_trace(&store);
+    let line = trace.logs.iter().find(|log| log.message == "long").unwrap();
+    assert_eq!(line.fields["detail"], format!("{}…", "x".repeat(10)));
+}
+
+#[laravel::test(app = create)]
+async fn a_line_in_a_left_out_span_belongs_to_the_span_around_it(app: Application) {
+    let (store, _recording) = recording(Limits::default());
+
+    app.get("/hidden-log").await.assert_ok();
+
+    let trace = the_trace(&store);
+    assert_eq!(names(&trace), ["outer"]);
+    let line = trace.logs.iter().find(|log| log.message == "inside").unwrap();
+    assert_eq!(line.span, Some(0));
 }
 
 #[laravel::test(app = create)]

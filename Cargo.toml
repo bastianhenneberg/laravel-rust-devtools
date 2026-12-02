@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/laravel-rust-devtools", "playground"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+repository = "https://github.com/bastianhenneberg/laravel-rust-devtools"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stdout = "warn"
+print_stderr = "warn"
+redundant_clone = "warn"
+needless_collect = "warn"
+# The playground is an application: its public items need no docs. The crate opts back in from its lib.rs.
+missing_errors_doc = "allow"
+must_use_candidate = "allow"
+
+# Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

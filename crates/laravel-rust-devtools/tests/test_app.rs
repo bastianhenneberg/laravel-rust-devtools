@@ -1,10 +1,18 @@
-//! Guards the test application itself: it must boot in a fresh checkout without a `.env` file.
+//! Guards the test application itself: it must reach its database in a fresh checkout, without a
+//! `.env` file or a database server.
 
 mod common;
 
+use laravel::db;
 use laravel::testing::prelude::*;
 
-#[laravel::test(app = common::create)]
-async fn the_test_application_boots_on_its_in_memory_database(app: Application) {
-    app.get("/up").await.assert_ok();
+fn create() -> Application {
+    common::configure().create()
+}
+
+#[laravel::test(app = create)]
+async fn the_test_application_queries_its_in_memory_database(_app: Application) -> laravel::Result<()> {
+    db::query!("SELECT 1").statement().await?;
+
+    Ok(())
 }

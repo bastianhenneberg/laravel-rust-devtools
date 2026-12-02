@@ -18,7 +18,7 @@ so it is held to library standards, not application standards.
 - Test: `cargo test --workspace --locked`
 - Format: `cargo fmt --all`
 - Dependencies: `cargo deny check`
-- Docs: `RUSTDOCFLAGS="-D warnings" cargo doc -p laravel-rust-devtools --no-deps`
+- Docs: `RUSTDOCFLAGS="-D warnings" cargo doc -p laravel-rust-devtools --no-deps --locked`
 - Package: `cargo package -p laravel-rust-devtools --locked` (builds the crate on its own, as
   crates.io will; it must never need a database driver to compile).
 - No host dev server.
@@ -58,9 +58,15 @@ every agent working here, reviewers included.
   `rust-best-practices` skill. The Laravel for Rust skills win for anything the framework covers.
 - Lints live in `[workspace.lints]` (the Pragmatic Rust Guidelines' set from M-STATIC-VERIFICATION,
   plus: no `unsafe`, no `unwrap`/`expect`/`panic!`/`todo!` outside tests, no `#[allow]`). The crate
-  adds `missing_docs`, `unreachable_pub`, `clippy::missing_errors_doc` and
-  `clippy::must_use_candidate` in its `lib.rs`. Fix a lint rather than silencing it; when silencing
-  is right, use `#[expect(.., reason = "..")]`.
+  adds `missing_docs`, `unreachable_pub`, `clippy::missing_errors_doc`,
+  `clippy::must_use_candidate` and `rustdoc::missing_crate_level_docs` in its `lib.rs`;
+  `clippy.toml` lets tests `unwrap`. Fix a lint rather than silencing it; when silencing is right,
+  use `#[expect(.., reason = "..")]`.
+- The guidelines' other tools, and why CI doesn't run them yet: `miri` checks `unsafe` code, and
+  `unsafe` is forbidden. `cargo-hack` checks feature combinations, and the crate has no features:
+  it joins CI with the first one (`cargo hack check --feature-powerset`). `cargo-udeps` needs a
+  nightly toolchain and the crate has a handful of dependencies: it, or `cargo-machete`, joins once
+  they grow. `cargo-audit` reads the same RustSec database as `cargo deny check advisories`.
 - Small public surface: `pub(crate)` wherever possible, `#[non_exhaustive]` where growth is expected,
   every public item documented with an example that compiles (doctest).
 - Own error types, never `String` errors. No panics in library code.

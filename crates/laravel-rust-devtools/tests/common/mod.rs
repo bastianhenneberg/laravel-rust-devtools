@@ -9,11 +9,4 @@ pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([("DB_CONNECTION", "sqlite"), ("DATABASE_URL", "sqlite::memory:")])
-        .with_routing(|routing, _| {
-            routing.health("/up");
-        })
-}
-
-pub fn create() -> Application {
-    configure().create()
 }

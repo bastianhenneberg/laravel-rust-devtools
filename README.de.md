@@ -25,7 +25,9 @@ Das Crate hinzufügen:
 cargo add laravel-rust-devtools
 ```
 
-und seinen Service-Provider in `src/app.rs` registrieren:
+und seinen Service-Provider in `src/app.rs` registrieren. In einer neuen Anwendung hat
+`src/app.rs` noch kein `with_providers`: Es kommt in die Kette, die mit `Application::configure()`
+beginnt.
 
 ```rust
 use laravel::Application;
@@ -204,14 +206,15 @@ wird. Ein Logger oder Fehlertracker der Seite kann sie melden.
 
 Das Logo der Pille öffnet das Panel, unten am Fenster angedockt oder, in einem Fenster schmaler als
 768 Pixel, über das ganze Fenster. Seine Oberkante ändert die Höhe, mit der Maus oder den
-Pfeiltasten, und der Browser merkt sie sich. `Escape`, sein Schließen-Knopf, das Logo und
-`Shift+Alt+D` schließen es.
+Pfeiltasten, und der Browser merkt sie sich. `Escape` außerhalb eines Eingabefelds, sein
+Schließen-Knopf, das Logo und `Shift+Alt+D` schließen es.
 
 Links steht der Verlauf: jeder aufgezeichnete Trace aller Prozesse der Anwendung, die neueste
 zuerst, mit Art, Status, Dauer, Abfragen und dem, was einen Blick lohnt, zu filtern nach Art, zu
 durchsuchen und auf die mit Hinweisen einzugrenzen. Solange das Panel offen ist, zeigt es den Trace
 der neuesten Antwort der Seite, bis eine andere gewählt wird. Vor dem Leeren des Verlaufs fragt es
-nach.
+nach. Einem Browser, den die DevTools nicht mehr einlassen, sagt es das, und hat die Anwendung einen
+Schlüssel, zeigt es auf die Login-Seite.
 
 Ein Trace hat sechs Ansichten:
 
@@ -229,7 +232,8 @@ Ein Trace hat sechs Ansichten:
   mehrfach ausgeführt markiert.
 - **Logs**: die Zeilen, gefiltert nach Stufe und Text.
 - **Weitere**: ausgehendes HTTP, Cache, Redis, Mail, SMS und verschachtelte Arbeit, nach Art.
-- **Fehler**: die fehlgeschlagene Arbeit, ihre fehlgeschlagenen Spans und die Zeilen auf `error`.
+- **Fehler**: die fehlgeschlagene Arbeit, auch eine Antwort mit Serverfehler, ihre fehlgeschlagenen
+  Spans und die Zeilen auf `error`.
 
 Aus jeder Ansicht öffnet ein Knopf einen Span in der Zeitleiste.
 

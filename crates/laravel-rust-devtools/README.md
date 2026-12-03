@@ -24,7 +24,8 @@ Add the crate:
 cargo add laravel-rust-devtools
 ```
 
-and register its service provider in `src/app.rs`:
+and register its service provider in `src/app.rs`. A new application's `src/app.rs` has no
+`with_providers` yet: add it to the chain that starts with `Application::configure()`.
 
 ```rust
 use laravel::Application;
@@ -190,12 +191,15 @@ being written. A logger or error tracker of the page may report them.
 
 The pill's logo opens the panel, docked to the bottom of the window, or filling a window narrower
 than 768 pixels. Drag its upper edge, or move it with the arrow keys, to change its height, which
-the browser keeps. `Escape`, its close button, the logo and `Shift+Alt+D` close it.
+the browser keeps. `Escape`, other than in a field, its close button, the logo and `Shift+Alt+D`
+close it.
 
 On the left is the history: every recorded trace of the application's processes, the newest
 first, with its kind, status, duration, queries and what deserves a look, to filter by kind, to
 search, and to narrow to those with hints. While the panel is open it shows the trace of the page's
-newest response, until another one is chosen. Clearing the history asks first.
+newest response, until another one is chosen. Clearing the history asks first. A browser the
+developer tools no longer let in is told so, and pointed to the login page if the application has a
+key.
 
 A trace has six views:
 
@@ -212,7 +216,8 @@ A trace has six views:
   than once.
 - **Logs**: the lines, filtered by level and text.
 - **More**: outgoing HTTP, cache, Redis, mail, SMS and nested work, by kind.
-- **Errors**: the failed work, its failed spans and the lines written at `error`.
+- **Errors**: the failed work, a response with a server error among it, its failed spans and the
+  lines written at `error`.
 
 From every view, a button opens a span in the timeline.
 

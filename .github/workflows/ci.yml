@@ -18,8 +18,8 @@ env:
     # .cargo/config.toml points the build dir at a shared local cache; CI keeps it in the workspace.
     CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
     # The Rust the Rust and Release build jobs check with. Held still, so a new clippy can't turn main red
-    # overnight; raising it is a commit of its own after the full run. The MSRV job checks rust-version
-    # from Cargo.toml.
+    # overnight; raising it is a commit of its own after the full run. scripts/rust-like-ci.sh runs these
+    # jobs' steps locally with this version. The MSRV job checks rust-version from Cargo.toml.
     RUST_VERSION: '1.100.1'
 
 # Actions are pinned to commit SHAs; Dependabot (.github/dependabot.yml) proposes updates.

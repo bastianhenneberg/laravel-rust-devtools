@@ -24,6 +24,7 @@ import { More } from './More';
 import { Queries } from './Queries';
 import { SpanDetails } from './SpanDetails';
 import { Timeline } from './Timeline';
+import { TraceActions } from './TraceActions';
 import { TraceFacts } from './TraceFacts';
 import { TraceOverview } from './TraceOverview';
 
@@ -117,32 +118,37 @@ export function TraceView({ summary, view, show, texts, lang, back }: Props) {
 
     return (
         <section aria-labelledby="trace-name" className="flex min-w-0 flex-1 flex-col">
-            <header className="flex flex-col gap-1 border-b px-3 py-2">
-                <div className="flex min-w-0 items-center gap-2">
-                    <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        className="md:hidden"
-                        onClick={back}
-                        aria-label={texts.back}
-                        title={texts.back}
-                    >
-                        <ArrowLeftIcon />
-                    </Button>
-                    <Badge variant="secondary">{texts.kind[summary.kind]}</Badge>
-                    <h2 id="trace-name" className="truncate text-sm font-semibold">
-                        {summary.name}
-                    </h2>
+            <header className="flex flex-col gap-2 border-b px-3 py-2 md:flex-row md:items-center md:justify-between">
+                <div className="flex min-w-0 flex-col gap-1">
+                    <div className="flex min-w-0 items-center gap-2">
+                        <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="md:hidden"
+                            onClick={back}
+                            aria-label={texts.back}
+                            title={texts.back}
+                        >
+                            <ArrowLeftIcon />
+                        </Button>
+                        <Badge variant="secondary">{texts.kind[summary.kind]}</Badge>
+                        <h2 id="trace-name" className="truncate text-sm font-semibold">
+                            {summary.name}
+                        </h2>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <TraceFacts trace={summary} texts={texts} lang={lang} />
+                        <span className="text-xs text-muted-foreground">
+                            {texts.started}{' '}
+                            <time dateTime={new Date(summary.started_at_ms).toISOString()}>
+                                {started.format(summary.started_at_ms)}
+                            </time>
+                        </span>
+                    </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <TraceFacts trace={summary} texts={texts} lang={lang} />
-                    <span className="text-xs text-muted-foreground">
-                        {texts.started}{' '}
-                        <time dateTime={new Date(summary.started_at_ms).toISOString()}>
-                            {started.format(summary.started_at_ms)}
-                        </time>
-                    </span>
-                </div>
+                {loaded.state === 'ready' && (
+                    <TraceActions trace={loaded.trace} body={loaded.body} texts={texts} lang={lang} />
+                )}
             </header>
             {loaded.state === 'loading' && (
                 <p role="status" className="p-3 text-xs text-muted-foreground">

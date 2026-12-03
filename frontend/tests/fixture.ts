@@ -267,7 +267,7 @@ async function panel(route: Route, path: string, api: History): Promise<boolean>
  * Serves the panel's page at `ORIGIN/_devtools` under its policy, with `api` as its history, and
  * collects what the policy blocked, as `window.violations`.
  */
-export async function servePanel(page: Page, api: History = history()): Promise<History> {
+export async function servePanel(page: Page, api: History = history(), origin = ORIGIN): Promise<History> {
     await page.addInitScript(() => {
         const seen: string[] = [];
         (window as unknown as { violations: string[] }).violations = seen;
@@ -275,7 +275,7 @@ export async function servePanel(page: Page, api: History = history()): Promise<
             seen.push(`${event.violatedDirective} ${event.blockedURI}`),
         );
     });
-    await page.route(`${ORIGIN}/**`, async (route) => {
+    await page.route(`${origin}/**`, async (route) => {
         if (!(await panel(route, new URL(route.request().url()).pathname, api))) {
             await route.fulfill({ status: 404, body: '' });
         }

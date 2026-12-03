@@ -1,0 +1,133 @@
+import { queries, SLOW_US, uncovered } from './analysis';
+import type { Texts } from './texts';
+import type { Fields, Span, Trace } from './trace';
+import { elapsed } from './views/Timeline';
+
+/** The timeline keeps its first spans; the rest are counted. */
+const SPANS = 60;
+/** A field's value or a line's message longer than this is cut, as the panel cuts it. */
+const LONGEST = 2_000;
+
+const cut = (text: string) => (text.length > LONGEST ? `${text.slice(0, LONGEST)} …` : text);
+
+/** The longest run of backticks in `text`. */
+function longestRun(text: string): number {
+    return Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+}
+
+/** `text` as inline code that no backtick in it can end. */
+function code(text: string): string {
+    const fence = '`'.repeat(longestRun(text) + 1);
+    const pad = text.startsWith('`') || text.endsWith('`') || text === '' ? ' ' : '';
+
+    return `${fence}${pad}${text.replace(/\n/g, ' ')}${pad}${fence}`;
+}
+
+/** `text` as a code block whose fence is longer than any backtick run in it, so it can't be broken out of. */
+function block(text: string, language = ''): string {
+    const fence = '`'.repeat(Math.max(3, longestRun(text) + 1));
+
+    return `${fence}${language}\n${text}\n${fence}`;
+}
+
+const fields = (values: Fields) => block(cut(JSON.stringify(values, null, 2)), 'json');
+
+/**
+ * The trace as Markdown for an AI to read: what ran, what stood out, what was logged at `warn` or
+ * above, and what failed. It holds what the panel shows, masked as the collector masked it.
+ */
+export function markdown(trace: Trace, texts: Texts, lang: string): string {
+    const span = (one: Span) => {
+        const time = one.duration_us === null ? texts.openSpan : elapsed(one.duration_us, lang);
+        const failed = one.failed ? ` — ${texts.failedSpan}` : '';
+        return `${'  '.repeat(Math.min(one.depth, 8))}- ${elapsed(one.start_us, lang)} +${time} ${code(one.name || texts.spanKind[one.kind])} (${texts.spanKind[one.kind]})${failed}`;
+    };
+    const found = queries(trace);
+    const outside = uncovered(trace);
+    const lines = trace.logs.filter((log) => log.level === 'warn' || log.level === 'error');
+    const failed = trace.spans.filter((one) => one.failed);
+
+    const out = [
+        `# ${code(trace.name)} (${texts.kind[trace.kind]})`,
+        '',
+        [
+            trace.status === null ? null : texts.status(trace.status),
+            trace.failed ? texts.failedWork : null,
+            `${texts.duration}: ${elapsed(trace.duration_us, lang)}`,
+            `${texts.started}: ${new Date(trace.started_at_ms).toISOString()}`,
+        ]
+            .filter(Boolean)
+            .join(' · '),
+    ];
+    if (trace.dropped.spans + trace.dropped.logs > 0) {
+        out.push('', texts.leftOut(trace.dropped.spans, trace.dropped.logs));
+    }
+    if (outside !== null) {
+        out.push('', texts.uncovered(elapsed(outside, lang), elapsed(trace.duration_us, lang)));
+    }
+
+    out.push('', `## ${texts.timeline}`, '');
+    out.push(...trace.spans.slice(0, SPANS).map(span));
+    if (trace.spans.length > SPANS) {
+        out.push(texts.moreSpans(trace.spans.length - SPANS));
+    }
+    if (trace.spans.length === 0) {
+        out.push(texts.nothingRan);
+    }
+
+    if (found.rows.length > 0) {
+        out.push('', `## ${texts.sql}`, '', texts.sqlSummary(found.rows.length, elapsed(found.total_us, lang)));
+        for (const hint of found.hints) {
+            out.push(
+                '',
+                `> ${texts.nPlusOne(hint.spans.length, hint.parent ? code(hint.parent.name || texts.spanKind[hint.parent.kind]) : null)}`,
+            );
+        }
+        for (const group of found.groups) {
+            const slow = group.spans.some((one) => (one.duration_us ?? 0) >= SLOW_US) ? `, ${texts.slow}` : '';
+            out.push(
+                '',
+                `- ${texts.runs(group.spans.length)}, ${texts.total(elapsed(group.total_us, lang))}${slow}`,
+                '',
+                block(cut(group.statement), 'sql'),
+            );
+        }
+    }
+
+    if (failed.length > 0 || trace.failed) {
+        out.push('', `## ${texts.errors}`, '');
+        if (trace.failed) {
+            out.push(trace.status === null ? texts.workFailed : texts.workFailedStatus(trace.status), '');
+        }
+        for (const one of failed) {
+            const type = one.fields['error.type'];
+            const kind =
+                typeof type === 'string' || typeof type === 'number'
+                    ? `, ${texts.errorType}: ${code(String(type))}`
+                    : '';
+            out.push(`- ${code(one.name || texts.spanKind[one.kind])} (${texts.spanKind[one.kind]}${kind})`);
+        }
+    }
+
+    if (lines.length > 0) {
+        out.push('', `## ${texts.warnLines}`);
+        for (const log of lines) {
+            const where = log.span === null ? '' : ` · ${texts.inSpan} ${code(trace.spans[log.span]?.name ?? '')}`;
+            out.push(
+                '',
+                `- ${texts.level[log.level]} · ${elapsed(log.at_us, lang)} · ${code(log.target)}${where}`,
+                '',
+                block(cut(log.message)),
+            );
+            if (Object.keys(log.fields).length > 0) {
+                out.push('', fields(log.fields));
+            }
+        }
+    }
+
+    if (Object.keys(trace.fields).length > 0) {
+        out.push('', `## ${texts.workFields}`, '', fields(trace.fields));
+    }
+
+    return `${out.join('\n')}\n`;
+}

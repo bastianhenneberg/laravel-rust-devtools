@@ -23,6 +23,11 @@ All notable changes to this project are documented here. The format follows
   response and every five seconds while it is open, and clears the history after asking, with the
   application's `XSRF-TOKEN`. Whom the developer tools no longer let in is told so, with the way
   to log in again.
+- **Copy for AI** puts a trace on the clipboard as Markdown: what it was and how it ended, its
+  timeline (the first 60 spans), its queries by statement with what stands out, what failed, the
+  lines at `warn` or above, and the work's fields, masked as they were collected. Every code block's
+  fence is longer than any run of backticks in it. Without a clipboard, as over plain HTTP, the panel
+  says so. **Export as JSON** saves the trace exactly as the API gave it.
 - More views of a trace in the panel. **SQL** lists the queries in the order they ran or by statement,
   marks a statement that ran more than once (as the history counts it), the same `SELECT` run three
   times or more inside the same span (a likely N+1), slow queries (100 ms or more), failed ones with

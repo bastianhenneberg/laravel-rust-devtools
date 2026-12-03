@@ -106,6 +106,12 @@ export interface Texts {
     maskedHint: string;
     nothingMore: string;
     eventsHint: string;
+    moreSpans: (count: number) => string;
+    warnLines: string;
+    copyForAi: string;
+    copied: string;
+    copyFailed: string;
+    exportJson: string;
 }
 
 export type Lang = 'de' | 'en';
@@ -262,6 +268,12 @@ export const TEXTS: Record<Lang, Texts> = {
         nothingMore: 'Nothing else ran: no outgoing HTTP, cache, Redis, mail, SMS or nested work.',
         eventsHint:
             'Events don’t make spans in Laravel for Rust: they appear here only when the application logs or instruments them.',
+        moreSpans: (count) => `- … ${count} more ${count === 1 ? 'span' : 'spans'}`,
+        warnLines: 'Log lines at warn or above',
+        copyForAi: 'Copy for AI',
+        copied: 'Copied as Markdown',
+        copyFailed: 'The browser didn’t let the panel copy, as over plain HTTP. Export the trace instead.',
+        exportJson: 'Export as JSON',
     },
     de: {
         title: 'Entwicklerwerkzeuge',
@@ -415,5 +427,12 @@ export const TEXTS: Record<Lang, Texts> = {
             'Sonst lief nichts: kein ausgehendes HTTP, kein Cache, Redis, keine Mail, SMS oder eingebettete Arbeit.',
         eventsHint:
             'Ereignisse erzeugen in Laravel for Rust keine Spans: Sie erscheinen hier nur, wenn die Anwendung sie loggt oder instrumentiert.',
+        moreSpans: (count) => `- … ${count} ${count === 1 ? 'weiterer Span' : 'weitere Spans'}`,
+        warnLines: 'Log-Zeilen ab warn',
+        copyForAi: 'Für KI kopieren',
+        copied: 'Als Markdown kopiert',
+        copyFailed:
+            'Der Browser ließ das Panel nicht kopieren, etwa über einfaches HTTP. Exportiere den Trace stattdessen.',
+        exportJson: 'Als JSON exportieren',
     },
 };

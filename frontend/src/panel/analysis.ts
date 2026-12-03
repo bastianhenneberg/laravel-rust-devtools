@@ -1,7 +1,7 @@
 import type { Span, Trace } from './trace';
 
 /** A query at least this long, in microseconds, is marked slow. */
-const SLOW_US = 100_000;
+export const SLOW_US = 100_000;
 /** The same `SELECT` this many times inside the same span hints at a query run once per row. */
 const N_PLUS_ONE = 3;
 /** Time outside every span is pointed out from this share of the work, and at least `UNCOVERED_US`. */

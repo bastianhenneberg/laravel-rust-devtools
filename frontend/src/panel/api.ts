@@ -53,8 +53,14 @@ export async function list(): Promise<TraceSummary[] | Failure> {
 /** A whole trace as `/_devtools/api/traces/{id}` gives it, before `checked` looked at it. */
 export type RawTrace = Record<string, unknown>;
 
+/** A trace as the API gave it: its JSON, and what it says. */
+interface Answer {
+    body: string;
+    raw: RawTrace;
+}
+
 /** One whole trace, or why it isn't there: gone from the history, or anything else that went wrong. */
-export async function load(id: string, signal: AbortSignal): Promise<RawTrace | 'missing' | 'failed'> {
+export async function load(id: string, signal: AbortSignal): Promise<Answer | 'missing' | 'failed'> {
     let response: Response;
     try {
         response = await fetch(`${API}/${encodeURIComponent(id)}`, {
@@ -72,8 +78,11 @@ export async function load(id: string, signal: AbortSignal): Promise<RawTrace | 
         return 'failed';
     }
     try {
-        const trace: unknown = await response.json();
-        return trace !== null && typeof trace === 'object' && !Array.isArray(trace) ? (trace as RawTrace) : 'failed';
+        const body = await response.text();
+        const raw: unknown = JSON.parse(body);
+        return raw !== null && typeof raw === 'object' && !Array.isArray(raw)
+            ? { body, raw: raw as RawTrace }
+            : 'failed';
     } catch {
         return 'failed';
     }

@@ -144,7 +144,12 @@ function checked(raw: RawTrace): Trace {
     };
 }
 
-type Loaded = { state: 'loading' } | { state: 'missing' } | { state: 'failed' } | { state: 'ready'; trace: Trace };
+/** A trace on its way, or why it isn't there, or it, checked, with the API's answer as it came for the export. */
+type Loaded =
+    | { state: 'loading' }
+    | { state: 'missing' }
+    | { state: 'failed' }
+    | { state: 'ready'; trace: Trace; body: string };
 
 /** The trace `id`, loaded once: a trace doesn't change once it's written. */
 export function useTrace(id: string, retry: number): Loaded {
@@ -157,7 +162,10 @@ export function useTrace(id: string, retry: number): Loaded {
                 setLoaded({
                     id,
                     retry,
-                    value: typeof answer === 'string' ? { state: answer } : { state: 'ready', trace: checked(answer) },
+                    value:
+                        typeof answer === 'string'
+                            ? { state: answer }
+                            : { state: 'ready', trace: checked(answer.raw), body: answer.body },
                 });
             }
         });

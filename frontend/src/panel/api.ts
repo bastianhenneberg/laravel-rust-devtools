@@ -108,7 +108,12 @@ export async function clear(): Promise<Failure | null> {
     }
 }
 
+/** Whether the work failed: it says so, or it answered with a server error. */
+export function workFailed(trace: Pick<TraceSummary, 'failed' | 'status'>): boolean {
+    return trace.failed || (trace.status ?? 0) >= 500;
+}
+
 /** Whether a trace deserves a look: it failed, or it warned, or it ran a statement again. */
 export function hinted(trace: TraceSummary): boolean {
-    return trace.failed || (trace.status ?? 0) >= 500 || trace.warnings > 0 || trace.repeated > 0;
+    return workFailed(trace) || trace.warnings > 0 || trace.repeated > 0;
 }

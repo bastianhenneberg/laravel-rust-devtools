@@ -12,6 +12,8 @@ export interface History {
     failure: Failure | null;
     /** Whether the first look is still running. */
     loading: boolean;
+    /** Whether the last clearing failed, until one succeeds. */
+    notCleared: boolean;
     refresh: () => void;
     clear: () => Promise<void>;
 }
@@ -21,6 +23,7 @@ export function useHistory(open: boolean, trace: { seen: number } | null): Histo
     const [traces, setTraces] = useState<TraceSummary[]>([]);
     const [failure, setFailure] = useState<Failure | null>(null);
     const [loading, setLoading] = useState(true);
+    const [notCleared, setNotCleared] = useState(false);
     // Answers can overtake each other; only the newest question's counts.
     const asked = useRef(0);
 
@@ -66,12 +69,13 @@ export function useHistory(open: boolean, trace: { seen: number } | null): Histo
 
     const clear = useCallback(async () => {
         const failed = await clearAll();
-        if (failed) {
+        setNotCleared(failed === 'failed');
+        if (failed === 'denied') {
             setFailure(failed);
         } else {
             refresh();
         }
     }, [refresh]);
 
-    return { traces, failure, loading, refresh, clear };
+    return { traces, failure, loading, notCleared, refresh, clear };
 }

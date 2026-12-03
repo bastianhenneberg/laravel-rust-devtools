@@ -132,6 +132,17 @@ export function App() {
                                 </AlertDescription>
                             </Alert>
                         )}
+                        {history.notCleared && (
+                            <Alert variant="destructive" className="m-2 w-auto">
+                                <CircleAlertIcon />
+                                <AlertTitle>{texts.notCleared}</AlertTitle>
+                                <AlertDescription>
+                                    <Button variant="outline" size="sm" onClick={() => void history.clear()}>
+                                        {texts.retry}
+                                    </Button>
+                                </AlertDescription>
+                            </Alert>
+                        )}
                         <HistoryList
                             history={history}
                             texts={texts}

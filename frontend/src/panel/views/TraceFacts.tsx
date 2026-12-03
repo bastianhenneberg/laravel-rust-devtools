@@ -1,11 +1,12 @@
 import { CircleAlertIcon, DatabaseIcon, RepeatIcon, TriangleAlertIcon } from 'lucide-react';
-import type { TraceSummary } from '@/api';
+import { workFailed, type TraceSummary } from '@/api';
 import { cn } from '@/lib/utils';
 import type { Texts } from '@/texts';
 
 /** The colour of a status: success, redirect, client error, server error. */
-function statusTone(status: number | null, failed: boolean): string {
-    if (failed || (status ?? 0) >= 500) {
+function statusTone(trace: TraceSummary): string {
+    const { status } = trace;
+    if (workFailed(trace)) {
         return 'text-destructive';
     }
     if (status === null) {
@@ -17,12 +18,12 @@ function statusTone(status: number | null, failed: boolean): string {
 /** What a trace measured and what deserves a look, in one line. */
 export function TraceFacts({ trace, texts, lang }: { trace: TraceSummary; texts: Texts; lang: string }) {
     const number = new Intl.NumberFormat(lang, { maximumFractionDigits: 1 });
-    const failed = trace.failed || (trace.status ?? 0) >= 500;
+    const failed = workFailed(trace);
 
     return (
         <span className="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
             {trace.status !== null ? (
-                <span className={cn('font-semibold', statusTone(trace.status, trace.failed))}>
+                <span className={cn('font-semibold', statusTone(trace))}>
                     <span className="sr-only">{texts.status(trace.status)}</span>
                     <span aria-hidden="true">{trace.status}</span>
                 </span>

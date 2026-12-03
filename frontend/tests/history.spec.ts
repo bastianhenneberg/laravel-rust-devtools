@@ -42,9 +42,9 @@ test('the history lists every trace, the newest first, with what deserves a look
 test('kind, search and hints narrow the history down', async ({ page }) => {
     await show(page);
 
-    await page.getByRole('combobox', { name: 'All kinds' }).selectOption({ label: 'Jobs' });
+    await page.getByRole('combobox', { name: 'Kind', exact: true }).selectOption({ label: 'Jobs' });
     await expect(rows(page)).toHaveText([/SendInvoice/]);
-    await page.getByRole('combobox', { name: 'All kinds' }).selectOption({ label: 'Requests' });
+    await page.getByRole('combobox', { name: 'Kind', exact: true }).selectOption({ label: 'Requests' });
     await expect(rows(page)).toHaveCount(3);
 
     await page.getByRole('searchbox', { name: 'Search traces' }).fill('ORDERS');
@@ -57,7 +57,7 @@ test('kind, search and hints narrow the history down', async ({ page }) => {
     await expect(page.getByText('No trace matches the filter.')).toBeVisible();
 
     await page.getByRole('searchbox', { name: 'Search traces' }).fill('');
-    await page.getByRole('combobox', { name: 'All kinds' }).selectOption({ label: 'All kinds' });
+    await page.getByRole('combobox', { name: 'Kind', exact: true }).selectOption({ label: 'All kinds' });
     await expect(rows(page)).toHaveText([/GET \/orders/, /SendInvoice/, /POST \/orders/]);
 });
 
@@ -111,6 +111,26 @@ test('clearing asks first, then sends the CSRF token with the request', async ({
     expect(api.deletes).toHaveLength(1);
     expect(api.deletes[0]?.['x-xsrf-token']).toBe('token+with=signs');
     await expect(clear).toBeDisabled();
+});
+
+test('clearing that fails says so, not that the history didn’t load, and tries again', async ({ page }) => {
+    const api = await show(page);
+    api.notClearing = true;
+
+    await page.getByRole('button', { name: 'Clear history' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Clear' }).click();
+
+    const notCleared = page.getByRole('alert').filter({ hasText: 'The history couldn’t be cleared.' });
+    await expect(notCleared).toBeVisible();
+    await expect(page.getByText('The history couldn’t be loaded.')).toHaveCount(0);
+    await expect(rows(page)).toHaveCount(5);
+    // Looking again leaves it there; clearing again ends it.
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(notCleared).toBeVisible();
+    api.notClearing = false;
+    await notCleared.getByRole('button', { name: 'Try again' }).click();
+    await expect(notCleared).toBeHidden();
+    await expect(page.getByText('No trace yet')).toBeVisible();
 });
 
 test('whom the developer tools no longer let in is told so, and where to log in', async ({ page }) => {
@@ -183,7 +203,7 @@ test('the history speaks German', async ({ page }) => {
     await show(page, undefined, 'de');
 
     await expect(page.getByRole('list', { name: 'Verlauf' }).getByRole('button')).toHaveCount(5);
-    await expect(page.getByRole('combobox', { name: 'Alle Arten' })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Art', exact: true })).toBeVisible();
     await expect(page.getByRole('searchbox', { name: 'Traces durchsuchen' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Nur mit Hinweisen' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Verlauf leeren' })).toBeVisible();

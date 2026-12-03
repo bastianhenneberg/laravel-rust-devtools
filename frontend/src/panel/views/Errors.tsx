@@ -1,4 +1,5 @@
 import { CircleAlertIcon, InfoIcon } from 'lucide-react';
+import { workFailed } from '@/api';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import type { Texts } from '@/texts';
 import type { Trace } from '@/trace';
@@ -23,13 +24,15 @@ export function Errors({ trace, texts, lang, reveal }: Props) {
         (log) => log.message.includes(MASKED) || Object.values(log.fields).some((value) => value === MASKED),
     );
 
-    if (!trace.failed && spans.length === 0 && lines.length === 0) {
+    const failed = workFailed(trace);
+
+    if (!failed && spans.length === 0 && lines.length === 0) {
         return <p className="p-3 text-xs text-muted-foreground">{texts.nothingFailed}</p>;
     }
 
     return (
         <div className="flex flex-col gap-4 p-3">
-            {trace.failed && (
+            {failed && (
                 <Alert variant="destructive">
                     <CircleAlertIcon />
                     <AlertDescription>

@@ -252,6 +252,15 @@ test('errors name the failed work, spans and lines, and how to see a masked text
     await expect(page.getByText(/DEVTOOLS_ERROR_TEXT=true records it/)).toBeVisible();
 });
 
+test('a server error is a failure of the work, also where the trace doesn’t say it failed', async ({ page }) => {
+    await open(page, api({ status: 503, failed: false, spans: [], logs: [] }));
+
+    await expect(tab(page, /^Errors/)).toContainText('1');
+    await tab(page, /^Errors/).click();
+    await expect(page.getByText('The work itself failed with status 503.')).toBeVisible();
+    await expect(page.getByText('Nothing failed.')).toHaveCount(0);
+});
+
 test('more groups what else ran by kind, with what each worked on', async ({ page }) => {
     await open(page);
     await tab(page, /^More/).click();

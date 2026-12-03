@@ -1,4 +1,5 @@
 import { queries, SLOW_US, uncovered } from './analysis';
+import { workFailed } from './api';
 import type { Texts } from './texts';
 import type { Fields, Span, Trace } from './trace';
 import { elapsed } from './views/Timeline';
@@ -53,6 +54,7 @@ export function markdown(trace: Trace, texts: Texts, lang: string): string {
     const outside = uncovered(trace);
     const lines = trace.logs.filter((log) => log.level === 'warn' || log.level === 'error');
     const failed = trace.spans.filter((one) => one.failed);
+    const failedWork = workFailed(trace);
 
     // Each call adds one entry; the Markdown is only ever cut between two, never inside a code block.
     const entries: string[] = [];
@@ -68,7 +70,7 @@ export function markdown(trace: Trace, texts: Texts, lang: string): string {
         '',
         [
             trace.status === null ? null : texts.status(trace.status),
-            trace.failed ? texts.failedWork : null,
+            failedWork ? texts.failedWork : null,
             `${texts.duration}: ${elapsed(trace.duration_us, lang)}`,
             `${texts.started}: ${new Date(trace.started_at_ms).toISOString()}`,
         ]
@@ -110,9 +112,9 @@ export function markdown(trace: Trace, texts: Texts, lang: string): string {
         rest(found.groups.length - ENTRIES);
     }
 
-    if (failed.length > 0 || trace.failed) {
+    if (failed.length > 0 || failedWork) {
         add('', `## ${texts.errors}`, '');
-        if (trace.failed) {
+        if (failedWork) {
             add(trace.status === null ? texts.workFailed : texts.workFailedStatus(trace.status), '');
         }
         for (const one of failed.slice(0, ENTRIES)) {

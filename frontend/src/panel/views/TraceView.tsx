@@ -10,7 +10,7 @@ import {
     type LucideIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { TraceSummary } from '@/api';
+import { workFailed, type TraceSummary } from '@/api';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -52,7 +52,7 @@ const TABS: { view: View; icon: LucideIcon; name: (texts: Texts) => string; coun
         icon: TriangleAlertIcon,
         name: (texts) => texts.errors,
         count: (trace) =>
-            Number(trace.failed) +
+            Number(workFailed(trace)) +
             trace.spans.filter((span) => span.failed).length +
             trace.logs.filter((log) => log.level === 'error').length,
     },

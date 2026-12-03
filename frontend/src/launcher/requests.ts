@@ -16,8 +16,6 @@ export interface Seen {
 
 /** What a trace adds: what the server measured, and what deserves a look. */
 export interface Summary {
-    method: string;
-    path: string;
     status: number | null;
     durationMs: number;
     queries: number;
@@ -178,7 +176,6 @@ export async function summary(fetcher: typeof fetch, id: string): Promise<Summar
 
 /** A trace's summary, as `/_devtools/api/traces/{id}/summary` gives it. */
 interface TraceSummary {
-    name: string;
     duration_us: number;
     status: number | null;
     failed: boolean;
@@ -188,11 +185,7 @@ interface TraceSummary {
 }
 
 function summarize(trace: TraceSummary): Summary {
-    const space = trace.name.indexOf(' ');
-
     return {
-        method: space > 0 ? trace.name.slice(0, space) : '',
-        path: space > 0 ? trace.name.slice(space + 1) : trace.name,
         status: trace.status,
         durationMs: trace.duration_us / 1000,
         queries: trace.queries,

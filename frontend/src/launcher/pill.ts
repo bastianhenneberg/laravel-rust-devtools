@@ -173,10 +173,10 @@ export class Pill {
         this.render();
     }
 
-    /** Adds what the trace with `id` told, if it is still the one shown. */
+    /** Adds what the trace with `id` told, if it is still the one shown; the status the browser saw stays. */
     complete(id: string, summary: Summary): void {
         if (this.shown?.id === id) {
-            this.shown = { ...this.shown, ...summary };
+            this.shown = { ...this.shown, ...summary, status: this.shown.status ?? summary.status };
             this.render();
         }
     }
@@ -205,6 +205,7 @@ export class Pill {
             if (label === undefined) {
                 part.removeAttribute('title');
                 part.removeAttribute('aria-label');
+                part.removeAttribute('role');
             } else {
                 part.title = label;
                 part.setAttribute('aria-label', label);

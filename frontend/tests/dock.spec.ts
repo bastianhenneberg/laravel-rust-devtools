@@ -62,9 +62,14 @@ test('Escape, the panel’s own button and the shortcut close it', async ({ page
     await expect(box(page)).toBeHidden();
     await expect(logo).toBeFocused();
 
-    // Escape inside the panel's frame.
+    // Escape inside the panel's frame; in its search field, it clears the search.
     await logo.click();
-    await frame(page).getByRole('searchbox').click();
+    const search = frame(page).getByRole('searchbox');
+    await search.fill('orders');
+    await page.keyboard.press('Escape');
+    await expect(search).toHaveValue('');
+    await expect(box(page)).toBeVisible();
+    await frame(page).getByRole('heading', { level: 1 }).click();
     await page.keyboard.press('Escape');
     await expect(box(page)).toBeHidden();
 

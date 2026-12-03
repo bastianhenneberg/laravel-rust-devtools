@@ -22,6 +22,16 @@ function received(data: unknown): ToPanel | null {
 
 const framed = window.parent !== window;
 
+/** Whether `event` types into a field, where `Escape` is the field's, as it clears a search. */
+function typing(event: KeyboardEvent): boolean {
+    const { target } = event;
+
+    return (
+        target instanceof HTMLElement &&
+        (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+    );
+}
+
 function send(message: ToLauncher): void {
     window.parent.postMessage(message, location.origin);
 }
@@ -58,7 +68,7 @@ export function useLauncher(): Launcher {
             }
         };
         const escape = (event: KeyboardEvent) => {
-            if (event.key === 'Escape' && !event.defaultPrevented) {
+            if (event.key === 'Escape' && !event.defaultPrevented && !typing(event)) {
                 send({ source: 'laravel-rust-devtools', type: 'close' });
             }
         };

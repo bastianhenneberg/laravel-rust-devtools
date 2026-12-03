@@ -59,6 +59,8 @@ export interface History {
     login: boolean;
     /** Whether the list fails, as a server error. */
     failing: boolean;
+    /** Whether clearing fails, as a server error. */
+    notClearing: boolean;
     /** The headers of each `DELETE`. */
     deletes: Record<string, string>[];
     /** How often the list was asked for. */
@@ -86,7 +88,7 @@ export function listed(id: string, change: Partial<Listed> = {}): Listed {
 }
 
 export function history(traces: Listed[] = []): History {
-    return { traces, denied: false, login: true, failing: false, deletes: [], asked: 0, whole: {} };
+    return { traces, denied: false, login: true, failing: false, notClearing: false, deletes: [], asked: 0, whole: {} };
 }
 
 /** A whole trace for `summary`, with `spans`, `logs` and whatever `change` says. */
@@ -244,6 +246,8 @@ async function panel(route: Route, path: string, api: History): Promise<boolean>
     } else if (path === '/_devtools/api/traces' && api.denied) {
         await route.fulfill({ status: 404, body: 'Not Found', contentType: 'text/html' });
     } else if (path === '/_devtools/api/traces' && api.failing) {
+        await route.fulfill({ status: 500, body: 'Server Error', contentType: 'text/html' });
+    } else if (path === '/_devtools/api/traces' && request.method() === 'DELETE' && api.notClearing) {
         await route.fulfill({ status: 500, body: 'Server Error', contentType: 'text/html' });
     } else if (path === '/_devtools/api/traces' && request.method() === 'DELETE') {
         api.deletes.push(await request.allHeaders());

@@ -64,7 +64,7 @@ export function HistoryList({ history, texts, lang, selected, select }: Props) {
                         size="sm"
                         value={kind}
                         onChange={(event) => setKind(event.target.value as TraceKind | 'all')}
-                        aria-label={texts.kinds.all}
+                        aria-label={texts.kindLabel}
                     >
                         {(['all', ...KINDS] as const).map((value) => (
                             <NativeSelectOption key={value} value={value}>

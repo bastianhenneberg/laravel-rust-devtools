@@ -10,6 +10,8 @@ async function open(page: Page, lang = 'en') {
             page: { name: 'GET /orders', queries: ['select a', 'select a', 'select b'], logs: ['warn', 'info'] },
             one: { name: 'GET /api/one', status: 201, duration_us: 1_500 },
             two: { name: 'POST /api/two', status: 500, failed: true },
+            // What the server named and answered can differ from what the browser saw, as behind a proxy.
+            moved: { name: 'GET /elsewhere', status: 500 },
             visit: { name: 'GET /customers', status: 200, queries: ['select c'] },
         },
         endpoints: {
@@ -17,6 +19,7 @@ async function open(page: Page, lang = 'en') {
             '/api/two': { trace: 'two', status: 500 },
             '/customers': { trace: 'visit' },
             '/api/late': { trace: 'late' },
+            '/api/moved': { trace: 'moved', status: 200 },
             '/_devtools/api/traces': { trace: 'own' },
         },
     });
@@ -42,6 +45,19 @@ test('the pill shows the page with what its trace measured', async ({ page }) =>
         '1 log line at Warning or above, 1 query ran more than once',
     );
     await expect(part(page, 'more')).toBeHidden();
+    // Only a part that says something more than its text is an image with a name.
+    await expect(part(page, 'duration')).not.toHaveAttribute('role');
+    await expect(part(page, 'duration')).not.toHaveAttribute('aria-label');
+});
+
+test('the trace adds what the browser didn’t see, not what it saw', async ({ page }) => {
+    await open(page);
+
+    await page.evaluate(() => fetch('/api/moved', { method: 'PUT' }));
+    await expect(part(page, 'hints')).toHaveAttribute('title', 'Server error');
+    await expect(part(page, 'method')).toHaveText('PUT');
+    await expect(part(page, 'path')).toHaveText('/api/moved');
+    await expect(part(page, 'status')).toHaveText('200');
 });
 
 test('the pill follows fetch, XMLHttpRequest and Inertia', async ({ page }) => {

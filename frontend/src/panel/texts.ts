@@ -32,6 +32,7 @@ export interface Texts {
     loginHint: string;
     login: string;
     failed: string;
+    notCleared: string;
     retry: string;
     status: (status: number) => string;
     failedWork: string;
@@ -162,6 +163,7 @@ export const TEXTS: Record<Lang, Texts> = {
         loginHint: 'If its login expired, you can log in again with the key.',
         login: 'Log in',
         failed: 'The history couldn’t be loaded.',
+        notCleared: 'The history couldn’t be cleared.',
         retry: 'Try again',
         status: (status) => `Status ${status}`,
         failedWork: 'Failed',
@@ -321,6 +323,7 @@ export const TEXTS: Record<Lang, Texts> = {
         loginHint: 'Ist die Anmeldung abgelaufen, kannst du dich mit dem Schlüssel neu anmelden.',
         login: 'Anmelden',
         failed: 'Der Verlauf ließ sich nicht laden.',
+        notCleared: 'Der Verlauf ließ sich nicht leeren.',
         retry: 'Erneut versuchen',
         status: (status) => `Status ${status}`,
         failedWork: 'Fehlgeschlagen',

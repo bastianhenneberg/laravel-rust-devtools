@@ -17,7 +17,8 @@ so it is held to library standards, not application standards.
 - Lint: `cargo clippy --workspace --all-targets --locked -- -D warnings`
 - Test: `cargo test --workspace --locked`
 - Format: `cargo fmt --all`
-- Dependencies: `cargo deny check`
+- Dependencies: `cargo deny check`; `scripts/deny-like-ci.sh` runs it as CI does, in the pinned
+  cargo-deny-action's image with its toolchain and a fresh advisory database (needs Docker).
 - Docs: `RUSTDOCFLAGS="-D warnings" cargo doc -p laravel-rust-devtools --no-deps --locked`
 - Package: `cargo package -p laravel-rust-devtools --locked` (builds the crate on its own, as
   crates.io will; it must never need a database driver to compile).

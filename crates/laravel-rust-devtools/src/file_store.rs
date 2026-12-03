@@ -37,8 +37,11 @@ const TEMPORARY: &str = ".tmp";
 /// still readable only by their owner, but anyone who can list the directory sees the traces' IDs.
 ///
 /// The files are written on a thread of their own. A request hands its trace over and never waits.
-/// Other work, such as a console command, waits up to two seconds for its trace to be written, so
-/// that a process ending right after it doesn't lose it. When more traces wait than the writer can
+/// Other work, such as a console command, waits up to two seconds for its trace to be written once
+/// it is handed over. That happens when the work's span closes, which a database library can delay
+/// until after the work has returned: sqlx's SQLite worker thread lets go of a query's span only
+/// after the query's caller has moved on. A process that ends right after its work may then, rarely,
+/// lose that work's trace. When more traces wait than the writer can
 /// keep up with, new ones are discarded and counted in [`discarded`](Self::discarded).
 ///
 /// [`list`](Store::list), [`get`](Store::get) and [`clear`](Store::clear) first wait, up to two
@@ -833,6 +836,7 @@ mod tests {
                 target: "app".to_owned(),
                 start: at,
                 duration: None,
+                open: false,
                 failed: false,
                 fields: Fields::from([("text".to_owned(), "x".repeat(100).into())]),
             });
@@ -887,6 +891,7 @@ mod tests {
             target: "app".to_owned(),
             start: Duration::from_millis(1),
             duration: None,
+            open: false,
             failed: false,
             fields: Fields::from([("text".to_owned(), "x".repeat(1024).into())]),
         };
@@ -1071,6 +1076,7 @@ mod tests {
                     target: "app".to_owned(),
                     start,
                     duration: self.chance(9).then_some(Duration::MAX),
+                    open: false,
                     failed: false,
                     fields: self.fields(),
                 });
@@ -1164,6 +1170,7 @@ mod tests {
             target: "app".to_owned(),
             start: Duration::from_millis(1 + n),
             duration: None,
+            open: false,
             failed: false,
             fields: Fields::new(),
         };

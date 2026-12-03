@@ -248,9 +248,16 @@ pub struct SpanRecord {
     /// When the span started, after the trace started.
     #[serde(rename = "start_us", with = "micros")]
     pub start: Duration,
-    /// How long the span ran; `None` when it hadn't ended when the trace ended.
+    /// How long the span ran, until it was last left; `None` when it had been neither left nor
+    /// closed when the trace ended.
     #[serde(rename = "duration_us", with = "option_micros")]
     pub duration: Option<Duration>,
+    /// Whether the span was still open when the trace ended: still running, such as background
+    /// work waiting for something, or held by a library after its work was done, as sqlx's SQLite
+    /// worker holds a query's span for a moment. Its [`duration`](Self::duration) then runs until
+    /// it was last left, which for work still running is only part of it.
+    #[serde(default)]
+    pub open: bool,
     /// Whether the span ended in an error.
     pub failed: bool,
     /// The span's fields, such as `db.query.text`.
@@ -513,6 +520,7 @@ mod tests {
                 target: "laravel::db".to_owned(),
                 start: Duration::from_micros(12),
                 duration: None,
+                open: false,
                 failed: false,
                 fields: Fields::new(),
             }],
@@ -533,6 +541,11 @@ mod tests {
         assert_eq!(json["duration_us"], 4_321);
         assert_eq!(json["spans"][0]["duration_us"], serde_json::Value::Null);
         assert_eq!(json["kind"], "request");
-        assert_eq!(serde_json::from_value::<Trace>(json).unwrap(), trace);
+        assert_eq!(serde_json::from_value::<Trace>(json.clone()).unwrap(), trace);
+
+        // A history written before spans said whether they were open still reads.
+        let mut older = json;
+        older["spans"][0].as_object_mut().unwrap().remove("open");
+        assert_eq!(serde_json::from_value::<Trace>(older).unwrap(), trace);
     }
 }

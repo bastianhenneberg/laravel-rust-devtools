@@ -34,7 +34,9 @@ All notable changes to this project are documented here. The format follows
   masked. It records the framework and the application's own crates, and leaves out the crates
   Cargo downloaded unless they are named with `Collector::with_crates`. Libraries whose lines
   carry values (`sqlx`, `sqlx_*`, `lettre`, `aws_smithy_runtime`) stay out in any build, also
-  when vendored or named. A mail's, SMS's or broadcast's content stays out.
+  when vendored or named. A mail's, SMS's or broadcast's content stays out. A span lasts until
+  it was last left, also when a library, such as sqlx's SQLite worker, keeps it open longer;
+  `SpanRecord::open` says it hadn't closed when the trace ended.
 - What the framework's errors say, and every field named `error`, is recorded as `[masked]` by
   default, since it can quote a response body or a recipient: a trace keeps the error's kind,
   where it was raised and when. The places an error's text is masked are those of Laravel for

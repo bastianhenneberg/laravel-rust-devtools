@@ -105,7 +105,9 @@ providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
 | `DEVTOOLS_LOCAL` | `true` | `false` lässt auch einen Browser auf dem Rechner der Anwendung nur noch mit dem Schlüssel hinein. |
 
 Wird der Server mit Strg+C beendet, gehen die Traces der Anfragen verloren, die noch nicht
-geschrieben waren.
+geschrieben waren. Ein Konsolenbefehl oder ein Job in einem Prozess, der direkt danach endet,
+kann seinen Trace selten verlieren: Der Trace wird übergeben, wenn der Span der Arbeit schließt,
+und das kann eine Datenbankbibliothek bis nach dem Ende der Arbeit hinauszögern.
 
 ## Lizenz
 

@@ -161,9 +161,10 @@ fn background_work_doesn_t_keep_its_request_open() {
         app.get("/background").await.assert_ok();
 
         // The background work still waits, and holds the request's span: the request line ended it.
+        // Its span is marked open; its duration runs until it paused.
         let [trace] = traces("GET /background").try_into().unwrap();
         assert_eq!(names(&trace), ["background"]);
-        assert_eq!(trace.spans[0].duration, None);
+        assert!(trace.spans[0].open);
         assert!(trace.spans.iter().all(|span| span.kind != SpanKind::Query));
 
         RELEASE_BACKGROUND.notify_one();

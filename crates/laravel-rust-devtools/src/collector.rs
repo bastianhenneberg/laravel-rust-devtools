@@ -667,6 +667,21 @@ where
         }
     }
 
+    /// A span lasts until it was last left, not until it closes: a library may keep a handle to a
+    /// span after the work in it is done, such as sqlx's SQLite worker thread, which lets go of a
+    /// query's span only after the query's caller has moved on.
+    fn on_exit(&self, id: &Id, ctx: Context<'_, S>) {
+        let Some(span) = ctx.span(id) else { return };
+        let extensions = span.extensions();
+        let Some(Place::Span { trace, index }) = extensions.get::<Places>().and_then(|places| places.get(self.id))
+        else {
+            return;
+        };
+        if let Some(open) = lock(trace).spans.get_mut(*index) {
+            open.record.duration = Some(open.started.elapsed());
+        }
+    }
+
     fn on_close(&self, id: Id, ctx: Context<'_, S>) {
         let Some(span) = ctx.span(&id) else { return };
         let Some(place) = span
@@ -686,9 +701,13 @@ where
                     self.store.put(trace);
                 }
             }
+            // A span that was never entered lasts until it closes.
             Place::Span { trace, index } => {
                 if let Some(open) = lock(&trace).spans.get_mut(index) {
-                    open.record.duration = Some(open.started.elapsed());
+                    open.record.open = false;
+                    if open.record.duration.is_none() {
+                        open.record.duration = Some(open.started.elapsed());
+                    }
                 }
             }
             Place::Hidden { .. } | Place::Untraced => {}
@@ -776,6 +795,7 @@ impl Collector {
                 target: metadata.target().to_owned(),
                 start,
                 duration: None,
+                open: true,
                 failed: false,
                 fields,
             },

@@ -100,7 +100,10 @@ providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
 | `DEVTOOLS_KEY` | unset | The key that lets in a browser on another machine, 32 to 72 bytes; `openssl rand -hex 24` makes one. A build with debug assertions doesn't start with a shorter or longer one. Unset, there is no login page. |
 | `DEVTOOLS_LOCAL` | `true` | `false` stops letting in a browser on the application's own machine without the key. |
 
-A server stopped with Ctrl+C loses the traces of requests that weren't written yet.
+A server stopped with Ctrl+C loses the traces of requests that weren't written yet. A console
+command or a job in a process that ends right after it may, rarely, lose its trace: the trace is
+handed over when the work's span closes, which a database library can delay until after the work
+has returned.
 
 ## Repository layout
 

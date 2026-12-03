@@ -55,6 +55,14 @@ fn create() -> Application {
                         .await?;
                     Ok("own span")
                 });
+                route.get("/held-span", async || {
+                    let span = tracing::info_span!("import");
+                    span.in_scope(|| tracing::info!("imported"));
+                    // A library may keep a span's handle after the work in it is done, as sqlx's
+                    // SQLite worker does: this one is never dropped.
+                    std::mem::forget(span);
+                    "held"
+                });
                 route.get("/trace-level", async || -> laravel::Result<&'static str> {
                     async { db::query!("SELECT 1").statement().await }
                         .instrument(tracing::trace_span!("chatty"))
@@ -203,6 +211,21 @@ async fn the_application_s_own_spans_contain_its_queries(app: Application) {
 }
 
 #[laravel::test(app = create)]
+async fn a_span_lasts_until_it_was_last_left_though_still_held(app: Application) {
+    let (store, _recording) = recording(Limits::default());
+
+    app.get("/held-span").await.assert_ok();
+
+    let trace = the_trace(&store);
+    let [import] = trace.spans.as_slice() else {
+        panic!("expected one span, got {:?}", names(&trace));
+    };
+    assert_eq!(import.name, "import");
+    assert!(import.duration.is_some(), "{import:?}");
+    assert!(import.open, "{import:?}");
+}
+
+#[laravel::test(app = create)]
 async fn trace_level_spans_are_left_out_but_not_what_they_contain(app: Application) {
     let (store, _recording) = recording(Limits::default());
 
@@ -248,6 +271,8 @@ async fn a_line_in_a_left_out_span_belongs_to_the_span_around_it(app: Applicatio
     assert_eq!(names(&trace), ["outer"]);
     let line = trace.logs.iter().find(|log| log.message == "inside").unwrap();
     assert_eq!(line.span, Some(0));
+    // Closed before the request ended, as nothing else held it.
+    assert!(!trace.spans[0].open);
 }
 
 #[laravel::test(app = create)]

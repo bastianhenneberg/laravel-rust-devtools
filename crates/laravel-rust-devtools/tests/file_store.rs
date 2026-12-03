@@ -7,6 +7,11 @@
 //! `queue:work` does (`Payload::run_once`). What the store sees is a job's trace from another
 //! process, so polling a database queue would add nothing to the test but a jobs table. A real
 //! worker's path is checked when connect-manager-rust installs the toolbar.
+//!
+//! The worker records as an application does, with one subscriber for the whole process: SQLite's
+//! worker thread lets go of the job's query span after the job has returned, and only a subscriber
+//! that thread sees closes the job then. So the job's trace may arrive a moment after the job, and
+//! the worker waits for it before it ends.
 
 mod common;
 
@@ -53,6 +58,38 @@ fn recording(directory: &Path) -> DefaultGuard {
     tracing::subscriber::set_default(tracing_subscriber::registry().with(collector))
 }
 
+/// Record into a file store in `directory` for the whole process, as an application does.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a worker process that already has a subscriber fails the test"
+)]
+fn recording_everywhere(directory: &Path) {
+    let collector = Collector::new(FileStore::new(directory));
+    tracing::subscriber::set_global_default(tracing_subscriber::registry().with(collector)).unwrap();
+}
+
+/// Whether the history in `directory` holds a job's trace within two seconds.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a history that can't be read fails the test"
+)]
+fn job_written(directory: &Path) -> bool {
+    let history = FileStore::new(directory);
+    let started = std::time::Instant::now();
+    while started.elapsed() < std::time::Duration::from_secs(2) {
+        if history
+            .list()
+            .unwrap()
+            .iter()
+            .any(|summary| summary.kind == TraceKind::Job)
+        {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    false
+}
+
 fn directory() -> PathBuf {
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("history-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
@@ -62,11 +99,11 @@ fn directory() -> PathBuf {
 #[laravel::test(app = create)]
 async fn a_worker_s_jobs_and_the_server_s_requests_share_one_history(app: Application) -> laravel::Result<()> {
     if let Some(directory) = std::env::var_os(WORKER) {
-        // The worker: its job's trace is written before the process ends, though nothing drops
-        // the store and the process ends at once.
-        let recording = recording(Path::new(&directory));
+        // The worker: nothing drops its store, and the process ends once the job's trace is in.
+        let directory = Path::new(&directory);
+        recording_everywhere(directory);
         SendInvoice { order: 7 }.dispatch_sync().await?;
-        std::mem::forget(recording);
+        assert!(job_written(directory));
         std::process::exit(0);
     }
 

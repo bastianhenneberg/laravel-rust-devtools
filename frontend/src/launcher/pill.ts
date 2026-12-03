@@ -1,0 +1,310 @@
+import type { Seen, Summary } from './requests';
+import { STYLES } from './styles';
+import { texts } from './texts';
+
+type Edge = 'top' | 'right' | 'bottom' | 'left';
+
+/** Where the pill sits and how it shows, as the browser keeps it. */
+interface Place {
+    edge: Edge;
+    /** Where along the edge its middle is, from 0 to 1. */
+    at: number;
+    collapsed: boolean;
+    hidden: boolean;
+}
+
+const STORAGE = 'laravel-rust-devtools:pill';
+const MARGIN = 12;
+/** How close to an edge's middle the pill snaps to it, in pixels. */
+const SNAP = 48;
+/** How long the pill waits without the pointer before it rests half off the edge. */
+const REST_AFTER = 5000;
+
+const ICONS = {
+    logo: '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 0 12 6 6 12 0 6Z"/></svg>',
+    queries:
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>',
+    hints: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20Z"/><path d="M12 10v5M12 18h.01"/></svg>',
+};
+
+function load(): Place {
+    const place: Place = { edge: 'bottom', at: 0.5, collapsed: false, hidden: false };
+    try {
+        const kept = JSON.parse(localStorage.getItem(STORAGE) ?? '{}') as Partial<Place>;
+        if (kept.edge && ['top', 'right', 'bottom', 'left'].includes(kept.edge)) {
+            place.edge = kept.edge;
+        }
+        if (typeof kept.at === 'number' && kept.at >= 0 && kept.at <= 1) {
+            place.at = kept.at;
+        }
+        place.collapsed = kept.collapsed === true;
+        place.hidden = kept.hidden === true;
+    } catch {
+        // Storage the page or the browser denies keeps the defaults.
+    }
+
+    return place;
+}
+
+function save(place: Place): void {
+    try {
+        localStorage.setItem(STORAGE, JSON.stringify(place));
+    } catch {
+        // Without storage the place lasts as long as the page.
+    }
+}
+
+const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
+
+/** The pill: what the last request of the page was, in a shadow root of its own element. */
+export class Pill {
+    private readonly pill: HTMLElement;
+    private readonly parts: Record<'logo' | 'method' | 'path' | 'status' | 'duration' | 'queries' | 'hints' | 'more', HTMLElement>;
+    private place = load();
+    private shown: (Seen & Partial<Pick<Summary, 'serverError' | 'logs' | 'repeated'>>) | null = null;
+    private more = 0;
+    private rest = 0;
+    private resting = false;
+
+    constructor(host: HTMLElement) {
+        // A page's styles reach the element itself, and inline declarations marked important beat
+        // every one of them.
+        host.style.cssText =
+            'all: initial !important; position: fixed !important; left: 0 !important; top: 0 !important; ' +
+            'width: 0 !important; height: 0 !important; display: block !important; z-index: 2147483647 !important;';
+        const root = host.attachShadow({ mode: 'open' });
+        root.innerHTML = `<style>${STYLES}</style><div class="pill" role="group">
+            <button class="logo" type="button">${ICONS.logo}</button>
+            <span class="request"><span class="method"></span><span class="path"></span></span>
+            <span class="status"></span><span class="duration metric"></span>
+            <span class="queries metric"><span>${ICONS.queries}</span><span></span></span>
+            <span class="hints metric"><span>${ICONS.hints}</span><span></span></span>
+            <span class="more"></span></div>`;
+        const find = (selector: string) => root.querySelector(selector) as HTMLElement;
+        this.pill = find('.pill');
+        this.parts = {
+            logo: find('.logo'),
+            method: find('.method'),
+            path: find('.path'),
+            status: find('.status'),
+            duration: find('.duration'),
+            queries: find('.queries'),
+            hints: find('.hints'),
+            more: find('.more'),
+        };
+
+        this.parts.logo.addEventListener('click', () => this.update({ collapsed: !this.place.collapsed }));
+        this.parts.logo.addEventListener('keydown', (event) => {
+            const edge = ({ ArrowUp: 'top', ArrowRight: 'right', ArrowDown: 'bottom', ArrowLeft: 'left' } as const)[
+                event.key as 'ArrowUp'
+            ];
+            if (edge) {
+                event.preventDefault();
+                this.update({ edge, at: 0.5 });
+            }
+        });
+        window.addEventListener('keydown', (event) => {
+            if (event.shiftKey && event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyD') {
+                event.preventDefault();
+                this.update({ hidden: !this.place.hidden });
+            }
+        });
+        window.addEventListener('resize', () => this.position());
+        this.drag();
+        this.pill.addEventListener('pointerenter', () => this.wake());
+        this.pill.addEventListener('pointerleave', () => this.sleep());
+        this.pill.addEventListener('focusin', () => this.wake());
+        this.pill.addEventListener('focusout', () => this.sleep());
+        // Between `<head>` and `<body>`, each stays its parent's first or last child, as the page's
+        // rules may expect.
+        document.documentElement.insertBefore(host, document.body);
+        this.render();
+        this.sleep();
+    }
+
+    /** Shows `seen`, the page's newest response. */
+    show(seen: Seen): void {
+        if (this.shown) {
+            this.more += 1;
+        }
+        this.shown = seen;
+        this.render();
+    }
+
+    /** Adds what the trace with `id` told, if it is still the one shown. */
+    complete(id: string, summary: Summary): void {
+        if (this.shown?.id === id) {
+            this.shown = { ...this.shown, ...summary };
+            this.render();
+        }
+    }
+
+    /** A new page began, which Inertia's last visit brought: no more requests since. */
+    navigated(): void {
+        this.more = 0;
+        this.render();
+    }
+
+    private update(change: Partial<Place>): void {
+        this.place = { ...this.place, ...change };
+        save(this.place);
+        this.render();
+    }
+
+    private render(): void {
+        const t = texts();
+        const { pill, parts, place } = this;
+        const shown = this.shown;
+        const number = new Intl.NumberFormat(t.lang, { maximumFractionDigits: 1 });
+        const set = (part: HTMLElement, text: string, label?: string) => {
+            const target = (part.lastElementChild as HTMLElement | null) ?? part;
+            target.textContent = text;
+            part.toggleAttribute('data-empty', text === '');
+            if (label === undefined) {
+                part.removeAttribute('title');
+                part.removeAttribute('aria-label');
+            } else {
+                part.title = label;
+                part.setAttribute('aria-label', label);
+                part.setAttribute('role', 'img');
+            }
+        };
+
+        pill.lang = t.lang;
+        pill.hidden = place.hidden;
+        pill.setAttribute('aria-label', t.toolbar);
+        pill.className = `pill ${place.edge}`;
+        pill.classList.toggle('vertical', place.edge === 'left' || place.edge === 'right');
+        pill.classList.toggle('collapsed', place.collapsed);
+        pill.classList.toggle('resting', this.resting);
+        parts.logo.setAttribute('aria-label', place.collapsed ? t.expand : t.collapse);
+        parts.logo.setAttribute('aria-expanded', String(!place.collapsed));
+        parts.logo.title = `${t.toolbar}: ${t.help}`;
+
+        const status = shown?.status ?? null;
+        set(parts.method, shown?.method ?? '');
+        set(parts.path, shown?.path ?? '');
+        set(parts.status, status === null ? '' : String(status), status === null ? undefined : t.status(status));
+        parts.status.className = `status s${status === null ? '' : String(status)[0]}`;
+        const duration = shown?.durationMs;
+        set(
+            parts.duration,
+            shown ? (duration === undefined || duration === null ? '…' : `${number.format(duration)} ms`) : '',
+            shown && (duration === undefined || duration === null) ? t.pending : undefined,
+        );
+        const queries = shown?.queries ?? null;
+        set(parts.queries, queries === null ? '' : String(queries), queries === null ? undefined : t.queries(queries));
+        const hints = [
+            shown?.serverError ? t.serverError : '',
+            shown?.logs ? t.logs(shown.logs) : '',
+            shown?.repeated ? t.repeated(shown.repeated) : '',
+        ].filter(Boolean);
+        set(parts.hints, hints.length ? String(hints.length) : '', hints.length ? hints.join(', ') : undefined);
+        parts.hints.classList.toggle('bad', Boolean(shown?.serverError));
+        set(parts.more, this.more ? `+${this.more}` : '', this.more ? t.more(this.more) : undefined);
+
+        this.position();
+    }
+
+    /** Puts the pill on its edge, where along it the place says, and keeps it in the window. */
+    private position(): void {
+        const { pill, place } = this;
+        const width = pill.offsetWidth;
+        const height = pill.offsetHeight;
+        const across = place.edge === 'top' || place.edge === 'bottom';
+        const x = across
+            ? clamp(place.at * innerWidth - width / 2, MARGIN, innerWidth - width - MARGIN)
+            : place.edge === 'left'
+              ? MARGIN
+              : innerWidth - width - MARGIN;
+        const y = across
+            ? place.edge === 'top'
+                ? MARGIN
+                : innerHeight - height - MARGIN
+            : clamp(place.at * innerHeight - height / 2, MARGIN, innerHeight - height - MARGIN);
+        pill.style.left = `${x}px`;
+        pill.style.top = `${y}px`;
+    }
+
+    /** Lets the pointer drag the pill to any edge; a short move is still a click. */
+    private drag(): void {
+        const { pill } = this;
+        let start: { x: number; y: number; left: number; top: number } | null = null;
+        let moved = false;
+
+        pill.addEventListener('pointerdown', (event) => {
+            if (event.button !== 0) {
+                return;
+            }
+            start = { x: event.clientX, y: event.clientY, left: pill.offsetLeft, top: pill.offsetTop };
+            moved = false;
+            pill.setPointerCapture(event.pointerId);
+        });
+        pill.addEventListener('pointermove', (event) => {
+            if (!start) {
+                return;
+            }
+            const dx = event.clientX - start.x;
+            const dy = event.clientY - start.y;
+            if (!moved && Math.hypot(dx, dy) < 4) {
+                return;
+            }
+            moved = true;
+            pill.classList.add('dragging');
+            pill.style.left = `${start.left + dx}px`;
+            pill.style.top = `${start.top + dy}px`;
+        });
+        const drop = () => {
+            if (!start) {
+                return;
+            }
+            start = null;
+            pill.classList.remove('dragging');
+            if (!moved) {
+                return;
+            }
+            const x = pill.offsetLeft + pill.offsetWidth / 2;
+            const y = pill.offsetTop + pill.offsetHeight / 2;
+            const distances: [Edge, number][] = [
+                ['top', y],
+                ['right', innerWidth - x],
+                ['bottom', innerHeight - y],
+                ['left', x],
+            ];
+            const [edge] = distances.reduce((nearest, next) => (next[1] < nearest[1] ? next : nearest));
+            const along = edge === 'top' || edge === 'bottom' ? [x, innerWidth] : [y, innerHeight];
+            const [position = 0, length = 1] = along;
+            const at = Math.abs(position - length / 2) < SNAP ? 0.5 : clamp(position / length, 0, 1);
+            this.update({ edge, at });
+        };
+        pill.addEventListener('pointerup', drop);
+        pill.addEventListener('pointercancel', drop);
+        // The click that ends a drag isn't one on the logo.
+        pill.addEventListener(
+            'click',
+            (event) => {
+                if (moved) {
+                    event.stopPropagation();
+                    moved = false;
+                }
+            },
+            true,
+        );
+    }
+
+    private wake(): void {
+        clearTimeout(this.rest);
+        this.resting = false;
+        this.pill.classList.remove('resting');
+    }
+
+    private sleep(): void {
+        clearTimeout(this.rest);
+        this.rest = window.setTimeout(() => {
+            if (!this.pill.matches(':hover, :focus-within')) {
+                this.resting = true;
+                this.pill.classList.add('resting');
+            }
+        }, REST_AFTER);
+    }
+}

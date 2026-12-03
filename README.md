@@ -3,7 +3,8 @@
 Developer tools for [Laravel for Rust](https://laravel.com/rust) applications.
 
 > **Under construction.** Nothing is published yet. What exists so far records requests, jobs
-> and commands; the toolbar that shows them comes next.
+> and commands, and shows each page's last request in a pill; the panel that shows the rest comes
+> next.
 >
 > Deutsch: [README.de.md](README.de.md)
 
@@ -54,6 +55,21 @@ them, and any other request goes on as it came. The application answers it as it
 path no route takes, with its own fallback, cookies, CSRF check and `Allow` header. The routes
 really live under `/_devtools-routes`, and a request for that path is sent on as unknown too: what
 keeps strangers out is this decision, not a secret path.
+
+### The pill
+
+The script, `/_devtools/launcher.js`, puts a pill at the bottom of the page: the page's last request
+with its method, path, status, duration and number of queries, and what deserves a look (a server
+error, log lines at `warn` or above, a query run more than once). It follows each request the page
+makes with `fetch` or `XMLHttpRequest`, Inertia's visits among them, and counts those since the
+page loaded. Drag it to any edge; the arrow keys on its logo do the same, and the logo collapses
+it. `Shift+Alt+D` hides and shows it. It speaks German on a German page and English otherwise, and
+follows the system's light or dark mode.
+
+The pill lives in a shadow root of its own element, which sits between `<head>` and `<body>`: the
+page's styles don't reach it, and its styles don't reach the page. To see the requests, it wraps
+the page's `fetch` and `XMLHttpRequest`, and reads only the responses of the application's own
+origin. The script is built into the crate; an application needs no Node for it.
 
 - **A browser on the application's own machine** gets in: a request whose connection comes from a
   loopback address, with a `Host` header that names `localhost`, a name under it or a loopback
@@ -119,6 +135,7 @@ has returned.
 | Path | What it is |
 | --- | --- |
 | `crates/laravel-rust-devtools` | The crate applications install. Its tests run against a minimal application in `tests/common`. |
+| `frontend` | The pill's TypeScript, built with Vite into the crate's `dist`, and its Playwright tests. |
 
 ## Developing
 
@@ -127,6 +144,16 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo deny check
 cargo package -p laravel-rust-devtools --locked
+```
+
+The pill's script is built from `frontend/` into `crates/laravel-rust-devtools/dist`, which is
+checked in. Its browser tests serve their own pages and need no server:
+
+```shell
+cd frontend
+npm ci
+npm run build   # the same bytes for the same lockfile
+npx playwright test
 ```
 
 Tests use an in-memory SQLite database and need no `.env` file or database server.

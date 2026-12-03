@@ -25,10 +25,7 @@ pub(crate) struct Toolbar {
 impl Middleware for Toolbar {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
         let path = request.path();
-        if path == super::PREFIX
-            || path.starts_with(&format!("{}/", super::PREFIX))
-            || path.starts_with("/vendor/devtools/")
-        {
+        if path == super::PREFIX || path.starts_with(&format!("{}/", super::PREFIX)) {
             return Ok(next.run(request).await);
         }
         if !self.access.allows(&request).await {
@@ -86,7 +83,9 @@ async fn with_toolbar(response: Response, running: Running) -> Response {
     };
 
     let script = format!(
-        "<script type=\"module\" src=\"/vendor/devtools/launcher.js\" data-trace=\"{}\"></script>",
+        "<script type=\"module\" src=\"{}/launcher.js?v={}\" data-devtools-trace=\"{}\"></script>",
+        super::PREFIX,
+        *super::launcher::VERSION,
         running.id
     );
     let page = [&page[..at], script.as_bytes(), &page[at..]].concat();

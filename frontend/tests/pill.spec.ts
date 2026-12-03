@@ -1,0 +1,203 @@
+import { expect, test, type Page } from '@playwright/test';
+import { html, ORIGIN, pill, serve } from './fixture';
+
+const part = (page: Page, name: string) => pill(page).locator(`.${name}`);
+
+async function open(page: Page, lang = 'en') {
+    const served = await serve(page, {
+        pages: { '/orders': html('<main><h1>Orders</h1></main>', { lang }) },
+        traces: {
+            page: { name: 'GET /orders', queries: ['select a', 'select a', 'select b'], logs: ['warn', 'info'] },
+            one: { name: 'GET /api/one', status: 201, duration_us: 1_500 },
+            two: { name: 'POST /api/two', status: 500, failed: true },
+            visit: { name: 'GET /customers', status: 200, queries: ['select c'] },
+        },
+        endpoints: {
+            '/api/one': { trace: 'one', status: 201 },
+            '/api/two': { trace: 'two', status: 500 },
+            '/customers': { trace: 'visit' },
+            '/api/late': { trace: 'late' },
+            '/_devtools/api/traces': { trace: 'own' },
+        },
+    });
+    await page.goto(`${ORIGIN}/orders`);
+    await expect(part(page, 'duration')).toHaveText('84 ms');
+
+    return served;
+}
+
+test('the pill shows the page with what its trace measured', async ({ page }) => {
+    await open(page);
+
+    await expect(part(page, 'method')).toHaveText('GET');
+    await expect(part(page, 'path')).toHaveText('/orders');
+    await expect(part(page, 'status')).toHaveText('200');
+    await expect(part(page, 'status')).toHaveClass(/s2/);
+    await expect(part(page, 'queries')).toHaveText('3');
+    await expect(part(page, 'queries')).toHaveAttribute('aria-label', '3 queries');
+    // A query that ran twice and a warning.
+    await expect(part(page, 'hints')).toHaveText('2');
+    await expect(part(page, 'hints')).toHaveAttribute('title', '1 log line at warn or above, 1 query ran more than once');
+    await expect(part(page, 'more')).toBeHidden();
+});
+
+test('the pill follows fetch, XMLHttpRequest and Inertia', async ({ page }) => {
+    const { asked } = await open(page);
+
+    await page.evaluate(() => fetch('/api/one'));
+    await expect(part(page, 'path')).toHaveText('/api/one');
+    await expect(part(page, 'status')).toHaveText('201');
+    await expect(part(page, 'duration')).toHaveText('1.5 ms');
+    await expect(part(page, 'queries')).toHaveText('0');
+    await expect(part(page, 'hints')).toBeHidden();
+    await expect(part(page, 'more')).toHaveText('+1');
+
+    await page.evaluate(
+        () =>
+            new Promise((resolve) => {
+                const request = new XMLHttpRequest();
+                request.open('POST', '/api/two');
+                request.addEventListener('loadend', resolve);
+                request.send('{}');
+            }),
+    );
+    await expect(part(page, 'method')).toHaveText('POST');
+    await expect(part(page, 'status')).toHaveText('500');
+    await expect(part(page, 'status')).toHaveClass(/s5/);
+    await expect(part(page, 'hints')).toHaveAttribute('title', 'Server error');
+    await expect(part(page, 'hints')).toHaveClass(/bad/);
+    await expect(part(page, 'more')).toHaveText('+2');
+    await expect(part(page, 'more')).toHaveAttribute('aria-label', '2 more requests since the page loaded');
+
+    // An Inertia visit: its request, then the new page, with nothing since.
+    await page.evaluate(
+        () =>
+            new Promise((resolve) => {
+                const request = new XMLHttpRequest();
+                request.open('GET', '/customers');
+                request.setRequestHeader('X-Inertia', 'true');
+                request.addEventListener('loadend', () => {
+                    document.dispatchEvent(new CustomEvent('inertia:navigate', { detail: {} }));
+                    resolve(null);
+                });
+                request.send();
+            }),
+    );
+    await expect(part(page, 'path')).toHaveText('/customers');
+    await expect(part(page, 'queries')).toHaveText('1');
+    await expect(part(page, 'more')).toBeHidden();
+
+    // The developer tools' own requests, and other sites', aren't the page's.
+    await page.route('http://elsewhere.test/**', (route) =>
+        route.fulfill({ body: '{}', headers: { 'x-devtools-trace': 'elsewhere', 'access-control-allow-origin': '*' } }),
+    );
+    await page.evaluate(async () => {
+        await fetch('/_devtools/api/traces');
+        await fetch('http://elsewhere.test/api');
+    });
+    await expect(part(page, 'path')).toHaveText('/customers');
+    await expect(part(page, 'more')).toBeHidden();
+    expect(asked).toEqual(['page', 'one', 'two', 'visit']);
+});
+
+test('until its trace is in, the pill shows what the response told', async ({ page }) => {
+    const { asked } = await open(page);
+
+    await page.evaluate(() => fetch('/api/late'));
+    await expect(part(page, 'path')).toHaveText('/api/late');
+    await expect(part(page, 'duration')).toHaveText('12.5 ms');
+    await expect(part(page, 'queries')).toHaveText('3');
+    // It asks again for a while, then keeps what it has.
+    await expect.poll(() => asked.filter((id) => id === 'late').length, { timeout: 5_000 }).toBe(7);
+    await expect(part(page, 'duration')).toHaveText('12.5 ms');
+});
+
+test('the pill can be dragged to an edge, where it stays', async ({ page }) => {
+    await open(page);
+    const box = await pill(page).boundingBox();
+    if (!box) {
+        throw new Error('no pill');
+    }
+    // From the bottom's middle to the left edge, in its middle.
+    await page.mouse.move(box.x + 30, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(60, 470, { steps: 8 });
+    await page.mouse.up();
+    await expect(pill(page)).toHaveClass(/left/);
+    await expect(pill(page)).toHaveClass(/vertical/);
+    const left = await pill(page).boundingBox();
+    expect(left?.x).toBe(12);
+    expect(Math.round((left?.y ?? 0) + (left?.height ?? 0) / 2)).toBe(450);
+    // The drag isn't a click on the logo.
+    await expect(part(page, 'logo')).toHaveAttribute('aria-expanded', 'true');
+
+    await page.reload();
+    await expect(pill(page)).toHaveClass(/left/);
+
+    // Near the top's middle, it snaps to it.
+    const now = await pill(page).boundingBox();
+    await page.mouse.move((now?.x ?? 0) + 17, (now?.y ?? 0) + 10);
+    await page.mouse.down();
+    await page.mouse.move(760, 20, { steps: 8 });
+    await page.mouse.up();
+    await expect(pill(page)).toHaveClass(/top/);
+    const top = await pill(page).boundingBox();
+    expect(Math.round((top?.x ?? 0) + (top?.width ?? 0) / 2)).toBe(720);
+    expect(top?.y).toBe(12);
+});
+
+test('the keyboard collapses, moves and hides the pill', async ({ page }) => {
+    await open(page);
+    const logo = part(page, 'logo');
+
+    await logo.focus();
+    await page.keyboard.press('Enter');
+    await expect(logo).toHaveAttribute('aria-expanded', 'false');
+    await expect(logo).toHaveAttribute('aria-label', 'Expand the developer tools');
+    await expect(part(page, 'path')).toBeHidden();
+    await page.keyboard.press('Space');
+    await expect(logo).toHaveAttribute('aria-expanded', 'true');
+
+    await page.keyboard.press('ArrowRight');
+    await expect(pill(page)).toHaveClass(/right/);
+    await page.keyboard.press('ArrowDown');
+    await expect(pill(page)).toHaveClass(/bottom/);
+
+    await page.keyboard.press('Shift+Alt+KeyD');
+    await expect(pill(page)).toBeHidden();
+    await page.reload();
+    await expect(pill(page)).toBeHidden();
+    await page.keyboard.press('Shift+Alt+KeyD');
+    await expect(pill(page)).toBeVisible();
+});
+
+test('without the pointer, the pill rests half off its edge', async ({ page }) => {
+    await page.clock.install();
+    await open(page);
+
+    await page.clock.fastForward(4_000);
+    await expect(pill(page)).not.toHaveClass(/resting/);
+    await page.clock.fastForward(2_000);
+    await expect(pill(page)).toHaveClass(/resting/);
+    await pill(page).hover();
+    await expect(pill(page)).not.toHaveClass(/resting/);
+});
+
+test('the pill speaks the page\'s language', async ({ page }) => {
+    await open(page, 'de');
+
+    await expect(pill(page)).toHaveAttribute('aria-label', 'Entwicklerwerkzeuge');
+    await expect(part(page, 'logo')).toHaveAttribute('aria-label', 'Entwicklerwerkzeuge einklappen');
+    await expect(part(page, 'queries')).toHaveAttribute('aria-label', '3 Abfragen');
+    await expect(part(page, 'hints')).toHaveAttribute('title', '1 Log-Zeile ab warn, 1 Abfrage mehrfach ausgeführt');
+    await page.evaluate(() => fetch('/api/one'));
+    await expect(part(page, 'duration')).toHaveText('1,5 ms');
+    await expect(part(page, 'more')).toHaveAttribute('aria-label', '1 weitere Anfrage seit dem Laden der Seite');
+});
+
+test('a script loaded twice makes one pill', async ({ page }) => {
+    await open(page);
+    await page.addScriptTag({ url: '/_devtools/launcher.js?v=2', type: 'module' });
+
+    await expect(page.locator('laravel-rust-devtools')).toHaveCount(1);
+});

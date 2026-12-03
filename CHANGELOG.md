@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The pill: `/_devtools/launcher.js`, which the toolbar's script tag loads, shows each page's last
+  request (method, path, status, duration, queries, hints) and follows `fetch`, `XMLHttpRequest`
+  and Inertia's visits. It lives in a shadow root, can be dragged to any edge, collapsed and hidden
+  (`Shift+Alt+D`), and speaks German or English. The script is built from `frontend/` into the
+  crate and answers `304` to a browser that holds the same build.
 - `DevtoolsServiceProvider::new()`, which an application registers to turn the developer tools
   on. They run only in a build with debug assertions and `APP_ENV=local`, recording into
   `storage/devtools`; everywhere else, in the application's tests too, the provider adds nothing,

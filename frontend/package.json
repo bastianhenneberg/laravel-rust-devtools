@@ -1,0 +1,15 @@
+{
+    "name": "laravel-rust-devtools-frontend",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "build": "tsc --noEmit && vite build",
+        "check": "tsc --noEmit",
+        "test": "playwright test"
+    },
+    "devDependencies": {
+        "@playwright/test": "1.59.1",
+        "typescript": "7.0.2",
+        "vite": "8.4.1"
+    }
+}

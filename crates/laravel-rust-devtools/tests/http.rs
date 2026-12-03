@@ -255,8 +255,11 @@ fn a_page_on_this_machine_gets_the_toolbar() {
         page.assert_ok();
         let trace = page.header("x-devtools-trace").unwrap_or_default().to_owned();
         assert_eq!(trace.len(), 32, "{trace:?}");
+        let launcher = app.get("/_devtools/launcher.js").await;
+        let version = launcher.header("etag").unwrap_or_default().trim_matches('"').to_owned();
+        assert_eq!(version.len(), 16, "{version:?}");
         page.assert_see_html(&format!(
-            "<h1>Orders</h1><script type=\"module\" src=\"/vendor/devtools/launcher.js\" data-trace=\"{trace}\"></script></body>"
+            "<h1>Orders</h1><script type=\"module\" src=\"/_devtools/launcher.js?v={version}\" data-devtools-trace=\"{trace}\"></script></body>"
         ));
         page.assert_header_contains("server-timing", "db;dur=");
         page.assert_header_contains("server-timing", "desc=\"1 query\"");
@@ -593,9 +596,10 @@ fn seen_in(response: &TestResponse) -> (u16, Vec<(String, String)>, String) {
 /// routes really are.
 #[tokio::test]
 async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
-    const PATHS: [&str; 9] = [
+    const PATHS: [&str; 11] = [
         "/_devtools",
         "/_devtools/",
+        "/_devtools/launcher.js",
         "/_devtools/api/traces",
         "/_devtools/api/traces/0123456789abcdef0123456789abcdef",
         "/_devtools/logout",
@@ -603,6 +607,7 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
         "/_devtools-routes/api/traces",
         "/_devtools-routes/logout",
         "/_devtools-routes/login",
+        "/_devtools-routes/launcher.js",
     ];
     let root = root("unknown");
     let mut compared = 0;
@@ -685,6 +690,7 @@ fn whom_the_gate_turns_away_gets_nothing() {
                 answer.assert_dont_see("/page");
             }
             app.post("/_devtools/logout").await.assert_not_found();
+            app.get("/_devtools/launcher.js").await.assert_not_found();
             let cross_site = app
                 .delete("/_devtools/api/traces")
                 .header("sec-fetch-site", "cross-site")
@@ -1127,6 +1133,50 @@ async fn the_api_is_closed_to_strangers() {
     assert_eq!(names(&app.get("/_devtools/api/traces").await).len(), 3);
 }
 
+// The launcher.
+
+#[tokio::test]
+async fn the_launcher_is_the_built_script() {
+    let root = root("launcher");
+    let app = local(&root);
+    let built = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/dist/launcher.js")).unwrap();
+
+    let script = app.get("/_devtools/launcher.js").await;
+    script.assert_ok();
+    script.assert_header("content-type", "text/javascript; charset=utf-8");
+    script.assert_header("cache-control", "private, no-cache");
+    script.assert_header("x-content-type-options", "nosniff");
+    script.assert_header_missing("x-devtools-trace");
+    assert_eq!(script.text(), built);
+    let tag = script.header("etag").unwrap_or_default().to_owned();
+    assert!(tag.starts_with('"') && tag.ends_with('"') && tag.len() == 18, "{tag:?}");
+
+    // A browser that holds this build keeps it; one with another asks anew.
+    let held = app
+        .get("/_devtools/launcher.js")
+        .header("if-none-match", tag.as_str())
+        .await;
+    held.assert_status(304);
+    assert_eq!(held.text(), "");
+    held.assert_header("etag", tag.as_str());
+    let other = app
+        .get("/_devtools/launcher.js")
+        .header("if-none-match", "\"0000000000000000\"")
+        .await;
+    other.assert_ok();
+    assert_eq!(other.text(), built);
+    // A query, such as the page's version, is the same script.
+    let versioned = app
+        .get(format!("/_devtools/launcher.js?v={}", tag.trim_matches('"')))
+        .await;
+    assert_eq!(versioned.text(), built);
+
+    let headers_only = app.request(Method::HEAD, "/_devtools/launcher.js").await;
+    headers_only.assert_ok();
+    headers_only.assert_header("etag", tag.as_str());
+    assert_eq!(headers_only.text(), "");
+}
+
 // Where the developer tools are off.
 
 #[tokio::test]
@@ -1140,6 +1190,7 @@ async fn where_they_are_off_there_is_nothing() {
         let app = create(&root, &envs, DevtoolsServiceProvider::new());
         app.get("/_devtools/api/traces").await.assert_not_found();
         app.get("/_devtools/login").await.assert_not_found();
+        app.get("/_devtools/launcher.js").await.assert_not_found();
         app.get("/page").await.assert_header_missing("x-devtools-trace");
     }
 }

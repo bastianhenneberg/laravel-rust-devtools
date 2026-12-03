@@ -3,6 +3,7 @@
 
 mod access;
 mod api;
+mod launcher;
 mod login;
 mod toolbar;
 
@@ -45,6 +46,7 @@ pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u6
                 route.post("/login", login::store);
             }
             route.middleware(Guard(access)).group(|route| {
+                route.get("/launcher.js", launcher::show);
                 route.post("/logout", login::destroy);
                 route.get("/api/traces", api::index);
                 route.delete("/api/traces", api::clear);

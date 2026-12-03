@@ -3,3 +3,5 @@ node_modules/
 .DS_Store
 .playwright-mcp/
 .cargo/config.local.toml
+frontend/test-results/
+frontend/playwright-report/

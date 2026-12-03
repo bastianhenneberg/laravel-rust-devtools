@@ -3,7 +3,8 @@
 Entwicklerwerkzeuge für Anwendungen mit [Laravel for Rust](https://laravel.com/rust).
 
 > **Im Aufbau.** Noch ist nichts veröffentlicht. Bisher zeichnet das Crate Anfragen, Jobs und
-> Befehle auf; die Leiste, die sie zeigt, kommt als Nächstes.
+> Befehle auf und zeigt die letzte Anfrage jeder Seite in einer Pille; das Panel für den Rest kommt
+> als Nächstes.
 >
 > English: [README.md](README.md)
 
@@ -56,6 +57,22 @@ jeden Pfad, den keine Route nimmt, mit ihrer eigenen Fallback, ihren Cookies, ih
 und ihrem `Allow`-Header. Die Routen liegen in Wahrheit unter `/_devtools-routes`, und eine Anfrage
 für diesen Pfad geht ebenfalls als unbekannte weiter: Fremde hält diese Entscheidung draußen, kein
 geheimer Pfad.
+
+### Die Pille
+
+Das Skript, `/_devtools/launcher.js`, setzt eine Pille unten auf die Seite. Sie zeigt die letzte
+Anfrage der Seite mit Methode, Pfad, Status, Dauer und Zahl der Abfragen, dazu, was einen Blick
+lohnt: einen Serverfehler, Log-Zeilen ab `warn`, eine mehrfach ausgeführte Abfrage. Sie folgt jeder
+Anfrage, die die Seite mit `fetch` oder `XMLHttpRequest` stellt, auch Inertias Besuchen, und zählt
+die seit dem Laden der Seite. Man zieht sie an jeden Rand; die Pfeiltasten auf ihrem Logo tun das
+auch, und das Logo klappt sie ein. `Shift+Alt+D` blendet sie aus und wieder ein. Auf einer
+deutschen Seite spricht sie Deutsch, sonst Englisch, und sie folgt dem hellen oder dunklen Modus
+des Systems.
+
+Die Pille lebt im Shadow Root eines eigenen Elements zwischen `<head>` und `<body>`: Die Stile der
+Seite erreichen sie nicht, und ihre erreichen die Seite nicht. Um die Anfragen zu sehen, umhüllt
+sie `fetch` und `XMLHttpRequest` der Seite und liest nur die Antworten vom Ursprung der Anwendung.
+Das Skript ist ins Crate eingebaut; eine Anwendung braucht dafür kein Node.
 
 - **Ein Browser auf dem Rechner der Anwendung** kommt hinein: eine Anfrage, deren Verbindung von
   einer Loopback-Adresse kommt, mit einem `Host`-Header, der `localhost`, einen Namen darunter oder

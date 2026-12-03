@@ -246,6 +246,20 @@ async fn an_application_that_asks_for_them_outside_local_doesn_t_start() {
     }
 }
 
+/// The launcher's script is compiled into a debug build, and a release build has none of it: the
+/// test's own executable, built either way, holds its bytes or doesn't.
+#[test]
+fn only_a_debug_build_holds_the_launcher() {
+    let executable = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+    let script = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/dist/launcher.js")).unwrap();
+    let probe = &script[..256];
+
+    assert_eq!(
+        executable.windows(probe.len()).any(|window| window == probe),
+        cfg!(debug_assertions)
+    );
+}
+
 /// A release build has nothing of the developer tools: not with `APP_ENV=local`, and nothing to
 /// refuse when asked for them elsewhere. `cargo test --release` runs it.
 #[cfg(not(debug_assertions))]

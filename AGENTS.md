@@ -22,6 +22,9 @@ so it is held to library standards, not application standards.
 - Docs: `RUSTDOCFLAGS="-D warnings" cargo doc -p laravel-rust-devtools --no-deps --locked`
 - Package: `cargo package -p laravel-rust-devtools --locked` (builds the crate on its own, as
   crates.io will; it must never need a database driver to compile).
+- Frontend (in `frontend/`): `npm ci`, `npm run build` (type check, then the launcher into
+  `crates/laravel-rust-devtools/dist`, which is checked in and must match the build), `npx playwright
+  test` (serves its own pages, no server), `npm audit`.
 - No host dev server.
 - `.cargo/config.toml` puts intermediate builds in `~/.cargo/build/laravel-rust`, which every clone
   and worktree of this repository, and connect-manager-rust, share; `CARGO_TARGET_DIR` doesn't

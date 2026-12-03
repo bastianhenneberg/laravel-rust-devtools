@@ -31,7 +31,8 @@ All notable changes to this project are documented here. The format follows
   may is counted and read as the work's own, and a value is shown as text, at most 4 096 characters
   and four levels deep. The timeline draws the collector's limit of 1 000 spans without paging.
 - `GET /_devtools/api/traces/{id}/summary`, a trace's summary, which the pill now reads instead of
-  the whole trace. Summaries count the log lines at `warn` or above (`warnings`) and the statements
+  the whole trace; like the history's list, it counts the whole work, also what a trace too large
+  for its file left out. Summaries count the log lines at `warn` or above (`warnings`) and the statements
   that ran more than once (`repeated`); a summary stored before reads with none.
 - The panel's page at `/_devtools`, which the pill opens in a frame: its header, with
   German and English and a light, dark or system appearance that the browser keeps. It runs under a

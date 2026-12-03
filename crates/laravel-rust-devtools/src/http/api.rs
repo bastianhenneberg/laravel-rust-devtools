@@ -54,8 +54,8 @@ pub(crate) async fn summary(
     Params(id): Params<TraceId>,
 ) -> laravel::Result<Json<TraceSummary>> {
     let store = Arc::clone(&history.0);
-    match laravel::task::spawn_blocking(move || store.get(id)).await?? {
-        Some(trace) => Ok(Json(trace.summary())),
+    match laravel::task::spawn_blocking(move || store.summary(id)).await?? {
+        Some(summary) => Ok(Json(summary)),
         None => laravel::abort!(404),
     }
 }

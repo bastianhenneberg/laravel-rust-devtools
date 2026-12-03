@@ -1399,3 +1399,35 @@ async fn where_they_are_off_there_is_nothing() {
         app.get("/page").await.assert_header_missing("x-devtools-trace");
     }
 }
+
+/// The pill reads one summary, the history lists them all: both count the whole work, also what a
+/// trace too large for its file leaves out.
+#[tokio::test]
+async fn a_trace_too_large_for_its_file_sums_up_as_the_history_lists_it() {
+    let root = root("summary-large");
+    let app = local(&root);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis();
+    let spans: Vec<serde_json::Value> = (0..400)
+        .map(|n| {
+            serde_json::json!({
+                "parent": null, "kind": "query", "name": "SELECT", "target": "laravel::db", "start_us": n,
+                "duration_us": 1, "open": false, "failed": false,
+                "fields": { "db.query.text": format!("select {}", n % 50) },
+            })
+        })
+        .collect();
+    let large: Trace = serde_json::from_value(serde_json::json!({
+        "id": format!("{now:012x}{:020x}", 1), "kind": "request", "name": "GET /orders",
+        "started_at_ms": now, "duration_us": 1000, "status": 200, "failed": false, "fields": {},
+        "spans": spans, "logs": [], "dropped": { "spans": 0, "logs": 0 },
+    }))
+    .unwrap();
+    let store = FileStore::new(root.join("storage/devtools")).with_max_trace_bytes(16 * 1024);
+    store.put(large.clone());
+    drop(store);
+
+    let listed = app.get("/_devtools/api/traces").await.json()[0].clone();
+    assert_eq!(listed["queries"], 400);
+    let summary = app.get(format!("/_devtools/api/traces/{}/summary", large.id)).await;
+    assert_eq!(summary.json(), listed);
+}

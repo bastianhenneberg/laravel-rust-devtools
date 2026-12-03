@@ -275,6 +275,18 @@ impl Store for FileStore {
         }
     }
 
+    fn summary(&self, id: TraceId) -> Result<Option<TraceSummary>, StoreError> {
+        self.flush();
+        if !self.ids()?.contains(&id) {
+            return Ok(None);
+        }
+        match fs::read(self.settings.directory.join(format!("{id}{SUMMARY}"))) {
+            Ok(json) => Ok(Some(serde_json::from_slice(&json)?)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     fn clear(&self) -> Result<(), StoreError> {
         self.flush();
         let directory = &self.settings.directory;

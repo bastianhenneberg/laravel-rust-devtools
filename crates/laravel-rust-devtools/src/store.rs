@@ -38,6 +38,14 @@ pub(crate) trait Store: fmt::Debug + Send + Sync {
     /// Returns an error when the store can't be read.
     fn get(&self, id: TraceId) -> Result<Option<Trace>, StoreError>;
 
+    /// The summary of the trace with this ID, as [`list`](Self::list) gives it: of the whole work,
+    /// also when the kept trace left part of it out.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the store can't be read.
+    fn summary(&self, id: TraceId) -> Result<Option<TraceSummary>, StoreError>;
+
     /// Forget every trace.
     ///
     /// # Errors
@@ -59,6 +67,10 @@ impl<S: Store + ?Sized> Store for std::sync::Arc<S> {
 
     fn get(&self, id: TraceId) -> Result<Option<Trace>, StoreError> {
         (**self).get(id)
+    }
+
+    fn summary(&self, id: TraceId) -> Result<Option<TraceSummary>, StoreError> {
+        (**self).summary(id)
     }
 
     fn clear(&self) -> Result<(), StoreError> {
@@ -158,6 +170,10 @@ impl Store for MemoryStore {
 
     fn get(&self, id: TraceId) -> Result<Option<Trace>, StoreError> {
         Ok(self.traces().iter().find(|trace| trace.id == id).cloned())
+    }
+
+    fn summary(&self, id: TraceId) -> Result<Option<TraceSummary>, StoreError> {
+        Ok(self.traces().iter().find(|trace| trace.id == id).map(Trace::summary))
     }
 
     fn clear(&self) -> Result<(), StoreError> {

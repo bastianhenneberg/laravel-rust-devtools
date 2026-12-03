@@ -28,7 +28,8 @@ The first release: the pill, the panel and the recording behind them.
 - **Copy for AI** puts a trace on the clipboard as Markdown: what it was and how it ended, its
   timeline (the first 60 spans), its queries by statement with what stands out, what failed, the
   lines at `warn` or above, and the work's fields, masked as they were collected. Every code block's
-  fence is longer than any run of backticks in it. Without a clipboard, as over plain HTTP, the panel
+  fence is longer than any run of backticks in it, and a line break in a name, `\r` included, is a
+  space in its inline code. Without a clipboard, as over plain HTTP, the panel
   says so. **Export as JSON** saves the trace exactly as the API gave it.
 - More views of a trace in the panel. **SQL** lists the queries in the order they ran or by statement,
   marks a statement that ran more than once (as the history counts it), the same `SELECT` run three

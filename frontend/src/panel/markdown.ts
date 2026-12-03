@@ -15,12 +15,15 @@ function longestRun(text: string): number {
     return Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
 }
 
-/** `text` as inline code that no backtick in it can end. */
+/** What Markdown, or a reader of it, takes as the end of a line: CommonMark's `\n`, `\r\n` and `\r`, and Unicode's. */
+const LINE_BREAKS = /\r\n?|[\n\u0085\u2028\u2029]/g;
+
+/** `text` as inline code that no backtick or line break in it can end. */
 function code(text: string): string {
     const fence = '`'.repeat(longestRun(text) + 1);
     const pad = text.startsWith('`') || text.endsWith('`') || text === '' ? ' ' : '';
 
-    return `${fence}${pad}${text.replace(/\n/g, ' ')}${pad}${fence}`;
+    return `${fence}${pad}${text.replace(LINE_BREAKS, ' ')}${pad}${fence}`;
 }
 
 /** `text` as a code block whose fence is longer than any backtick run in it, so it can't be broken out of. */

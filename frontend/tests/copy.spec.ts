@@ -185,6 +185,35 @@ test('a name that is Markdown, or tries to end its code, stays code', async ({ p
     expect((await clipboard(page)).split('\n')[0]).toBe('# `` `x` # <b>y</b> ## z `` (Request)');
 });
 
+test('a carriage return in a name ends no line of the Markdown', async ({ page }) => {
+    await open(
+        page,
+        api({ name: 'GET /a\r# not a heading\r\n[x](https://example.com)', spans: [], logs: [], fields: {} }),
+    );
+    await page.getByRole('button', { name: 'Copy for AI' }).click();
+
+    const copied = await clipboard(page);
+    expect(copied).not.toContain('\r');
+    expect(copied.split('\n')[0]).toBe('# `GET /a # not a heading [x](https://example.com)` (Request)');
+});
+
+test('no other line separator ends a line of the Markdown inside code either', async ({ page }) => {
+    await open(
+        page,
+        api({
+            name: 'GET /a',
+            spans: [span('a\u2028# b\u2029# c\u0085# d', { kind: 'other' })],
+            logs: [],
+            fields: {},
+        }),
+    );
+    await page.getByRole('button', { name: 'Copy for AI' }).click();
+
+    const copied = await clipboard(page);
+    expect(copied).not.toMatch(/[\u0085\u2028\u2029]/);
+    expect(copied).toContain('`a # b # c # d` (Other)');
+});
+
 test('without a clipboard, as over plain HTTP, the panel says so and points to the export', async ({ page }) => {
     await open(page, api(), 'en', ORIGIN);
     await page.getByRole('button', { name: 'Copy for AI' }).click();

@@ -1,5 +1,5 @@
 /** Where the developer tools' own routes start; requests to them aren't the page's. */
-export const PREFIX = '/_devtools';
+const PREFIX = '/_devtools';
 
 /** The header that names a response's trace. */
 const TRACE_HEADER = 'x-devtools-trace';
@@ -97,8 +97,9 @@ function seen(method: string, url: string, status: number, header: (name: string
  */
 export function watch(observe: (seen: Seen) => void): typeof fetch {
     const original = window.fetch;
-    window.fetch = async (input, init) => {
-        const response = await original(input, init);
+    const wrapped = async function (input: RequestInfo | URL, ...rest: [RequestInit?]) {
+        const [init] = rest;
+        const response = await original(input, ...rest);
         const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
         const found = seen(method, response.url, response.status, (name) => response.headers.get(name));
         if (found) {
@@ -107,6 +108,9 @@ export function watch(observe: (seen: Seen) => void): typeof fetch {
 
         return response;
     };
+    // The native's name and length, for code of the page that looks at either.
+    Object.defineProperty(wrapped, 'name', { value: 'fetch' });
+    window.fetch = wrapped;
 
     const prototype = XMLHttpRequest.prototype;
     const open = prototype.open as (this: XMLHttpRequest, ...args: unknown[]) => void;
@@ -151,8 +155,13 @@ export async function summary(fetcher: typeof fetch, id: string): Promise<Summar
         if (!response.ok) {
             return null;
         }
-
-        return summarize(await response.json());
+        // An answer that isn't a trace, such as the application's page for a path it doesn't
+        // know, is no error of the page's.
+        try {
+            return summarize((await response.json()) as Trace);
+        } catch {
+            return null;
+        }
     }
 
     return null;

@@ -56,21 +56,6 @@ path no route takes, with its own fallback, cookies, CSRF check and `Allow` head
 really live under `/_devtools-routes`, and a request for that path is sent on as unknown too: what
 keeps strangers out is this decision, not a secret path.
 
-### The pill
-
-The script, `/_devtools/launcher.js`, puts a pill at the bottom of the page: the page's last request
-with its method, path, status, duration and number of queries, and what deserves a look (a server
-error, log lines at `warn` or above, a query run more than once). It follows each request the page
-makes with `fetch` or `XMLHttpRequest`, Inertia's visits among them, and counts those since the
-page loaded. Drag it to any edge; the arrow keys on its logo do the same, and the logo collapses
-it. `Shift+Alt+D` hides and shows it. It speaks German on a German page and English otherwise, and
-follows the system's light or dark mode.
-
-The pill lives in a shadow root of its own element, which sits between `<head>` and `<body>`: the
-page's styles don't reach it, and its styles don't reach the page. To see the requests, it wraps
-the page's `fetch` and `XMLHttpRequest`, and reads only the responses of the application's own
-origin. The script is built into the crate; an application needs no Node for it.
-
 - **A browser on the application's own machine** gets in: a request whose connection comes from a
   loopback address, with a `Host` header that names `localhost`, a name under it or a loopback
   address, and with none of the headers a proxy adds. A request without exactly one valid `Host`
@@ -129,6 +114,33 @@ A server stopped with Ctrl+C loses the traces of requests that weren't written y
 command or a job in a process that ends right after it may, rarely, lose its trace: the trace is
 handed over when the work's span closes, which a database library can delay until after the work
 has returned.
+
+### The pill
+
+The script, `/_devtools/launcher.js`, puts a pill at the bottom of the page: the page's last request
+with its method, path, status, duration and number of queries, and what deserves a look (a server
+error, log lines at `warn` or above, a query run more than once). It follows each request the page
+makes with `fetch` or `XMLHttpRequest`, Inertia's visits among them, and counts those since the
+page loaded. Drag it to any edge; the arrow keys on its logo do the same, and the logo collapses
+it. `Shift+Alt+D` hides and shows it. It speaks German on a German page and English otherwise, and
+follows the system's light or dark mode.
+
+The pill lives in a shadow root of its own element, which sits between `<head>` and `<body>`: the
+page's styles don't reach it, and its styles don't reach the page. To see the requests, it wraps
+the page's `fetch` and `XMLHttpRequest`, and reads only the responses of the application's own
+origin. The script is built into the crate; an application needs no Node for it.
+
+Under a `Content-Security-Policy` the pill keeps working. Its styles are an adopted style sheet,
+which a `style-src` without `'unsafe-inline'` allows. The script tag carries the nonce of the page's
+scripts, taken from the policy's header or, for a policy in a `<meta>` tag, from a `<script nonce>`
+of the page. A policy that allows neither `'self'` nor a nonce, such as one with hashes only or
+with `'strict-dynamic'` and no nonce, keeps the launcher out; the application's log then says so,
+once. While someone types in a field of the page, `Shift+Alt+D` stays the page's, and the pill
+doesn't print.
+
+A wrapper the page put around `fetch` before the launcher sees the launcher's own requests too:
+up to seven per request of the page, to `/_devtools/api/traces/…`, while that request's trace is
+being written. A logger or error tracker of the page may report them.
 
 ## License
 

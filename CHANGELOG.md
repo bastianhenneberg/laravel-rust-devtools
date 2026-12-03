@@ -12,7 +12,9 @@ All notable changes to this project are documented here. The format follows
   request (method, path, status, duration, queries, hints) and follows `fetch`, `XMLHttpRequest`
   and Inertia's visits. It lives in a shadow root, can be dragged to any edge, collapsed and hidden
   (`Shift+Alt+D`), and speaks German or English. The script is built from `frontend/` into the
-  crate and answers `304` to a browser that holds the same build.
+  crate and answers `304` to a browser that holds the same build. Under a
+  `Content-Security-Policy` it keeps working: its styles need no `'unsafe-inline'`, and its script
+  tag takes over the page's nonce. It leaves `Shift+Alt+D` to the page's fields and doesn't print.
 - `DevtoolsServiceProvider::new()`, which an application registers to turn the developer tools
   on. They run only in a build with debug assertions and `APP_ENV=local`, recording into
   `storage/devtools`; everywhere else, in the application's tests too, the provider adds nothing,

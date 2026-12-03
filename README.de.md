@@ -58,22 +58,6 @@ und ihrem `Allow`-Header. Die Routen liegen in Wahrheit unter `/_devtools-routes
 für diesen Pfad geht ebenfalls als unbekannte weiter: Fremde hält diese Entscheidung draußen, kein
 geheimer Pfad.
 
-### Die Pille
-
-Das Skript, `/_devtools/launcher.js`, setzt eine Pille unten auf die Seite. Sie zeigt die letzte
-Anfrage der Seite mit Methode, Pfad, Status, Dauer und Zahl der Abfragen, dazu, was einen Blick
-lohnt: einen Serverfehler, Log-Zeilen ab `warn`, eine mehrfach ausgeführte Abfrage. Sie folgt jeder
-Anfrage, die die Seite mit `fetch` oder `XMLHttpRequest` stellt, auch Inertias Besuchen, und zählt
-die seit dem Laden der Seite. Man zieht sie an jeden Rand; die Pfeiltasten auf ihrem Logo tun das
-auch, und das Logo klappt sie ein. `Shift+Alt+D` blendet sie aus und wieder ein. Auf einer
-deutschen Seite spricht sie Deutsch, sonst Englisch, und sie folgt dem hellen oder dunklen Modus
-des Systems.
-
-Die Pille lebt im Shadow Root eines eigenen Elements zwischen `<head>` und `<body>`: Die Stile der
-Seite erreichen sie nicht, und ihre erreichen die Seite nicht. Um die Anfragen zu sehen, umhüllt
-sie `fetch` und `XMLHttpRequest` der Seite und liest nur die Antworten vom Ursprung der Anwendung.
-Das Skript ist ins Crate eingebaut; eine Anwendung braucht dafür kein Node.
-
 - **Ein Browser auf dem Rechner der Anwendung** kommt hinein: eine Anfrage, deren Verbindung von
   einer Loopback-Adresse kommt, mit einem `Host`-Header, der `localhost`, einen Namen darunter oder
   eine Loopback-Adresse nennt, und ohne einen der Header, die ein Proxy hinzufügt. Eine Anfrage
@@ -139,6 +123,34 @@ Wird der Server mit Strg+C beendet, gehen die Traces der Anfragen verloren, die 
 geschrieben waren. Ein Konsolenbefehl oder ein Job in einem Prozess, der direkt danach endet,
 kann seinen Trace selten verlieren: Der Trace wird übergeben, wenn der Span der Arbeit schließt,
 und das kann eine Datenbankbibliothek bis nach dem Ende der Arbeit hinauszögern.
+
+### Die Pille
+
+Das Skript, `/_devtools/launcher.js`, setzt eine Pille unten auf die Seite. Sie zeigt die letzte
+Anfrage der Seite mit Methode, Pfad, Status, Dauer und Zahl der Abfragen, dazu, was einen Blick
+lohnt: einen Serverfehler, Log-Zeilen ab `warn`, eine mehrfach ausgeführte Abfrage. Sie folgt jeder
+Anfrage, die die Seite mit `fetch` oder `XMLHttpRequest` stellt, auch Inertias Besuchen, und zählt
+die seit dem Laden der Seite. Man zieht sie an jeden Rand; die Pfeiltasten auf ihrem Logo tun das
+auch, und das Logo klappt sie ein. `Shift+Alt+D` blendet sie aus und wieder ein. Auf einer
+deutschen Seite spricht sie Deutsch, sonst Englisch, und sie folgt dem hellen oder dunklen Modus
+des Systems.
+
+Die Pille lebt im Shadow Root eines eigenen Elements zwischen `<head>` und `<body>`: Die Stile der
+Seite erreichen sie nicht, und ihre erreichen die Seite nicht. Um die Anfragen zu sehen, umhüllt
+sie `fetch` und `XMLHttpRequest` der Seite und liest nur die Antworten vom Ursprung der Anwendung.
+Das Skript ist ins Crate eingebaut; eine Anwendung braucht dafür kein Node.
+
+Unter einer `Content-Security-Policy` funktioniert die Pille weiter. Ihre Stile sind ein
+übernommenes Stylesheet (`adoptedStyleSheets`), das ein `style-src` ohne `'unsafe-inline'` erlaubt.
+Das Skript-Tag trägt die Nonce der Skripte der Seite, aus dem Header der Richtlinie oder, für eine
+Richtlinie in einem `<meta>`-Tag, aus einem `<script nonce>` der Seite. Eine Richtlinie, die weder
+`'self'` noch eine Nonce erlaubt, etwa eine mit nur Hashes oder mit `'strict-dynamic'` ohne Nonce,
+sperrt den Launcher aus; das Log der Anwendung sagt das dann einmal. Solange jemand in einem Feld
+der Seite tippt, gehört `Shift+Alt+D` der Seite, und gedruckt wird die Pille nicht.
+
+Hat die Seite `fetch` vor dem Launcher umhüllt, sieht ihre Hülle auch die Anfragen des Launchers:
+bis zu sieben je Anfrage der Seite an `/_devtools/api/traces/…`, solange deren Trace geschrieben
+wird. Ein Logger oder Fehlertracker der Seite kann sie melden.
 
 ## Lizenz
 

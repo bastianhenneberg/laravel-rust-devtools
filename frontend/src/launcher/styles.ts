@@ -31,6 +31,7 @@ export const STYLES = `
 .pill.resting.left { transform: translateX(-55%) scale(0.85); opacity: 0.6; }
 .pill.resting.right { transform: translateX(55%) scale(0.85); opacity: 0.6; }
 @media (prefers-reduced-motion: reduce) { .pill { transition: none; } }
+@media print { .pill { display: none !important; } }
 button {
     all: unset; box-sizing: border-box; display: grid; place-items: center; flex: none;
     width: 26px; height: 26px; border-radius: 999px; color: var(--ink); cursor: pointer;

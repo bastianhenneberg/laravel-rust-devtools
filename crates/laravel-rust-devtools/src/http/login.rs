@@ -117,6 +117,7 @@ fn page(request: &Request, status: StatusCode, notice: Option<Notice>) -> larave
     let html = format!(
         "<!DOCTYPE html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+         <meta name=\"color-scheme\" content=\"light dark\">\n\
          <meta name=\"robots\" content=\"noindex\">\n<title>{title}</title>\n</head>\n<body>\n\
          <main>\n<h1>{title}</h1>\n{notice}\n<form method=\"POST\" action=\"{prefix}/login\">\n\
          <input type=\"hidden\" name=\"_token\" value=\"{token}\">\n\

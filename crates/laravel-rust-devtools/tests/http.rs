@@ -109,6 +109,26 @@ fn create_with(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProv
                         .insert(header::ETAG, HeaderValue::from_static("\"orders\""));
                     page
                 });
+                route.get("/nonce", async || {
+                    let mut page = laravel::http::Response::new(laravel::view::Html::raw(
+                        "<html><body><script nonce=\"other\"></script></body></html>",
+                    ));
+                    page.headers_mut().insert(
+                        "content-security-policy",
+                        HeaderValue::from_static(
+                            "default-src 'self'; script-src 'nonce-r4nd0m+/=' 'strict-dynamic'; style-src 'self'",
+                        ),
+                    );
+                    page
+                });
+                route.get("/nonce-in-page", async || {
+                    laravel::view::Html::raw(
+                        "<html><head><SCRIPT type=\"module\" NONCE='fr0m-page_'></SCRIPT></head><body></body></html>",
+                    )
+                });
+                route.get("/nonce-not-a-nonce", async || {
+                    laravel::view::Html::raw("<html><head><script nonce=\"a<b c\"></script></head><body></body></html>")
+                });
                 route.get("/partial", async || {
                     laravel::http::Response::new(laravel::view::Html::raw("ers</p></body></html>")).with_status(206)
                 });
@@ -291,6 +311,19 @@ fn a_page_on_this_machine_gets_the_toolbar() {
         let partial = app.get("/partial").await;
         partial.assert_header_present("x-devtools-trace");
         assert_eq!(partial.text(), "ers</p></body></html>");
+
+        // Under a policy with a nonce, the script carries it: from the policy's header first, else
+        // from a script of the page; a value that isn't a nonce is left out.
+        let version = format!("/_devtools/launcher.js?v={version}");
+        app.get("/nonce").await.assert_see_html(&format!(
+            "<script type=\"module\" src=\"{version}\" nonce=\"r4nd0m+/=\" data-devtools-trace="
+        ));
+        app.get("/nonce-in-page").await.assert_see_html(&format!(
+            "<script type=\"module\" src=\"{version}\" nonce=\"fr0m-page_\" data-devtools-trace="
+        ));
+        app.get("/nonce-not-a-nonce").await.assert_see_html(&format!(
+            "<script type=\"module\" src=\"{version}\" data-devtools-trace="
+        ));
 
         // A page that gets the script isn't the one its entity tag names.
         let tagged = app.get("/tagged").await;
@@ -620,8 +653,20 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
             DevtoolsServiceProvider::new(),
             fallback,
         );
-        let send = async |method: &Method, path: &str, site: &str, stranger: bool| {
+        // The launcher's own entity tag, as someone let in gets it.
+        let tag = app
+            .get("/_devtools/launcher.js")
+            .await
+            .header("etag")
+            .unwrap_or_default()
+            .to_owned();
+        assert_eq!(tag.len(), 18, "{tag:?}");
+        let send = async |method: &Method, path: &str, site: &str, stranger: bool, condition: Option<&str>| {
             let request = app.request(method.clone(), path).header("sec-fetch-site", site);
+            let request = match condition {
+                Some(condition) => request.header("if-none-match", condition),
+                None => request,
+            };
             let request = if stranger {
                 request.with_ip(STRANGER)
             } else {
@@ -638,9 +683,19 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
             Method::DELETE,
             Method::OPTIONS,
         ] {
-            for site in ["same-origin", "cross-site"] {
-                for stranger in [true, false] {
-                    let unknown = send(&method, "/nothing", site, stranger).await;
+            // A conditional request with the launcher's entity tag, or any, is no way in either.
+            let conditions: &[Option<&str>] = if [Method::GET, Method::HEAD].contains(&method) {
+                &[None, Some("*"), Some(&tag)]
+            } else {
+                &[None]
+            };
+            for (site, stranger, condition) in ["same-origin", "cross-site"].into_iter().flat_map(|site| {
+                [true, false]
+                    .into_iter()
+                    .flat_map(move |stranger| conditions.iter().map(move |condition| (site, stranger, *condition)))
+            }) {
+                {
+                    let unknown = send(&method, "/nothing", site, stranger, condition).await;
                     kinds.insert((
                         unknown.0,
                         unknown.1.iter().any(|(name, _)| name == "set-cookie"),
@@ -650,10 +705,10 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
                     let login =
                         (![Method::GET, Method::HEAD, Method::POST].contains(&method)).then_some("/_devtools/login");
                     for path in PATHS.into_iter().chain(login) {
-                        let answer = send(&method, path, site, stranger).await;
+                        let answer = send(&method, path, site, stranger, condition).await;
                         assert_eq!(
                             answer, unknown,
-                            "{method} {path}, {site}, stranger: {stranger}, fallback: {fallback}"
+                            "{method} {path}, {site}, stranger: {stranger}, if-none-match: {condition:?}, fallback: {fallback}"
                         );
                         compared += 1;
                     }
@@ -664,7 +719,8 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
         // The application's own routes answer as before.
         app.put("/page").with_ip(STRANGER).await.assert_status(405);
     }
-    assert_eq!(compared, 2 * 2 * 2 * (6 * PATHS.len() + 3));
+    // GET and HEAD three times each: without a condition, with `*` and with the entity tag.
+    assert_eq!(compared, 2 * 2 * 2 * ((4 + 2 * 3) * PATHS.len() + 3));
     // Among them a session cookie, the CSRF check's `419` and an `Allow` header.
     assert!(kinds.contains(&(404, true, false)), "{kinds:?}");
     assert!(kinds.iter().any(|kind| kind.0 == 419 && kind.1), "{kinds:?}");
@@ -691,6 +747,12 @@ fn whom_the_gate_turns_away_gets_nothing() {
             }
             app.post("/_devtools/logout").await.assert_not_found();
             app.get("/_devtools/launcher.js").await.assert_not_found();
+            for condition in ["*", "\"0123456789abcdef\""] {
+                app.get("/_devtools/launcher.js")
+                    .header("if-none-match", condition)
+                    .await
+                    .assert_not_found();
+            }
             let cross_site = app
                 .delete("/_devtools/api/traces")
                 .header("sec-fetch-site", "cross-site")
@@ -768,6 +830,8 @@ async fn the_login_page_asks_for_the_key_in_the_browser_s_language() {
     english.assert_see_html("<input id=\"key\" name=\"key\" type=\"password\"");
     english.assert_see("Developer tools");
     english.assert_header("cache-control", "no-store");
+    // Light or dark as the system is, without styles a policy of the application could block.
+    english.assert_see_html("<meta name=\"color-scheme\" content=\"light dark\">");
 
     let german = app
         .get("/_devtools/login")

@@ -1,8 +1,10 @@
 //! The middleware that marks each page with its trace and adds the toolbar to it.
 
 use std::fmt::Write as _;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::body::{Body, HttpBody};
+use axum::http::HeaderMap;
 use laravel::http::{Middleware, Next, Request, Response, StatusCode, header};
 
 use super::access::Access;
@@ -82,10 +84,15 @@ async fn with_toolbar(response: Response, running: Running) -> Response {
         return Response::new(axum::http::Response::from_parts(parts, Body::from(page)));
     };
 
+    let nonce = nonce(&parts.headers, &page);
+    if nonce.is_none() && blocks_without_nonce(&parts.headers) {
+        warn_once();
+    }
     let script = format!(
-        "<script type=\"module\" src=\"{}/launcher.js?v={}\" data-devtools-trace=\"{}\"></script>",
+        "<script type=\"module\" src=\"{}/launcher.js?v={}\"{} data-devtools-trace=\"{}\"></script>",
         super::PREFIX,
         *super::launcher::VERSION,
+        nonce.map(|nonce| format!(" nonce=\"{nonce}\"")).unwrap_or_default(),
         running.id
     );
     let page = [&page[..at], script.as_bytes(), &page[at..]].concat();
@@ -115,6 +122,116 @@ fn takes_toolbar(response: &Response) -> bool {
         && !matches!(response.status().as_u16(), 100..=199 | 204 | 206 | 304)
 }
 
+/// The directives a page's `<script>` falls under, the most specific first.
+const SCRIPT_DIRECTIVES: [&str; 3] = ["script-src-elem", "script-src", "default-src"];
+
+/// The source list of each `Content-Security-Policy` that governs the page's scripts.
+fn script_sources(headers: &HeaderMap) -> impl Iterator<Item = &str> {
+    headers
+        .get_all(header::CONTENT_SECURITY_POLICY)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .filter_map(|policy| {
+            let directives: Vec<(String, &str)> = policy
+                .split(';')
+                .filter_map(|directive| {
+                    let directive = directive.trim();
+                    let (name, sources) = directive.split_once(char::is_whitespace).unwrap_or((directive, ""));
+                    (!name.is_empty()).then(|| (name.to_ascii_lowercase(), sources))
+                })
+                .collect();
+            SCRIPT_DIRECTIVES.iter().find_map(|wanted| {
+                directives
+                    .iter()
+                    .find(|(name, _)| name == wanted)
+                    .map(|(_, sources)| *sources)
+            })
+        })
+}
+
+/// The nonce the page's scripts carry, so that a policy which allows them allows the launcher too:
+/// from the policy's header, else from a `<script>` of the page, as a policy in a `<meta>` needs.
+fn nonce(headers: &HeaderMap, page: &[u8]) -> Option<String> {
+    let from_header = script_sources(headers).find_map(|sources| {
+        sources.split_whitespace().find_map(|source| {
+            source
+                .strip_prefix("'nonce-")
+                .and_then(|rest| rest.strip_suffix('\''))
+                .filter(|nonce| is_nonce(nonce))
+                .map(str::to_owned)
+        })
+    });
+
+    from_header.or_else(|| nonce_in_page(page))
+}
+
+/// The first nonce a `<script>` tag of `page` carries.
+fn nonce_in_page(page: &[u8]) -> Option<String> {
+    const SCRIPT: &[u8] = b"<script";
+    const NONCE: &[u8] = b"nonce=";
+    let mut rest = page;
+    while let Some(at) = rest
+        .windows(SCRIPT.len())
+        .position(|window| window.eq_ignore_ascii_case(SCRIPT))
+    {
+        let tag = &rest[at + SCRIPT.len()..];
+        let tag = &tag[..tag.iter().position(|&byte| byte == b'>').unwrap_or(tag.len())];
+        // An attribute of its own, not the end of another's name such as `data-nonce`.
+        let attribute = (1..tag.len()).find(|&at| {
+            tag[at - 1].is_ascii_whitespace()
+                && tag[at..]
+                    .get(..NONCE.len())
+                    .is_some_and(|name| name.eq_ignore_ascii_case(NONCE))
+        });
+        if let Some(found) = attribute {
+            let value = &tag[found + NONCE.len()..];
+            let value = match value.split_first() {
+                Some((&quote @ (b'"' | b'\''), quoted)) => {
+                    &quoted[..quoted.iter().position(|&byte| byte == quote).unwrap_or(quoted.len())]
+                }
+                _ => &value[..value.iter().position(u8::is_ascii_whitespace).unwrap_or(value.len())],
+            };
+            return std::str::from_utf8(value)
+                .ok()
+                .filter(|nonce| is_nonce(nonce))
+                .map(str::to_owned);
+        }
+        rest = &rest[at + SCRIPT.len()..];
+    }
+
+    None
+}
+
+/// Whether `value` is a nonce as CSP writes them: base64 or base64url, which needs no escaping.
+fn is_nonce(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'=' | b'-' | b'_'))
+}
+
+/// Whether a policy of the response would block a script of the page's own origin without a
+/// nonce: one without `'self'`, or with `'strict-dynamic'`, which ignores `'self'`.
+fn blocks_without_nonce(headers: &HeaderMap) -> bool {
+    script_sources(headers).any(|sources| {
+        let sources: Vec<String> = sources.split_whitespace().map(str::to_ascii_lowercase).collect();
+        let has = |source: &str| sources.iter().any(|given| given == source);
+
+        has("'strict-dynamic'") || !(has("'self'") || has("*"))
+    })
+}
+
+/// Says once per process that a page's policy keeps the launcher out, and what to do about it.
+fn warn_once() {
+    static WARNED: AtomicBool = AtomicBool::new(false);
+    if !WARNED.swap(true, Ordering::Relaxed) {
+        tracing::warn!(
+            "a page's Content-Security-Policy blocks the developer tools' launcher: give the page's \
+             scripts a nonce, which the launcher takes over, or allow 'self' in script-src"
+        );
+    }
+}
+
 /// Where the page's last `</body>` starts, in any case.
 fn closing_body(page: &[u8]) -> Option<usize> {
     const TAG: &[u8] = b"</body";
@@ -124,7 +241,51 @@ fn closing_body(page: &[u8]) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::closing_body;
+    use axum::http::{HeaderMap, HeaderValue, header};
+
+    use super::{blocks_without_nonce, closing_body, nonce};
+
+    fn policy(policies: &[&'static str]) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        for value in policies {
+            headers.append(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(value));
+        }
+        headers
+    }
+
+    #[test]
+    fn the_nonce_comes_from_the_directive_the_script_falls_under() {
+        let most_specific = policy(&["default-src 'nonce-d'; script-src 'nonce-s'; script-src-elem 'nonce-e'"]);
+        assert_eq!(nonce(&most_specific, b"").as_deref(), Some("e"));
+        assert_eq!(
+            nonce(&policy(&["Default-Src 'self' 'nonce-d'"]), b"").as_deref(),
+            Some("d")
+        );
+        // A policy without one leaves the page's own; a value that isn't a nonce counts as none.
+        assert_eq!(
+            nonce(&policy(&["script-src 'self'"]), b"<script nonce='p'>").as_deref(),
+            Some("p")
+        );
+        assert_eq!(nonce(&policy(&["script-src 'nonce-<x>'"]), b""), None);
+        assert_eq!(nonce(&HeaderMap::new(), b"<p nonce=\"p\"><script src=a.js>"), None);
+        assert_eq!(
+            nonce(&HeaderMap::new(), b"<script nonce=p async>").as_deref(),
+            Some("p")
+        );
+    }
+
+    #[test]
+    fn a_policy_that_needs_a_nonce_is_told() {
+        assert!(!blocks_without_nonce(&HeaderMap::new()));
+        assert!(!blocks_without_nonce(&policy(&["default-src 'self'"])));
+        assert!(!blocks_without_nonce(&policy(&["img-src 'none'"])));
+        assert!(blocks_without_nonce(&policy(&["script-src 'self' 'strict-dynamic'"])));
+        assert!(blocks_without_nonce(&policy(&["default-src 'none'"])));
+        assert!(blocks_without_nonce(&policy(&[
+            "default-src 'self'",
+            "script-src 'sha256-x'"
+        ])));
+    }
 
     #[test]
     fn the_script_goes_before_the_last_closing_body() {

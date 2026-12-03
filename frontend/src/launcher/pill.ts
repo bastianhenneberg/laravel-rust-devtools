@@ -54,6 +54,16 @@ function save(place: Place): void {
     }
 }
 
+/** Whether `event` types into a field of the page, where the keys are the page's. */
+function typing(event: KeyboardEvent): boolean {
+    const [target] = event.composedPath();
+
+    return (
+        target instanceof HTMLElement &&
+        (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
+    );
+}
+
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
 
 /** The pill: what the last request of the page was, in a shadow root of its own element. */
@@ -73,7 +83,11 @@ export class Pill {
             'all: initial !important; position: fixed !important; left: 0 !important; top: 0 !important; ' +
             'width: 0 !important; height: 0 !important; display: block !important; z-index: 2147483647 !important;';
         const root = host.attachShadow({ mode: 'open' });
-        root.innerHTML = `<style>${STYLES}</style><div class="pill" role="group">
+        // An adopted sheet, unlike a `<style>`, needs no `'unsafe-inline'` in the page's policy.
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(STYLES);
+        root.adoptedStyleSheets = [sheet];
+        root.innerHTML = `<div class="pill" role="group">
             <button class="logo" type="button">${ICONS.logo}</button>
             <span class="request"><span class="method"></span><span class="path"></span></span>
             <span class="status"></span><span class="duration metric"></span>
@@ -104,7 +118,17 @@ export class Pill {
             }
         });
         window.addEventListener('keydown', (event) => {
-            if (event.shiftKey && event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyD') {
+            if (
+                event.shiftKey &&
+                event.altKey &&
+                !event.ctrlKey &&
+                !event.metaKey &&
+                event.code === 'KeyD' &&
+                !event.defaultPrevented &&
+                !event.repeat &&
+                !event.isComposing &&
+                !typing(event)
+            ) {
                 event.preventDefault();
                 this.update({ hidden: !this.place.hidden });
             }

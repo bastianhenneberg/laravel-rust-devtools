@@ -1,8 +1,9 @@
-import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 
 export const ORIGIN = 'http://app.test';
-const LAUNCHER = readFileSync(new URL('../../crates/laravel-rust-devtools/dist/launcher.js', import.meta.url));
+const LAUNCHER = decodeURIComponent(
+    new URL('../../crates/laravel-rust-devtools/dist/launcher.js', import.meta.url).pathname,
+);
 
 /** A trace as the API gives it, with what the pill reads. */
 export interface Trace {
@@ -23,19 +24,24 @@ export interface Endpoint {
 export interface Site {
     /** The pages, by path. */
     pages: Record<string, string>;
-    /** The traces the API knows, by ID. */
-    traces?: Record<string, Trace>;
+    /** The traces the API knows, by ID; a string is sent as it is, as HTML. */
+    traces?: Record<string, Trace | string>;
+    /** Headers of every page, such as a `Content-Security-Policy`. */
+    headers?: Record<string, string>;
     /** Further responses of the application, by path. */
     endpoints?: Record<string, Endpoint>;
 }
 
 /** A page of the application that the launcher's script ends, as the toolbar adds it. */
-export function html(body: string, options: { lang?: string; head?: string; trace?: string | null } = {}): string {
-    const { lang = 'en', head = '', trace = 'page' } = options;
+export function html(
+    body: string,
+    options: { lang?: string; head?: string; trace?: string | null; nonce?: string } = {},
+): string {
+    const { lang = 'en', head = '', trace = 'page', nonce } = options;
     const script =
         trace === null
             ? '<script type="module" src="/noop.js"></script>'
-            : `<script type="module" src="/_devtools/launcher.js?v=1" data-devtools-trace="${trace}"></script>`;
+            : `<script type="module" src="/_devtools/launcher.js?v=1"${nonce ? ` nonce="${nonce}"` : ''} data-devtools-trace="${trace}"></script>`;
 
     return `<!DOCTYPE html><html lang="${lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Orders</title>${head}</head>
@@ -75,7 +81,7 @@ export async function serve(page: Page, site: Site): Promise<{ asked: string[] }
         const url = new URL(route.request().url());
         const path = url.pathname;
         if (path === '/_devtools/launcher.js') {
-            return route.fulfill({ body: LAUNCHER, contentType: 'text/javascript' });
+            return route.fulfill({ path: LAUNCHER, contentType: 'text/javascript' });
         }
         if (path === '/noop.js') {
             return route.fulfill({ body: '', contentType: 'text/javascript' });
@@ -84,6 +90,9 @@ export async function serve(page: Page, site: Site): Promise<{ asked: string[] }
         if (traced?.[1]) {
             asked.push(traced[1]);
             const trace = site.traces?.[decodeURIComponent(traced[1])];
+            if (typeof trace === 'string') {
+                return route.fulfill({ body: trace, contentType: 'text/html' });
+            }
             return trace
                 ? route.fulfill({ body: body(trace), contentType: 'application/json' })
                 : route.fulfill({ status: 404, body: '' });
@@ -103,7 +112,11 @@ export async function serve(page: Page, site: Site): Promise<{ asked: string[] }
         const found = site.pages[path];
         return found === undefined
             ? route.fulfill({ status: 404, body: 'Not Found' })
-            : route.fulfill({ body: found, contentType: 'text/html', headers: { 'x-devtools-trace': 'page' } });
+            : route.fulfill({
+                  body: found,
+                  contentType: 'text/html',
+                  headers: { ...site.headers, 'x-devtools-trace': 'page' },
+              });
     });
 
     return { asked };

@@ -64,7 +64,8 @@ All notable changes to this project are documented here. The format follows
   before `</body>`; downloads, streams, partial responses, compressed pages and pages over 5 MB stay as they
   are.
 - `/_devtools/api/traces` lists the newest traces (filtered by `kind`, at most `limit`),
-  `/_devtools/api/traces/{id}` shows one, and `DELETE /_devtools/api/traces` forgets them all.
+  `/_devtools/api/traces/{id}` shows one, and `DELETE /_devtools/api/traces` forgets them all
+  but one another process is writing at that moment.
 - The recording: each request, console command, queued job, scheduled task, workflow step and
   tick becomes a trace of its spans (queries, cache, Redis, outgoing HTTP, mail, the
   application's own) and log lines, within 1 000 spans, 500 lines and 4 KiB per value, with

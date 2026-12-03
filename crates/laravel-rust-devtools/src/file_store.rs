@@ -1,5 +1,6 @@
 //! A [`Store`] in a directory, which every process of the application shares.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -278,11 +279,20 @@ impl Store for FileStore {
         self.flush();
         let directory = &self.settings.directory;
         let files = files(directory)?;
-        // Another process may be writing a trace right now; its file stays.
+        let summaries: BTreeSet<TraceId> = files
+            .iter()
+            .filter_map(|file| match file {
+                File::Summary(id) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        // Another process may be writing a trace right now, its trace and then its summary; what it
+        // wrote so far stays, or its summary would list a trace that is gone.
         let mut gone: Vec<&File> = files
             .iter()
             .filter(|file| match file {
-                File::Trace(_) | File::Summary(_) => true,
+                File::Summary(_) => true,
+                File::Trace(id) => summaries.contains(id) || half_written(&directory.join(file.name())),
                 File::Temporary(name) => half_written(&directory.join(name)),
             })
             .collect();
@@ -935,6 +945,38 @@ mod tests {
         assert!(!left.exists());
         store.clear().unwrap();
         assert_eq!(file_names(&directory), [writing.file_name().unwrap().to_str().unwrap()]);
+        drop(store);
+    }
+
+    /// Another process writes a trace, then its summary: clearing in between must take neither,
+    /// or the summary would list a trace that is gone.
+    #[test]
+    fn a_trace_still_waiting_for_its_summary_outlives_clearing() {
+        let directory = directory("clear-between");
+        fs::create_dir_all(&*directory).unwrap();
+        let writing = trace(id(Duration::ZERO, 1), "being written");
+        let json = serde_json::to_vec(&writing).unwrap();
+        fs::write(directory.join(format!("{}{TRACE}", writing.id)), &json).unwrap();
+        // One that a process ending between the two files left two minutes ago.
+        let left = id(Duration::from_secs(120), 2);
+        let left_path = directory.join(format!("{left}{TRACE}"));
+        fs::write(&left_path, &json).unwrap();
+        let two_minutes_ago = SystemTime::now().checked_sub(Duration::from_secs(120)).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&left_path)
+            .unwrap()
+            .set_modified(two_minutes_ago)
+            .unwrap();
+
+        let store = FileStore::new(&*directory);
+        store.clear().unwrap();
+        assert_eq!(file_names(&directory), [format!("{}{TRACE}", writing.id)]);
+
+        let summary = serde_json::to_vec(&writing.summary()).unwrap();
+        fs::write(directory.join(format!("{}{SUMMARY}", writing.id)), summary).unwrap();
+        assert_eq!(names(&store), ["being written"]);
+        assert_eq!(store.get(writing.id).unwrap(), Some(writing));
         drop(store);
     }
 

@@ -21,6 +21,9 @@ export function Logs({ trace, texts, lang, reveal }: Props) {
         return <p className="p-3 text-xs text-muted-foreground">{texts.noLogs}</p>;
     }
 
+    const counts = Object.fromEntries(
+        LEVELS.map((level) => [level, trace.logs.filter((log) => log.level === level).length]),
+    );
     const needle = search.trim().toLowerCase();
     const shown = trace.logs
         .map((log, index) => ({ log, index }))
@@ -39,18 +42,21 @@ export function Logs({ trace, texts, lang, reveal }: Props) {
                     type="multiple"
                     variant="outline"
                     size="sm"
-                    value={levels}
+                    // A level without lines shows as off: there is nothing of it to show.
+                    value={levels.filter((level) => counts[level] > 0)}
                     onValueChange={setLevels}
                     aria-label={texts.levels}
                 >
-                    {LEVELS.map((level) => {
-                        const count = trace.logs.filter((log) => log.level === level).length;
-                        return (
-                            <ToggleGroupItem key={level} value={level} disabled={count === 0} className="tabular-nums">
-                                {texts.level[level]} {count}
-                            </ToggleGroupItem>
-                        );
-                    })}
+                    {LEVELS.map((level) => (
+                        <ToggleGroupItem
+                            key={level}
+                            value={level}
+                            disabled={counts[level] === 0}
+                            className="tabular-nums"
+                        >
+                            {texts.level[level]} {counts[level]}
+                        </ToggleGroupItem>
+                    ))}
                 </ToggleGroup>
                 <Input
                     type="search"

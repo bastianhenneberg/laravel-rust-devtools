@@ -238,6 +238,18 @@ test('log lines filter by level and by what they say', async ({ page }) => {
     await expect(page.getByText('No log line matches the filter.')).toBeVisible();
 });
 
+test('a level without lines is off and can’t be chosen', async ({ page }) => {
+    const line = { at_us: 5, level: 'info', target: 'shop', message: 'done', span: null, fields: {} };
+    await open(page, api({ logs: [line] }));
+    await tab(page, /^Logs/).click();
+
+    await expect(page.getByRole('button', { name: 'Info 1' })).toHaveAttribute('aria-pressed', 'true');
+    for (const name of ['Debug 0', 'Warning 0', 'Error 0']) {
+        await expect(page.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'false');
+        await expect(page.getByRole('button', { name })).toBeDisabled();
+    }
+});
+
 test('errors name the failed work, spans and lines, and how to see a masked text', async ({ page }) => {
     await open(page);
     await tab(page, /^Errors/).click();

@@ -48,12 +48,13 @@ Whoever may see the developer tools gets, on each response of the `web` routes, 
 `x-devtools-trace` header with the trace's ID and a `Server-Timing` header with its queries and
 duration; an HTML page also gets the toolbar's script before `</body>`. Downloads, streamed
 responses, partial responses, compressed pages and pages over 5 MB stay as they are. Everyone else gets none of it,
-and the developer tools' own routes under `/_devtools` answer them `404`.
+and the developer tools' own routes under `/_devtools` answer them exactly as a path that doesn't
+exist: the same `404`, with the same headers and no session cookie.
 
 - **A browser on the application's own machine** gets in: a request whose connection comes from a
   loopback address, with a `Host` header that names `localhost`, a name under it or a loopback
-  address, and with none of the headers a proxy adds. A request without a valid `Host` header
-  doesn't, and neither does one through a proxy on another machine or in another container, such
+  address, and with none of the headers a proxy adds. A request without exactly one valid `Host`
+  header doesn't, nor one whose target names another host (`GET http://example.com/…`), nor one through a proxy on another machine or in another container, such
   as in a Docker setup.
 
   A proxy or tunnel **on the same machine** that forwards to `127.0.0.1` or `localhost` can't be

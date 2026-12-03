@@ -9,7 +9,7 @@ mod toolbar;
 use std::sync::Arc;
 
 use laravel::container::Registrar;
-use laravel::http::{Middleware, Next, Request, Response, header};
+use laravel::http::{Middleware, Next, Request, Response, StatusCode, header};
 
 pub(crate) use access::Access;
 
@@ -48,8 +48,10 @@ pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u6
     });
 }
 
-/// Answers `404` where the router would tell that a path under `/_devtools` exists with other
-/// methods: a `405`, or the `Allow` header of an `OPTIONS` request.
+/// Answers under `/_devtools` exactly as for a path that doesn't exist, wherever a response could
+/// tell that one does: a `404` from inside the `web` group, which comes with its session's cookies, a
+/// `405`, or the `Allow` header of an `OPTIONS` request. It runs outside every group, where the
+/// router's own `404` is made.
 struct Hidden;
 
 impl Middleware for Hidden {
@@ -59,7 +61,7 @@ impl Middleware for Hidden {
             .strip_prefix(PREFIX)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
         let response = next.run(request).await;
-        if ours && response.headers().contains_key(header::ALLOW) {
+        if ours && (response.status() == StatusCode::NOT_FOUND || response.headers().contains_key(header::ALLOW)) {
             laravel::abort!(404);
         }
 

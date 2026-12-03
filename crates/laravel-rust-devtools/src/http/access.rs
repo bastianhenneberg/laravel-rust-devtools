@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use axum::extract::ConnectInfo;
 use hmac::{Hmac, KeyInit, Mac};
-use laravel::http::Request;
+use laravel::http::{Request, header};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
@@ -139,14 +139,31 @@ pub(crate) fn peer(request: &Request) -> Option<IpAddr> {
 /// Whether the request comes from the machine the application runs on, with nothing between: a
 /// loopback peer, for a loopback host name, with no sign of a proxy.
 ///
-/// The host is the `Host` header as it came, not `request.host()`, which stands in `localhost` for
-/// a missing or invalid one. A request without the header, such as over HTTP/2, which a browser
-/// speaks only over TLS and so through a proxy, counts as someone else's.
+/// The host is the one `Host` header as it came, not `request.host()`, which stands in `localhost`
+/// for a missing or invalid one. A request without the header, such as over HTTP/2, which a browser
+/// speaks only over TLS and so through a proxy, counts as someone else's; so does one with two. A
+/// target that names a host (`GET http://localhost/ HTTP/1.1`) comes before the header in HTTP, and
+/// the framework reads the header: the two have to name the same host.
 fn on_this_machine(request: &Request) -> bool {
     // A trusted proxy's client comes with the proxy's `X-Forwarded-For`, which counts as a proxy.
     peer(request).is_some_and(|peer| peer.is_loopback())
-        && request.header("host").is_some_and(loopback_host)
+        && the_host(request).is_some_and(loopback_host)
         && PROXY_HEADERS.iter().all(|name| request.header(*name).is_none())
+}
+
+/// The request's host, if it names one beyond doubt: exactly one `Host` header, as text, and the
+/// same host in its target if the target names one.
+fn the_host(request: &Request) -> Option<&str> {
+    let mut hosts = request.headers().get_all(header::HOST).iter();
+    let host = match (hosts.next(), hosts.next()) {
+        (Some(host), None) => host.to_str().ok()?,
+        _ => return None,
+    };
+    request
+        .uri()
+        .authority()
+        .is_none_or(|target| target.as_str().eq_ignore_ascii_case(host))
+        .then_some(host)
 }
 
 /// Whether a `Host` header names the machine itself: `localhost`, a name under it, or a loopback

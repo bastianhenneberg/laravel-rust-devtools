@@ -526,6 +526,121 @@ async fn without_a_key_there_is_no_login() {
     }
 }
 
+/// A response's status, headers and body, with the headers that differ from one response to the
+/// next by nature, such as `date`, present but without their values.
+fn seen(status: u16, headers: &axum::http::HeaderMap, body: &[u8]) -> (u16, Vec<(String, String)>, String) {
+    let mut headers: Vec<(String, String)> = headers
+        .iter()
+        .map(|(name, value)| {
+            let value = match name.as_str() {
+                "date" | "x-request-id" => String::new(),
+                _ => String::from_utf8_lossy(value.as_bytes()).into_owned(),
+            };
+            (name.as_str().to_owned(), value)
+        })
+        .collect();
+    headers.sort();
+    (status, headers, String::from_utf8_lossy(body).into_owned())
+}
+
+fn seen_in(response: &TestResponse) -> (u16, Vec<(String, String)>, String) {
+    seen(
+        response.status().as_u16(),
+        response.headers(),
+        response.text().as_bytes(),
+    )
+}
+
+/// Whoever may not see the developer tools gets for each of their paths exactly what a path that
+/// doesn't exist gets: no session cookie, no other header, nothing that says they are there.
+#[tokio::test]
+async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
+    let root = root("unknown");
+    let app = create(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new());
+    let nowhere = app.get("/nothing").with_ip(STRANGER).await;
+    nowhere.assert_not_found();
+    nowhere.assert_header_missing("set-cookie");
+    let unknown = seen_in(&nowhere);
+
+    for (method, path) in [
+        (Method::GET, "/_devtools/api/traces"),
+        (Method::GET, "/_devtools/api/traces/"),
+        (Method::GET, "/_devtools/api/traces/0123456789abcdef0123456789abcdef"),
+        (Method::DELETE, "/_devtools/api/traces"),
+        (Method::POST, "/_devtools/logout"),
+        (Method::GET, "/_devtools/nothing"),
+        (Method::PUT, "/_devtools/api/traces"),
+        (Method::OPTIONS, "/_devtools/api/traces"),
+    ] {
+        // Someone on another machine, and someone on this one who asks for another host.
+        let stranger = app.request(method.clone(), path).with_ip(STRANGER).await;
+        assert_eq!(seen_in(&stranger), unknown, "stranger: {method} {path}");
+        let elsewhere = app
+            .request(method.clone(), path)
+            .header("host", "evil.example.com")
+            .await;
+        assert_eq!(seen_in(&elsewhere), unknown, "other host: {method} {path}");
+    }
+
+    // A guest on this machine whom the gate turns away.
+    let guarded = create(&root, &[], DevtoolsServiceProvider::new().with_gate(No));
+    let nowhere = seen_in(&guarded.get("/nothing").await);
+    for (method, path) in [
+        (Method::GET, "/_devtools/api/traces"),
+        (Method::DELETE, "/_devtools/api/traces"),
+        (Method::POST, "/_devtools/logout"),
+    ] {
+        let guest = guarded.request(method.clone(), path).await;
+        assert_eq!(seen_in(&guest), nowhere, "guest: {method} {path}");
+    }
+}
+
+/// A request on this machine counts as someone else's when its host is in doubt: two `Host`
+/// headers, or a target that names a host of its own.
+#[tokio::test]
+async fn a_host_in_doubt_is_someone_else_s() {
+    let root = root("doubt");
+    let app = local(&root);
+    app.boot().await.unwrap();
+    let router = app.into_router();
+    let send = async |target: &str, hosts: &[&str]| {
+        let mut request = axum::http::Request::get(target);
+        for host in hosts {
+            request = request.header(header::HOST, *host);
+        }
+        let mut request = request.body(axum::body::Body::empty()).unwrap();
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 50_000))));
+        let response = router.clone().oneshot(request).await.unwrap();
+        let (parts, body) = response.into_parts();
+        let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+        seen(parts.status.as_u16(), &parts.headers, &body)
+    };
+    let unknown = send("/nothing", &["localhost"]).await;
+    assert_eq!(unknown.0, 404);
+
+    assert_eq!(send("/_devtools/api/traces", &["localhost"]).await.0, 200);
+    for hosts in [
+        &["localhost", "evil.example.com"][..],
+        &["evil.example.com", "localhost"],
+        &["localhost", "localhost"],
+    ] {
+        assert_eq!(send("/_devtools/api/traces", hosts).await, unknown, "{hosts:?}");
+    }
+    for (target, host) in [
+        ("http://evil.example.com/_devtools/api/traces", "localhost"),
+        ("http://localhost/_devtools/api/traces", "evil.example.com"),
+        ("http://localhost:8000/_devtools/api/traces", "localhost"),
+    ] {
+        assert_eq!(send(target, &[host]).await, unknown, "{target} for {host}");
+    }
+    assert_eq!(
+        send("http://localhost/_devtools/api/traces", &["localhost"]).await.0,
+        200
+    );
+}
+
 /// Answers that would tell a stranger the developer tools are there are `404` too.
 #[tokio::test]
 async fn a_stranger_learns_nothing_from_other_methods() {

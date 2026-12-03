@@ -49,12 +49,14 @@ Wer die DevTools sehen darf, bekommt auf jede Antwort der `web`-Routen einen Hea
 `x-devtools-trace` mit der ID der Trace und einen Header `Server-Timing` mit ihren Abfragen und
 ihrer Dauer. Eine HTML-Seite bekommt außerdem das Skript der Leiste vor `</body>`. Downloads,
 gestreamte Antworten, Teilantworten, komprimierte Seiten und Seiten über 5 MB bleiben, wie sie sind. Alle anderen
-bekommen nichts davon, und die Routen der DevTools unter `/_devtools` antworten ihnen mit `404`.
+bekommen nichts davon, und die Routen der DevTools unter `/_devtools` antworten ihnen genau wie ein
+Pfad, den es nicht gibt: dieselbe `404`, mit denselben Headern und ohne Session-Cookie.
 
 - **Ein Browser auf dem Rechner der Anwendung** kommt hinein: eine Anfrage, deren Verbindung von
   einer Loopback-Adresse kommt, mit einem `Host`-Header, der `localhost`, einen Namen darunter oder
   eine Loopback-Adresse nennt, und ohne einen der Header, die ein Proxy hinzufügt. Eine Anfrage
-  ohne gültigen `Host`-Header kommt nicht hinein, ebenso wenig eine über einen Proxy auf einem
+  ohne genau einen gültigen `Host`-Header kommt nicht hinein, ebenso wenig eine, deren Ziel einen
+  anderen Host nennt (`GET http://example.com/…`), oder eine über einen Proxy auf einem
   anderen Rechner oder in einem anderen Container, etwa in einem Docker-Aufbau.
 
   Ein Proxy oder Tunnel **auf demselben Rechner**, der an `127.0.0.1` oder `localhost` weiterleitet,

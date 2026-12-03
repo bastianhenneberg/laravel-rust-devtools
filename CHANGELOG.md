@@ -20,8 +20,10 @@ All notable changes to this project are documented here. The format follows
   off), or anyone who entered `DEVTOOLS_KEY` (32 to 72 bytes) at `/_devtools/login`, which a
   cookie signed with `APP_KEY` remembers for 12 hours, with wrong keys limited for each address a
   connection comes from; and of those, whom a `DevtoolsGate` allows, if the application sets one
-  with `DevtoolsServiceProvider::new().with_gate(..)`. Everyone else gets `404` for anything under
-  `/_devtools`, whatever the method.
+  with `DevtoolsServiceProvider::new().with_gate(..)`. Everyone else gets for anything under
+  `/_devtools`, whatever the method, exactly the `404` of a path that doesn't exist, headers
+  included. A request with two `Host` headers, or whose target names another host than its
+  `Host` header, isn't one from the application's machine.
 - For whoever sees them, each response of the `web` routes names its trace in `x-devtools-trace`
   and its queries and duration in `Server-Timing`, and an HTML page gets the toolbar's script
   before `</body>`; downloads, streams, partial responses, compressed pages and pages over 5 MB stay as they

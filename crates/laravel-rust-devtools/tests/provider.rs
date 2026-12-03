@@ -56,7 +56,7 @@ fn create(root: &Path, envs: &[(&str, &str)]) -> Application {
         .with_envs([("APP_BASE_PATH", root.to_string_lossy().as_ref())])
         .with_envs(envs.iter().copied())
         .with_providers(|providers| {
-            providers.add(DevtoolsServiceProvider);
+            providers.add(DevtoolsServiceProvider::new());
         })
         .with_routing(|routing, _| {
             routing.web(|route| {
@@ -260,9 +260,17 @@ fn a_release_build_has_none_of_them() {
     assert!(!root.exists(), "nothing of the application was written");
 
     let app = create(&root, &[("APP_ENV", "production"), ("DEVTOOLS_ENABLED", "true")]);
+    let local = create(&root, &[("APP_ENV", "local"), ("DEVTOOLS_KEY", "k")]);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap()
-        .block_on(async { app.boot().await.unwrap() });
+        .block_on(async {
+            app.boot().await.unwrap();
+            // No routes, no headers, and a key too short to start a debug build is never looked at.
+            local.boot().await.unwrap();
+            local.get("/_devtools/api/traces").await.assert_not_found();
+            local.get("/_devtools/login").await.assert_not_found();
+            local.get("/orders").await.assert_header_missing("x-devtools-trace");
+        });
 }

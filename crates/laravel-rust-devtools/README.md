@@ -23,14 +23,14 @@ use laravel_rust_devtools::DevtoolsServiceProvider;
 
 Application::configure()
     .with_providers(|providers| {
-        providers.add(DevtoolsServiceProvider);
+        providers.add(DevtoolsServiceProvider::new());
     })
 ```
 
 The developer tools run only in a build with debug assertions, such as `cargo run` and
-`cargo build` by default, with `APP_ENV=local`, and unless `DEVTOOLS_ENABLED=false`. There they record each request, console command, queued job and
-scheduled task into `storage/devtools`, which every process of the application shares. Add it to
-the application's `.gitignore`:
+`cargo build` by default, with `APP_ENV=local`, and unless `DEVTOOLS_ENABLED=false`. There they
+record each request, console command, queued job and scheduled task into `storage/devtools`, which
+every process of the application shares. Add it to the application's `.gitignore`:
 
 ```gitignore
 /storage/devtools
@@ -42,10 +42,50 @@ developer tools. What decides is `debug-assertions`, not the profile's name: a p
 them on, release or not, compiles the developer tools in, and then only `APP_ENV=local` keeps them
 off.
 
+### Who sees them
+
+Whoever may see the developer tools gets, on each response of the `web` routes, an
+`x-devtools-trace` header with the trace's ID and a `Server-Timing` header with its queries and
+duration; an HTML page also gets the toolbar's script before `</body>`. Downloads, streamed
+responses, compressed pages and pages over 5 MB stay as they are. Everyone else gets none of it,
+and the developer tools' own routes under `/_devtools` answer them `404`.
+
+- **A browser on the application's own machine** gets in: a request from a loopback address, for
+  `localhost`, a name under it or a loopback address, with no header a proxy adds. Requests through
+  a proxy, such as in a Docker setup, don't. A proxy on the same machine that rewrites the host to
+  `localhost` and adds none of those headers can't be told from a local browser: set
+  `DEVTOOLS_LOCAL=false` there, so that only the key lets anyone in.
+- **Anyone else enters the key**, `DEVTOOLS_KEY`, once at `/_devtools/login`. The key never goes
+  in a URL. An encrypted, `HttpOnly` cookie keeps it for 7 days, sent only to the same site and,
+  over HTTPS, only over HTTPS; changing the key logs everyone out. Five wrong keys a minute from
+  one address are the most it takes, and the page answers in German or English, as the browser
+  prefers.
+- **A gate**, if the application sets one, has the last word, for example to let in only its
+  administrators. It sees the request after the session has started, so it may ask who is logged
+  in; a gate that fails counts as no:
+
+```rust
+use laravel::http::Request;
+use laravel_rust_devtools::{DevtoolsGate, DevtoolsServiceProvider};
+
+struct Administrators;
+
+impl DevtoolsGate for Administrators {
+    async fn allows(&self, request: &Request) -> laravel::Result<bool> {
+        let user: Option<User> = request.user().await?;
+        Ok(user.is_some_and(|user| user.is_admin))
+    }
+}
+
+providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
+```
+
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `DEVTOOLS_ENABLED` | unset | `false` turns the developer tools off. `true` asks for them: a build with debug assertions that runs with any `APP_ENV` other than `local`, except in its tests, then refuses to start. A build without them has nothing to start, and ignores it. |
 | `DEVTOOLS_ERROR_TEXT` | `false` | Records what errors say, which may quote a value. Everyone who can read the traces sees those texts, through the toolbar and through the MCP server alike. |
+| `DEVTOOLS_KEY` | unset | The key that lets in a browser on another machine, 32 to 72 characters; `openssl rand -hex 24` makes one. A build with debug assertions doesn't start with a shorter or longer one. Unset, there is no login page. |
+| `DEVTOOLS_LOCAL` | `true` | `false` stops letting in a browser on the application's own machine without the key. |
 
 A server stopped with Ctrl+C loses the traces of requests that weren't written yet.
 

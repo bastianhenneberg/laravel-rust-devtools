@@ -10,7 +10,9 @@
 //! job, scheduled task, workflow step and tick into a [`Trace`], and keeps it in a [`Store`]: a
 //! [`FileStore`], which the application's processes share, or a [`MemoryStore`]. An application
 //! registers the [`DevtoolsServiceProvider`], which records into `storage/devtools` in local
-//! development only, as [`DevtoolsConfig`] allows.
+//! development only, as [`DevtoolsConfig`] allows, marks each page with its trace for whoever may
+//! see the developer tools, and serves the traces under `/_devtools/api`. A [`DevtoolsGate`] decides
+//! who that is, beyond the provider's own rules.
 #![warn(
     missing_docs,
     unreachable_pub,
@@ -21,12 +23,16 @@
 
 mod collector;
 mod file_store;
+mod gate;
+#[cfg(debug_assertions)]
+mod http;
 mod provider;
 mod store;
 mod trace;
 
 pub use collector::{Collector, Limits};
 pub use file_store::FileStore;
+pub use gate::DevtoolsGate;
 pub use provider::{DevtoolsConfig, DevtoolsServiceProvider};
 pub use store::{MemoryStore, Store, StoreError};
 pub use trace::{

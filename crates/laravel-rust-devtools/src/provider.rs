@@ -1,7 +1,15 @@
 //! The service provider that turns the developer tools on in an application.
 
+use std::fmt;
+#[cfg(debug_assertions)]
+use std::sync::Arc;
+
 use laravel::config::{Config, Env, Section};
 use laravel::foundation::ServiceProvider;
+
+#[cfg(debug_assertions)]
+use crate::gate::AnyGate;
+use crate::gate::DevtoolsGate;
 
 /// The developer tools' settings, read from the environment.
 ///
@@ -14,7 +22,7 @@ use laravel::foundation::ServiceProvider;
 ///     config.section_mut::<DevtoolsConfig>().error_text = true;
 /// });
 /// ```
-#[derive(Debug, Clone, Section)]
+#[derive(Clone, Section)]
 #[non_exhaustive]
 pub struct DevtoolsConfig {
     /// `DEVTOOLS_ENABLED`: `false` turns the developer tools off where they would run. Unset, they
@@ -30,6 +38,30 @@ pub struct DevtoolsConfig {
     /// server alike.
     #[env("DEVTOOLS_ERROR_TEXT", default = false)]
     pub error_text: bool,
+    /// `DEVTOOLS_KEY`: the key that opens the developer tools to someone who isn't on the
+    /// application's own machine, such as a browser behind a proxy. They enter it once at
+    /// `/_devtools/login`, and an encrypted cookie keeps it. Between 32 and 72 characters: the
+    /// application doesn't start with a shorter or longer one. Unset, only the machine itself
+    /// gets in.
+    #[env("DEVTOOLS_KEY")]
+    pub key: Option<String>,
+    /// `DEVTOOLS_LOCAL`: whether a browser on the application's own machine gets in without the
+    /// key. On by default; turn it off when a proxy on the same machine could make a stranger's
+    /// request look local.
+    #[env("DEVTOOLS_LOCAL", default = true)]
+    pub local: bool,
+}
+
+/// The key stays out of logs and error messages.
+impl fmt::Debug for DevtoolsConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DevtoolsConfig")
+            .field("enabled", &self.enabled)
+            .field("error_text", &self.error_text)
+            .field("key", &self.key.as_ref().map(|_| "[masked]"))
+            .field("local", &self.local)
+            .finish()
+    }
 }
 
 /// Turns the developer tools on in an application that registers it.
@@ -41,15 +73,76 @@ pub struct DevtoolsConfig {
 /// debug assertions, as Cargo's release profile is by default, has nothing of the developer tools
 /// compiled in. What decides is `debug-assertions`, not the profile's name.
 ///
+/// Who sees them: a browser on the application's own machine, unless `DEVTOOLS_LOCAL=false`, and
+/// anyone else who entered `DEVTOOLS_KEY`; of those, only whom a [`DevtoolsGate`] lets in, if the
+/// application sets one. Everyone else gets neither the toolbar nor its routes, which answer `404`.
+///
 /// ```no_run
 /// use laravel_rust_devtools::DevtoolsServiceProvider;
 ///
 /// laravel::Application::configure().with_providers(|providers| {
-///     providers.add(DevtoolsServiceProvider);
+///     providers.add(DevtoolsServiceProvider::new());
 /// });
 /// ```
-#[derive(Debug, Clone, Copy, Default)]
-pub struct DevtoolsServiceProvider;
+#[derive(Clone, Default)]
+#[must_use]
+pub struct DevtoolsServiceProvider {
+    #[cfg(debug_assertions)]
+    gate: Option<Arc<dyn AnyGate>>,
+}
+
+impl DevtoolsServiceProvider {
+    /// The provider, letting in whom the rules above let in.
+    ///
+    /// ```
+    /// let provider = laravel_rust_devtools::DevtoolsServiceProvider::new();
+    /// # let _ = provider;
+    /// ```
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Let in only whom `gate` allows, of those the rules above let in. A build without debug
+    /// assertions has no developer tools, and drops the gate.
+    ///
+    /// ```
+    /// use laravel::http::Request;
+    /// use laravel_rust_devtools::{DevtoolsGate, DevtoolsServiceProvider};
+    ///
+    /// struct Nobody;
+    ///
+    /// impl DevtoolsGate for Nobody {
+    ///     async fn allows(&self, _request: &Request) -> laravel::Result<bool> {
+    ///         Ok(false)
+    ///     }
+    /// }
+    ///
+    /// let provider = DevtoolsServiceProvider::new().with_gate(Nobody);
+    /// # let _ = provider;
+    /// ```
+    pub fn with_gate(self, gate: impl DevtoolsGate) -> Self {
+        #[cfg(debug_assertions)]
+        {
+            Self {
+                gate: Some(Arc::new(gate)),
+            }
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            drop(gate);
+            self
+        }
+    }
+}
+
+impl fmt::Debug for DevtoolsServiceProvider {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut debug = f.debug_struct("DevtoolsServiceProvider");
+        #[cfg(debug_assertions)]
+        debug.field("gate", &self.gate.as_ref().map(|_| "[set]"));
+        debug.finish()
+    }
+}
 
 impl ServiceProvider for DevtoolsServiceProvider {
     fn config(&self, config: &mut Config, env: &Env) {
@@ -58,7 +151,7 @@ impl ServiceProvider for DevtoolsServiceProvider {
 
     #[cfg(debug_assertions)]
     fn register(&self, app: &mut laravel::container::Registrar) {
-        debug::register(app);
+        debug::register(app, self.gate.clone());
     }
 
     #[cfg(debug_assertions)]
@@ -76,16 +169,25 @@ mod debug {
     use laravel::config::app::Environment;
     use laravel::container::Registrar;
 
-    use super::DevtoolsConfig;
+    use super::{Arc, DevtoolsConfig};
+    use crate::gate::AnyGate;
+    use crate::http::Access;
     use crate::{Collector, FileStore};
 
-    pub(super) fn register(app: &mut Registrar) {
+    /// The key's shortest length, and its longest, which is the most a password field takes.
+    const KEY_LENGTH: std::ops::RangeInclusive<usize> = 32..=laravel::hash::MAX_PASSWORD_BYTES;
+
+    pub(super) fn register(app: &mut Registrar, gate: Option<Arc<dyn AnyGate>>) {
         let config = app.config();
         if !runs(config) {
             return;
         }
-        let store = FileStore::new(config.app.storage_path("devtools"));
-        let collector = Collector::new(store).with_error_text(config.section::<DevtoolsConfig>().error_text);
+        let section = config.section::<DevtoolsConfig>();
+        let store = Arc::new(FileStore::new(config.app.storage_path("devtools")));
+        let collector = Collector::new(Arc::clone(&store)).with_error_text(section.error_text);
+        let access = Access::new(section.key.as_deref(), section.local, gate);
+
+        crate::http::register(app, store, collector.key(), access);
         app.logging().layer(collector);
     }
 
@@ -94,6 +196,10 @@ mod debug {
         let asked = config.section::<DevtoolsConfig>().enabled == Some(true);
         if asked && !matches!(environment, Environment::Local | Environment::Testing) {
             return Err(EnabledOutsideLocal(environment.as_str().to_owned()).into());
+        }
+        let key = config.section::<DevtoolsConfig>().key.as_deref();
+        if runs(config) && key.is_some_and(|key| !KEY_LENGTH.contains(&key.len())) {
+            return Err(KeyLength.into());
         }
 
         Ok(())
@@ -125,4 +231,22 @@ mod debug {
     }
 
     impl std::error::Error for EnabledOutsideLocal {}
+
+    /// `DEVTOOLS_KEY` too short to resist guessing, or too long to enter.
+    #[derive(Debug)]
+    struct KeyLength;
+
+    impl fmt::Display for KeyLength {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(
+                f,
+                "DEVTOOLS_KEY must be between {} and {} characters long. Generate one with \
+                 `openssl rand -hex 24`.",
+                KEY_LENGTH.start(),
+                KEY_LENGTH.end()
+            )
+        }
+    }
+
+    impl std::error::Error for KeyLength {}
 }

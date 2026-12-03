@@ -1840,10 +1840,12 @@ dependencies = [
 name = "laravel-rust-devtools"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "laravel-rust",
  "log",
  "serde",
  "serde_json",
+ "subtle",
  "tokio",
  "tracing",
  "tracing-subscriber",

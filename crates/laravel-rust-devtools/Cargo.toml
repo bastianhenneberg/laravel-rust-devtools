@@ -21,6 +21,11 @@ serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.140"
 tracing = "0.1.41"
 tracing-subscriber = { version = "0.3.19", default-features = false, features = ["registry", "std"] }
+# Both already come with laravel-rust, in the same versions. The framework doesn't offer what they
+# do here: axum reads a page's body to add the toolbar to it, and its connection info tells a
+# request from the application's own machine; subtle compares the key in constant time.
+axum = { version = "0.8.9", default-features = false }
+subtle = { version = "2.6.1", default-features = false }
 
 [dev-dependencies]
 laravel-rust = { version = "0.1.4", default-features = false, features = ["database-sqlite"] }

@@ -8,13 +8,23 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- `DevtoolsServiceProvider`, which an application registers to turn the developer tools on. They
-  run only in a build with debug assertions and `APP_ENV=local`, recording into
+- `DevtoolsServiceProvider::new()`, which an application registers to turn the developer tools
+  on. They run only in a build with debug assertions and `APP_ENV=local`, recording into
   `storage/devtools`; everywhere else, in the application's tests too, the provider adds nothing,
   and a build without debug assertions (Cargo's release profile by default) contains none of it.
   `DevtoolsConfig` reads `DEVTOOLS_ENABLED` (`false` turns them off; `true` stops a build with
   debug assertions from starting with any other `APP_ENV`, except in the application's tests) and
   `DEVTOOLS_ERROR_TEXT` (records what errors say).
+- Who sees the developer tools: a browser on the application's own machine (a loopback peer, for
+  a loopback host, with no proxy header; `DEVTOOLS_LOCAL=false` turns this off), or anyone who
+  entered `DEVTOOLS_KEY` (32 to 72 characters) at `/_devtools/login`, kept in an encrypted cookie,
+  with wrong keys limited; and of those, whom a `DevtoolsGate` allows, if the application sets one
+  with `DevtoolsServiceProvider::new().with_gate(..)`. Everyone else gets `404`.
+- For whoever sees them, each response of the `web` routes names its trace in `x-devtools-trace`
+  and its queries and duration in `Server-Timing`, and an HTML page gets the toolbar's script
+  before `</body>`; downloads, streams, compressed pages and pages over 5 MB stay as they are.
+- `/_devtools/api/traces` lists the newest traces (filtered by `kind`, at most `limit`),
+  `/_devtools/api/traces/{id}` shows one, and `DELETE /_devtools/api/traces` forgets them all.
 - `Collector`, a `tracing` layer that records each request, console command, queued job,
   scheduled task, workflow step and tick as a `Trace`: its spans (queries, cache, Redis, outgoing
   HTTP, mail, the application's own) and log lines, within `Limits`, with secret-looking fields

@@ -306,6 +306,49 @@ impl Collector {
     }
 }
 
+/// What a trace that is still being built shows so far: what a response carries in its headers
+/// before its work ends.
+#[cfg(debug_assertions)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Running {
+    pub(crate) id: TraceId,
+    pub(crate) queries: usize,
+    pub(crate) query_time: std::time::Duration,
+    pub(crate) elapsed: std::time::Duration,
+}
+
+#[cfg(debug_assertions)]
+impl Collector {
+    /// What tells this collector's traces from another's, for [`running`].
+    pub(crate) const fn key(&self) -> u64 {
+        self.id
+    }
+}
+
+/// The trace the collector with `key` builds around the current span, if it builds one.
+///
+/// The span's subscriber must be built on `tracing_subscriber`'s registry, as an application's is.
+#[cfg(debug_assertions)]
+pub(crate) fn running(key: u64) -> Option<Running> {
+    tracing::Span::current()
+        .with_subscriber(|(id, dispatch)| {
+            let registry = dispatch.downcast_ref::<tracing_subscriber::Registry>()?;
+            let span = registry.span(id)?;
+            let Located::In { trace, .. } = place_of(&span, key)? else {
+                return None;
+            };
+            let building = lock(&trace);
+            let queries = building.spans.iter().filter(|open| open.record.kind == SpanKind::Query);
+            Some(Running {
+                id: building.id,
+                queries: queries.clone().count(),
+                query_time: queries.filter_map(|open| open.record.duration).sum(),
+                elapsed: building.started.elapsed(),
+            })
+        })
+        .flatten()
+}
+
 /// A clone records into the same store, and is told from the original in a span's extensions:
 /// added as two layers, both record each trace whole.
 impl Clone for Collector {

@@ -1,0 +1,691 @@
+//! What the developer tools add to an application's HTTP side, and who sees it: the toolbar on its
+//! pages, the API under `/_devtools/api`, and the login page for the key.
+//!
+//! A response names its trace only when the collector records, and the collector joins the
+//! subscriber `init_logging` installs, once a process. The tests that look at the toolbar therefore
+//! run again in a process of their own; the others see the routes, which answer the same with or
+//! without a recording.
+#![cfg(debug_assertions)]
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use laravel::http::{Download, Streamed};
+use laravel::queue::{Queueable, job};
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use laravel_rust_devtools::{DevtoolsGate, DevtoolsServiceProvider, FileStore, Store, Trace, TraceKind};
+
+/// The test a process runs on its own, in that process's environment.
+const ALONE: &str = "LARAVEL_RUST_DEVTOOLS_TEST_ALONE";
+
+const KEY: &str = "a-key-of-thirty-two-or-more-characters";
+
+/// One application key for every test, so a cookie one application encrypted, another reads.
+const APP_KEY: &str = "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
+/// A browser on another machine.
+const STRANGER: [u8; 4] = [203, 0, 113, 7];
+
+/// A proxy in a Docker network, such as the one in front of a development stack.
+const PROXY: [u8; 4] = [172, 18, 0, 2];
+
+/// Whether this process is the one to run `test`. Otherwise it runs `test` in a new process and
+/// fails when that does.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a process that can't start fails the test"
+)]
+fn alone(test: &str) -> bool {
+    if std::env::var(ALONE).is_ok_and(|alone| alone == test) {
+        return true;
+    }
+    let run = Command::new(std::env::current_exe().unwrap())
+        .args([test, "--exact", "--nocapture"])
+        .env(ALONE, test)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    false
+}
+
+/// The root of a test's application, removed when the test ends, also when it fails.
+struct Root(PathBuf);
+
+impl Drop for Root {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl std::ops::Deref for Root {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+fn root(test: &str) -> Root {
+    Root(Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("http-{test}-{}", std::process::id())))
+}
+
+/// A local application with the developer tools, as `provider` sets them up.
+fn create(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProvider) -> Application {
+    common::configure()
+        .with_envs([
+            ("APP_BASE_PATH", root.to_string_lossy().as_ref()),
+            ("APP_ENV", "local"),
+            ("APP_URL", "http://localhost:8000"),
+            ("APP_KEY", APP_KEY),
+        ])
+        .with_envs(envs.iter().copied())
+        .with_providers(move |providers| {
+            providers.add(provider.clone());
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.get("/page", async || -> laravel::Result<laravel::view::Html> {
+                    laravel::db::query!("SELECT 1").statement().await?;
+                    Ok(laravel::view::Html::raw("<html><body><h1>Orders</h1></body></html>"))
+                });
+                route.get("/json", async || Json(serde_json::json!({ "orders": [] })));
+                route.get("/download", async || {
+                    Download::new("orders.html", "<html><body>orders</body></html>")
+                });
+                route.get("/stream", async || {
+                    Streamed::channel(async |sender| {
+                        sender.send("<html><body>orders</body></html>").await?;
+                        Ok(())
+                    })
+                    .content_type("text/html; charset=utf-8")
+                });
+            });
+        })
+        .create()
+}
+
+fn local(root: &Path) -> Application {
+    create(root, &[], DevtoolsServiceProvider::new())
+}
+
+#[derive(Debug, Queueable)]
+pub struct Flush;
+
+#[job]
+impl Flush {
+    async fn handle(self) -> laravel::Result<()> {
+        laravel::db::query!("SELECT 1").statement().await?;
+        Ok(())
+    }
+}
+
+/// Three traces in the history under `root`, the newest last: a request, a job and a request.
+#[expect(clippy::unwrap_used, reason = "a test helper: a clock before 1970 fails the test")]
+fn seed(root: &Path) -> Vec<Trace> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis();
+    let traces: Vec<Trace> = [("request", "GET /orders"), ("job", "SendInvoice"), ("request", "GET /")]
+        .into_iter()
+        .enumerate()
+        .map(|(n, (kind, name))| {
+            serde_json::from_value(serde_json::json!({
+                "id": format!("{now:012x}{n:020x}"),
+                "kind": kind,
+                "name": name,
+                "started_at_ms": now,
+                "duration_us": 1000,
+                "status": null,
+                "failed": false,
+                "fields": {},
+                "spans": [],
+                "logs": [],
+                "dropped": { "spans": 0, "logs": 0 },
+            }))
+            .unwrap()
+        })
+        .collect();
+    let store = FileStore::new(root.join("storage/devtools"));
+    for trace in &traces {
+        store.put(trace.clone());
+    }
+    traces
+}
+
+fn names(response: &TestResponse) -> Vec<String> {
+    response
+        .json()
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|summary| summary["name"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+struct Yes;
+
+impl DevtoolsGate for Yes {
+    fn allows(&self, _request: &Request) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(true))
+    }
+}
+
+struct No;
+
+impl DevtoolsGate for No {
+    fn allows(&self, _request: &Request) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(false))
+    }
+}
+
+struct Broken;
+
+impl DevtoolsGate for Broken {
+    fn allows(&self, _request: &Request) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Err(std::io::Error::other("the gate's database is down").into()))
+    }
+}
+
+/// Serve the toolbar's cases in an application that records, as its process would.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper: a logger or runtime that fails fails the test"
+)]
+fn recording(app: &Application, cases: impl AsyncFnOnce(&Application)) {
+    let _logger = app.init_logging().unwrap();
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            app.boot().await.unwrap();
+            cases(app).await;
+        });
+}
+
+// The toolbar.
+
+#[test]
+fn a_page_on_this_machine_gets_the_toolbar() {
+    if !alone("a_page_on_this_machine_gets_the_toolbar") {
+        return;
+    }
+    let root = root("toolbar");
+    recording(&local(&root), async |app| {
+        let page = app.get("/page").await;
+        page.assert_ok();
+        let trace = page.header("x-devtools-trace").unwrap_or_default().to_owned();
+        assert_eq!(trace.len(), 32, "{trace:?}");
+        page.assert_see_html(&format!(
+            "<h1>Orders</h1><script type=\"module\" src=\"/vendor/devtools/launcher.js\" data-trace=\"{trace}\"></script></body>"
+        ));
+        page.assert_header_contains("server-timing", "db;dur=");
+        page.assert_header_contains("server-timing", "desc=\"1 query\"");
+        page.assert_header_contains("server-timing", "app;dur=");
+
+        // The trace the header names is the one the history keeps for the page.
+        // A job waits until everything before it is written.
+        app.scope(async || Flush.dispatch_sync().await).await.unwrap();
+        let history = FileStore::new(root.join("storage/devtools"));
+        let kept = history.get(trace.parse().unwrap()).unwrap();
+        assert_eq!(kept.map(|trace| trace.name), Some("GET /page".to_owned()));
+
+        // Other responses carry the header, and keep their body.
+        let json = app.get("/json").await;
+        json.assert_header_present("x-devtools-trace");
+        assert_eq!(json.json(), serde_json::json!({ "orders": [] }));
+        for path in ["/download", "/stream"] {
+            let response = app.get(path).await;
+            response.assert_header_present("x-devtools-trace");
+            assert_eq!(response.text(), "<html><body>orders</body></html>", "{path}");
+        }
+    });
+}
+
+#[test]
+fn a_page_for_anyone_else_is_untouched() {
+    if !alone("a_page_for_anyone_else_is_untouched") {
+        return;
+    }
+    let root = root("strangers");
+    recording(&local(&root), async |app| {
+        let untouched = [
+            ("another machine", app.get("/page").with_ip(STRANGER).await),
+            ("a proxy", app.get("/page").with_ip(PROXY).await),
+            (
+                "this machine's host name only",
+                app.get("/page").header("host", "example.com").await,
+            ),
+            (
+                "a proxy on this machine",
+                app.get("/page").header("x-real-ip", "203.0.113.7").await,
+            ),
+            (
+                "a cookie that isn't the key",
+                app.get("/page").with_ip(STRANGER).cookie("devtools_key", KEY).await,
+            ),
+        ];
+        for (who, page) in untouched {
+            page.assert_ok();
+            page.assert_header_missing("x-devtools-trace");
+            page.assert_header_missing("server-timing");
+            assert_eq!(page.text(), "<html><body><h1>Orders</h1></body></html>", "{who}");
+        }
+    });
+}
+
+#[test]
+fn a_gate_that_says_no_hides_the_toolbar() {
+    if !alone("a_gate_that_says_no_hides_the_toolbar") {
+        return;
+    }
+    let root = root("gate");
+    recording(
+        &create(&root, &[], DevtoolsServiceProvider::new().with_gate(No)),
+        async |app| {
+            let page = app.get("/page").await;
+            page.assert_header_missing("x-devtools-trace");
+            page.assert_dont_see("launcher.js");
+        },
+    );
+}
+
+// Who gets in.
+
+#[tokio::test]
+async fn this_machine_gets_in() {
+    let root = root("machine");
+    let app = local(&root);
+
+    app.get("/_devtools/api/traces").await.assert_ok();
+    app.get("/_devtools/api/traces")
+        .header("host", "127.0.0.1:8000")
+        .await
+        .assert_ok();
+    app.get("/_devtools/api/traces")
+        .header("host", "[::1]:8000")
+        .await
+        .assert_ok();
+}
+
+#[tokio::test]
+async fn no_one_else_gets_in_without_the_key() {
+    let root = root("others");
+    let app = local(&root);
+
+    let others = [
+        app.get("/_devtools/api/traces").with_ip(STRANGER).await,
+        app.get("/_devtools/api/traces").with_ip(PROXY).await,
+        app.get("/_devtools/api/traces")
+            .header("host", "devstack.example.com")
+            .await,
+        app.get("/_devtools/api/traces").header("via", "1.1 proxy").await,
+        app.get("/_devtools/api/traces").header("x-real-ip", "127.0.0.1").await,
+        app.get("/_devtools/api/traces")
+            .header("x-forwarded-server", "proxy")
+            .await,
+        app.get("/_devtools/api/traces")
+            .header("cf-connecting-ip", "203.0.113.7")
+            .await,
+    ];
+    for response in others {
+        response.assert_not_found();
+    }
+}
+
+#[tokio::test]
+async fn a_trusted_proxy_s_client_is_someone_else() {
+    let root = root("trusted");
+    let app = common::configure()
+        .with_envs([
+            ("APP_BASE_PATH", root.to_string_lossy().as_ref()),
+            ("APP_ENV", "local"),
+            ("APP_URL", "http://localhost:8000"),
+        ])
+        .with_providers(|providers| {
+            providers.add(DevtoolsServiceProvider::new());
+        })
+        .with_middleware(|middleware, _| {
+            middleware.trust_proxies(["*"]);
+        })
+        .create();
+
+    // A proxy on this machine forwards a stranger's request, or a stranger claims to be local.
+    for client in ["203.0.113.7", "127.0.0.1"] {
+        app.get("/_devtools/api/traces")
+            .header("x-forwarded-for", client)
+            .await
+            .assert_not_found();
+    }
+}
+
+#[tokio::test]
+async fn an_application_may_shut_this_machine_out() {
+    let root = root("shut");
+    let app = create(&root, &[("DEVTOOLS_LOCAL", "false")], DevtoolsServiceProvider::new());
+
+    app.get("/_devtools/api/traces").await.assert_not_found();
+}
+
+#[tokio::test]
+async fn the_gate_has_the_last_word() {
+    let root = root("last-word");
+    for (gate, status) in [
+        (DevtoolsServiceProvider::new().with_gate(Yes), 200),
+        (DevtoolsServiceProvider::new().with_gate(No), 404),
+        (DevtoolsServiceProvider::new().with_gate(Broken), 404),
+    ] {
+        let app = create(&root, &[], gate);
+        app.get("/_devtools/api/traces").await.assert_status(status);
+    }
+    // A gate lets in no one the rules keep out.
+    let app = create(&root, &[], DevtoolsServiceProvider::new().with_gate(Yes));
+    app.get("/_devtools/api/traces")
+        .with_ip(STRANGER)
+        .await
+        .assert_not_found();
+}
+
+// The key.
+
+#[tokio::test]
+async fn without_a_key_there_is_no_login() {
+    let root = root("no-login");
+    let app = local(&root);
+
+    app.get("/_devtools/login").await.assert_not_found();
+    app.post("/_devtools/login")
+        .form([("key", KEY)])
+        .await
+        .assert_not_found();
+}
+
+#[tokio::test]
+async fn the_login_page_asks_for_the_key_in_the_browser_s_language() {
+    let root = root("login-page");
+    let app = create(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new());
+
+    let english = app.get("/_devtools/login").with_ip(STRANGER).await;
+    english.assert_ok();
+    english.assert_see_html("<html lang=\"en\">");
+    english.assert_see_html("<input type=\"hidden\" name=\"_token\"");
+    english.assert_see_html("<input id=\"key\" name=\"key\" type=\"password\"");
+    english.assert_see("Developer tools");
+
+    let german = app
+        .get("/_devtools/login")
+        .with_ip(STRANGER)
+        .header("accept-language", "de-DE,de;q=0.9,en;q=0.8")
+        .await;
+    german.assert_see_html("<html lang=\"de\">");
+    german.assert_see("Entwicklerwerkzeuge");
+    german.assert_see("Schlüssel");
+}
+
+#[tokio::test]
+async fn the_key_lets_someone_else_in_until_it_changes() {
+    let root = root("key");
+    let app = create(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new());
+
+    let login = app
+        .post("/_devtools/login")
+        .with_ip(STRANGER)
+        .form([("key", KEY)])
+        .await;
+    login.assert_redirect_to("/");
+    login.assert_cookie_present("devtools_key");
+    // The browser keeps the key only encrypted.
+    let sent: Vec<&str> = login
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .collect();
+    assert!(
+        sent.iter().any(|cookie| cookie.starts_with("devtools_key=")),
+        "{sent:?}"
+    );
+    assert!(sent.iter().all(|cookie| !cookie.contains(KEY)), "{sent:?}");
+    let cookie = sent
+        .iter()
+        .find(|cookie| cookie.starts_with("devtools_key="))
+        .copied()
+        .unwrap_or_default();
+    for attribute in ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=604800"] {
+        assert!(cookie.contains(attribute), "{cookie}");
+    }
+    assert_eq!(login.cookie("devtools_key").as_deref(), Some(KEY));
+    app.get("/_devtools/api/traces")
+        .with_ip(STRANGER)
+        .with_cookies_from(&login)
+        .await
+        .assert_ok();
+
+    let changed = format!("{KEY}-changed");
+    let app = create(&root, &[("DEVTOOLS_KEY", &changed)], DevtoolsServiceProvider::new());
+    app.get("/_devtools/api/traces")
+        .with_ip(STRANGER)
+        .with_cookies_from(&login)
+        .await
+        .assert_not_found();
+
+    let logout = app.post("/_devtools/logout").with_ip(STRANGER).await;
+    logout.assert_redirect_to("/");
+    logout.assert_cookie_expired("devtools_key");
+}
+
+#[tokio::test]
+async fn over_https_the_cookie_is_sent_only_over_https() {
+    let root = root("secure");
+    let app = create(
+        &root,
+        &[("DEVTOOLS_KEY", KEY), ("APP_URL", "https://localhost")],
+        DevtoolsServiceProvider::new(),
+    );
+
+    let login = app
+        .post("/_devtools/login")
+        .with_ip(STRANGER)
+        .form([("key", KEY)])
+        .await;
+    let secure = login
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .any(|cookie| cookie.starts_with("devtools_key=") && cookie.contains("Secure"));
+    assert!(secure, "{:?}", login.headers());
+}
+
+#[tokio::test]
+async fn wrong_keys_are_limited() {
+    let root = root("wrong");
+    let app = create(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new());
+
+    for _ in 0..5 {
+        let wrong = app
+            .post("/_devtools/login")
+            .with_ip(STRANGER)
+            .form([("key", "guess")])
+            .await;
+        wrong.assert_status(422);
+        wrong.assert_see("That isn't the key.");
+        wrong.assert_cookie_missing("devtools_key");
+    }
+    let limited = app
+        .post("/_devtools/login")
+        .with_ip(STRANGER)
+        .form([("key", KEY)])
+        .await;
+    limited.assert_status(429);
+    limited.assert_cookie_missing("devtools_key");
+
+    // Another client has its own count.
+    app.post("/_devtools/login")
+        .with_ip([198, 51, 100, 1])
+        .form([("key", KEY)])
+        .await
+        .assert_redirect_to("/");
+}
+
+#[tokio::test]
+async fn a_login_from_another_site_is_refused() {
+    let root = root("forgery");
+    let app = create(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new());
+
+    let forged = app
+        .post("/_devtools/login")
+        .with_ip(STRANGER)
+        .header("sec-fetch-site", "cross-site")
+        .form([("key", KEY)])
+        .await;
+    forged.assert_status(419);
+    forged.assert_cookie_missing("devtools_key");
+}
+
+#[tokio::test]
+async fn an_empty_key_is_invalid_input() {
+    let root = root("empty");
+    let app = create(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new());
+
+    let empty = app
+        .post("/_devtools/login")
+        .with_ip(STRANGER)
+        .header("accept", "application/json")
+        .form([("key", "")])
+        .await;
+    empty.assert_status(422);
+    empty.assert_cookie_missing("devtools_key");
+}
+
+#[tokio::test]
+async fn a_key_too_short_or_too_long_stops_the_application() {
+    let root = root("key-length");
+    for (key, starts) in [
+        ("k".repeat(31), false),
+        ("k".repeat(32), true),
+        ("k".repeat(72), true),
+        ("k".repeat(73), false),
+    ] {
+        let app = create(&root, &[("DEVTOOLS_KEY", &key)], DevtoolsServiceProvider::new());
+        match app.boot().await {
+            Ok(()) => assert!(starts, "{} characters", key.len()),
+            Err(error) => {
+                assert!(!starts, "{} characters: {error:#}", key.len());
+                let message = format!("{error:#}");
+                assert!(
+                    message.contains("DEVTOOLS_KEY must be between 32 and 72 characters"),
+                    "{message}"
+                );
+                assert!(!message.contains(&key), "{message}");
+            }
+        }
+    }
+}
+
+// The API.
+
+#[tokio::test]
+async fn the_api_lists_the_newest_traces_first() {
+    let root = root("list");
+    let app = local(&root);
+    seed(&root);
+
+    let all = app.get("/_devtools/api/traces").await;
+    all.assert_ok();
+    assert_eq!(names(&all), ["GET /", "SendInvoice", "GET /orders"]);
+    assert_eq!(all.json()[0]["kind"], "request");
+
+    assert_eq!(names(&app.get("/_devtools/api/traces?kind=job").await), ["SendInvoice"]);
+    assert_eq!(
+        names(&app.get("/_devtools/api/traces?limit=2").await),
+        ["GET /", "SendInvoice"]
+    );
+    // A filter that doesn't fit is dropped.
+    for query in ["kind=bogus", "limit=0", "limit=1001", "limit=two"] {
+        assert_eq!(
+            names(&app.get(format!("/_devtools/api/traces?{query}")).await).len(),
+            3,
+            "{query}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_api_shows_one_trace() {
+    let root = root("show");
+    let app = local(&root);
+    let traces = seed(&root);
+
+    let job = app.get(format!("/_devtools/api/traces/{}", traces[1].id)).await;
+    job.assert_ok();
+    let shown: Trace = serde_json::from_value(job.json()).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(shown, traces[1]);
+    assert_eq!(shown.kind, TraceKind::Job);
+
+    for missing in [
+        "0000019ad5c3e1f20000000000000001",
+        "not-an-id",
+        "0000019AD5C3E1F2000000000000000Z",
+    ] {
+        app.get(format!("/_devtools/api/traces/{missing}"))
+            .await
+            .assert_not_found();
+    }
+}
+
+#[tokio::test]
+async fn the_api_forgets_every_trace() {
+    let root = root("clear");
+    let app = local(&root);
+    seed(&root);
+
+    app.delete("/_devtools/api/traces")
+        .header("sec-fetch-site", "cross-site")
+        .await
+        .assert_status(419);
+    assert_eq!(names(&app.get("/_devtools/api/traces").await).len(), 3);
+
+    app.delete("/_devtools/api/traces").await.assert_no_content();
+    assert_eq!(names(&app.get("/_devtools/api/traces").await), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn the_api_is_closed_to_strangers() {
+    let root = root("closed");
+    let app = local(&root);
+    let traces = seed(&root);
+
+    app.get("/_devtools/api/traces")
+        .with_ip(STRANGER)
+        .await
+        .assert_not_found();
+    app.get(format!("/_devtools/api/traces/{}", traces[0].id))
+        .with_ip(STRANGER)
+        .await
+        .assert_not_found();
+    app.delete("/_devtools/api/traces")
+        .with_ip(STRANGER)
+        .await
+        .assert_not_found();
+    assert_eq!(names(&app.get("/_devtools/api/traces").await).len(), 3);
+}
+
+// Where the developer tools are off.
+
+#[tokio::test]
+async fn where_they_are_off_there_is_nothing() {
+    let root = root("off");
+    for envs in [
+        [("APP_ENV", "local"), ("DEVTOOLS_ENABLED", "false")],
+        [("APP_ENV", "production"), ("DEVTOOLS_KEY", KEY)],
+        [("APP_ENV", "testing"), ("DEVTOOLS_KEY", KEY)],
+    ] {
+        let app = create(&root, &envs, DevtoolsServiceProvider::new());
+        app.get("/_devtools/api/traces").await.assert_not_found();
+        app.get("/_devtools/login").await.assert_not_found();
+        app.get("/page").await.assert_header_missing("x-devtools-trace");
+    }
+}

@@ -14,7 +14,7 @@ This page is about the repository.
 
 | Path | What it is |
 | --- | --- |
-| `crates/laravel-rust-devtools` | The crate applications install. Its tests run against a minimal application in `tests/common`. |
+| `crates/laravel-rust-devtools` | The crate applications install. Its tests run against a minimal application: the inner workings in `src/tests`, the public API in `tests`. |
 | `frontend` | The pill's TypeScript, built with Vite into the crate's `dist`, and its Playwright tests. |
 
 ## Developing

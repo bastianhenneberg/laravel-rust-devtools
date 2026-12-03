@@ -503,26 +503,17 @@ mod tests {
     }
 
     /// What `process_bits` gave the process the test started, with a fixed process ID and time.
-    const CHILD: &str = "LARAVEL_RUST_DEVTOOLS_PROCESS_BITS";
-
     #[test]
     fn processes_with_the_same_id_get_different_bits() {
-        if std::env::var_os(CHILD).is_some() {
+        let name = crate::tests::test_name!(processes_with_the_same_id_get_different_bits);
+        if crate::tests::is_alone(name) {
             let bits = format!("<{:012x}>", process_bits(30, 1_796_287_027_151));
             std::io::Write::write_all(&mut std::io::stdout(), bits.as_bytes()).unwrap();
             return;
         }
         // Two processes, as the services of a Docker setup are: same process ID, same millisecond.
         let bits = || {
-            let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "trace::tests::processes_with_the_same_id_get_different_bits",
-                    "--nocapture",
-                ])
-                .env(CHILD, "1")
-                .output()
-                .unwrap();
+            let output = crate::tests::child(name, &[]);
             let text = String::from_utf8_lossy(&output.stdout).into_owned();
             let start = text.find('<').unwrap() + 1;
             text[start..start + 12].to_owned()

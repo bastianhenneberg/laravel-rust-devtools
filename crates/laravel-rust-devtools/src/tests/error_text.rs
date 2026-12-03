@@ -1,9 +1,7 @@
 //! What the framework's errors say, from real failures: a response body an API sent back, the
 //! recipient a mailer refused. One application records them twice, with the error text masked, as
 //! by default, and with it turned on. `init_logging` installs the process's subscriber once, so
-//! this file is a process of its own and its tests share one application.
-
-mod common;
+//! each test runs in a process of its own and records the application there.
 
 use std::sync::{Arc, OnceLock};
 
@@ -13,7 +11,9 @@ use laravel::http::client;
 use laravel::mail::{self, Message};
 use laravel::prelude::*;
 use laravel::testing::prelude::*;
-use laravel_rust_devtools::{Collector, LogRecord, MemoryStore, Store, Trace};
+
+use super::alone;
+use crate::{Collector, LogRecord, MemoryStore, Store, Trace};
 
 /// A schema whose serializer fails, quoting what it was given.
 struct Unserializable;
@@ -41,10 +41,6 @@ fn recorded() -> &'static Recorded {
     RECORDED.get_or_init(record)
 }
 
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper: a logger or store that fails fails the test"
-)]
 fn record() -> Recorded {
     let masked = Arc::new(MemoryStore::new(10));
     let shown = Arc::new(MemoryStore::new(10));
@@ -52,7 +48,7 @@ fn record() -> Recorded {
         Collector::new(Arc::clone(&masked)),
         Collector::new(Arc::clone(&shown)).with_error_text(true),
     );
-    let app = common::configure()
+    let app = super::configure()
         // Outside debug mode, a schema that can't render is logged instead of failing the page.
         .with_envs([("APP_DEBUG", "false")])
         .with_logging(move |logging, _| {
@@ -128,21 +124,19 @@ fn record() -> Recorded {
     }
 }
 
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper: a trace that is missing fails the test"
-)]
 fn trace<'a>(traces: &'a [Trace], name: &str) -> &'a Trace {
     traces.iter().find(|trace| trace.name == name).unwrap()
 }
 
-#[expect(clippy::unwrap_used, reason = "a test helper: a line that is missing fails the test")]
 fn line<'a>(trace: &'a Trace, target: &str) -> &'a LogRecord {
     trace.logs.iter().find(|log| log.target == target).unwrap()
 }
 
 #[test]
 fn a_reported_error_keeps_its_kind_and_place_but_not_its_text() {
+    if !alone!(a_reported_error_keeps_its_kind_and_place_but_not_its_text) {
+        return;
+    }
     let traces = &recorded().masked;
 
     for name in ["GET /status", "GET /decode", "GET /failover"] {
@@ -177,6 +171,9 @@ fn a_reported_error_keeps_its_kind_and_place_but_not_its_text() {
 
 #[test]
 fn turned_on_an_error_s_text_is_recorded() {
+    if !alone!(turned_on_an_error_s_text_is_recorded) {
+        return;
+    }
     let traces = &recorded().shown;
 
     let status = line(trace(traces, "GET /status"), "laravel::errors");
@@ -199,6 +196,9 @@ fn turned_on_an_error_s_text_is_recorded() {
 
 #[test]
 fn a_cookie_that_can_t_be_parsed_is_masked_either_way() {
+    if !alone!(a_cookie_that_can_t_be_parsed_is_masked_either_way) {
+        return;
+    }
     for traces in [&recorded().masked, &recorded().shown] {
         let trace = trace(traces, "GET /cookie");
         let json = serde_json::to_string(trace).unwrap();

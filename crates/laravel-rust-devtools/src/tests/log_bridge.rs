@@ -1,17 +1,17 @@
 //! What reaches a trace through the application's logger: lines from the `log` crate, which the
 //! logger hands on with the target `log`, and the lines the framework's `log` mailer, SMS sender
 //! and broadcaster and its failover mailer write, from real calls so their targets are the
-//! framework's. `init_logging` installs the process's subscriber once, so this file is a process of
-//! its own and its tests share one application.
-
-mod common;
+//! framework's. `init_logging` installs the process's subscriber once, so each test runs in a process
+//! of its own and records the application there.
 
 use std::sync::{Arc, OnceLock};
 
 use laravel::event::Event;
 use laravel::mail::{self, Message};
 use laravel::testing::prelude::*;
-use laravel_rust_devtools::{Collector, MemoryStore, Store, Trace};
+
+use super::alone;
+use crate::{Collector, MemoryStore, Store, Trace};
 
 /// A file of a crate Cargo downloaded, as a library's `log` line names it.
 const LIBRARY_FILE: &str =
@@ -41,14 +41,10 @@ fn traces() -> &'static [Trace] {
     TRACES.get_or_init(record)
 }
 
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper: a logger or store that fails fails the test"
-)]
 fn record() -> Vec<Trace> {
     let store = Arc::new(MemoryStore::new(10));
     let collector = Collector::new(Arc::clone(&store));
-    let app = common::configure()
+    let app = super::configure()
         .with_envs([("BROADCAST_CONNECTION", "log"), ("QUEUE_CONNECTION", "sync")])
         .with_logging(move |logging, _| {
             logging.layer(collector.clone());
@@ -123,6 +119,9 @@ fn record() -> Vec<Trace> {
 
 #[test]
 fn libraries_writing_through_log_stay_out_and_a_mail_s_content_stays_out() {
+    if !alone!(libraries_writing_through_log_stay_out_and_a_mail_s_content_stays_out) {
+        return;
+    }
     let traces = traces();
     let trace = |name: &str| traces.iter().find(|trace| trace.name == name).unwrap();
 
@@ -139,7 +138,7 @@ fn libraries_writing_through_log_stay_out_and_a_mail_s_content_stays_out() {
         .iter()
         .find(|log| log.message == "the application's own line")
         .unwrap();
-    assert_eq!(own.target, "log_bridge");
+    assert_eq!(own.target, module_path!());
     assert!(
         own.fields.keys().all(|key| !key.starts_with("log.")),
         "{:?}",
@@ -159,10 +158,6 @@ fn libraries_writing_through_log_stay_out_and_a_mail_s_content_stays_out() {
 }
 
 /// The trace `name`, which must hold a line with `message`, and none of `contents`.
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper: a trace that is missing fails the test"
-)]
 fn holds_no_content(name: &str, message: &str, contents: &[&str]) -> &'static Trace {
     let trace = traces().iter().find(|trace| trace.name == name).unwrap();
     let json = serde_json::to_string(trace).unwrap();
@@ -178,6 +173,9 @@ fn holds_no_content(name: &str, message: &str, contents: &[&str]) -> &'static Tr
 
 #[test]
 fn a_failed_mailer_s_error_is_masked() {
+    if !alone!(a_failed_mailer_s_error_is_masked) {
+        return;
+    }
     let trace = holds_no_content(
         "GET /failover",
         "Mailer failed, trying the next one",
@@ -196,11 +194,17 @@ fn a_failed_mailer_s_error_is_masked() {
 
 #[test]
 fn an_sms_s_number_and_text_stay_out() {
+    if !alone!(an_sms_s_number_and_text_stay_out) {
+        return;
+    }
     holds_no_content("GET /sms", "SMS logged", &["5555550123", "top-secret"]);
 }
 
 #[test]
 fn a_broadcast_s_payload_stays_out() {
+    if !alone!(a_broadcast_s_payload_stays_out) {
+        return;
+    }
     let trace = holds_no_content("GET /ship", "Broadcasting event", &["top-secret"]);
 
     let broadcast = trace

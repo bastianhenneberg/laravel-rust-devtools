@@ -6,9 +6,10 @@ so it is held to library standards, not application standards.
 
 ## Layout
 
-- `crates/laravel-rust-devtools/` — the published crate. Its integration tests run against a minimal
-  application defined in `tests/common` (in-memory SQLite, no `.env`), as the framework's package
-  guide recommends. There is no example application and no DevStack in this repository: the
+- `crates/laravel-rust-devtools/` — the published crate. Its tests run against a minimal application
+  (in-memory SQLite, no `.env`), as the framework's package guide recommends: the crate's inner
+  workings in `src/tests` and the modules' own tests, where a test that installs a subscriber or
+  the logger runs in a process of its own (`alone!`); only the public API in `tests/`. There is no example application and no DevStack in this repository: the
   toolbar is looked at in connect-manager-rust, which installs it as a Git dependency pinned to a
   commit of this repository (`rev`).
 - `.agents/skills/` — agent skills (see Skills below).

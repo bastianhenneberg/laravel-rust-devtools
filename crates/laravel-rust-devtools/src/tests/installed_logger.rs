@@ -1,19 +1,22 @@
 //! The collector installed as the documented example installs it: as a layer of the application's
 //! logger, next to the log channels and their filters.
 
-mod common;
-
 use std::sync::Arc;
 
 use laravel::db;
 use laravel::testing::prelude::*;
-use laravel_rust_devtools::{Collector, MemoryStore, SpanKind, Store};
+
+use super::alone;
+use crate::{Collector, MemoryStore, SpanKind, Store};
 
 #[test]
 fn the_logger_s_layer_records_requests() {
+    if !alone!(the_logger_s_layer_records_requests) {
+        return;
+    }
     let store = Arc::new(MemoryStore::new(10));
     let collector = Collector::new(Arc::clone(&store));
-    let app = common::configure()
+    let app = super::configure()
         .with_envs([("RUST_LOG", "warn")])
         .with_logging(move |logging, _| {
             logging.layer(collector.clone());

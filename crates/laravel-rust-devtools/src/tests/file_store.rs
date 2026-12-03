@@ -13,23 +13,22 @@
 //! that thread sees closes the job then. So the job's trace may arrive a moment after the job, and
 //! the worker waits for it before it ends.
 
-mod common;
-
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use laravel::queue::{Queueable, job};
 use laravel::testing::prelude::*;
-use laravel_rust_devtools::{Collector, FileStore, Store, TraceKind};
 use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::layer::SubscriberExt;
+
+use super::test_name;
+use crate::{Collector, FileStore, Store, TraceKind};
 
 /// Where the worker writes, in the worker's environment.
 const WORKER: &str = "LARAVEL_RUST_DEVTOOLS_TEST_WORKER";
 
 #[derive(Debug, Queueable)]
-pub struct SendInvoice {
-    pub order: u32,
+struct SendInvoice {
+    order: u32,
 }
 
 #[job]
@@ -42,7 +41,7 @@ impl SendInvoice {
 }
 
 fn create() -> Application {
-    common::configure()
+    super::configure()
         .with_routing(|routing, _| {
             routing.web(|route| {
                 route.get("/orders", async || "orders");
@@ -59,20 +58,12 @@ fn recording(directory: &Path) -> DefaultGuard {
 }
 
 /// Record into a file store in `directory` for the whole process, as an application does.
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper: a worker process that already has a subscriber fails the test"
-)]
 fn recording_everywhere(directory: &Path) {
     let collector = Collector::new(FileStore::new(directory));
     tracing::subscriber::set_global_default(tracing_subscriber::registry().with(collector)).unwrap();
 }
 
 /// Whether the history in `directory` holds a job's trace within two seconds.
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper: a history that can't be read fails the test"
-)]
 fn job_written(directory: &Path) -> bool {
     let history = FileStore::new(directory);
     let started = std::time::Instant::now();
@@ -91,7 +82,7 @@ fn job_written(directory: &Path) -> bool {
 }
 
 fn directory() -> PathBuf {
-    let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("history-{}", std::process::id()));
+    let directory = super::scratch().join(format!("history-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     directory
 }
@@ -112,14 +103,10 @@ async fn a_worker_s_jobs_and_the_server_s_requests_share_one_history(app: Applic
     app.get("/orders").await.assert_ok();
     drop(recording);
 
-    let worker = Command::new(std::env::current_exe()?)
-        .args([
-            "a_worker_s_jobs_and_the_server_s_requests_share_one_history",
-            "--exact",
-            "--quiet",
-        ])
-        .env(WORKER, &directory)
-        .output()?;
+    let worker = super::child(
+        test_name!(a_worker_s_jobs_and_the_server_s_requests_share_one_history),
+        &[(WORKER, directory.as_os_str())],
+    );
     assert!(worker.status.success(), "{worker:?}");
 
     // As the server sees the history after a restart.
@@ -133,7 +120,7 @@ async fn a_worker_s_jobs_and_the_server_s_requests_share_one_history(app: Applic
     assert_eq!(
         traces,
         [
-            (TraceKind::Job, "file_store::SendInvoice".to_owned()),
+            (TraceKind::Job, format!("{}::SendInvoice", module_path!())),
             (TraceKind::Request, "GET /orders".to_owned()),
         ]
     );

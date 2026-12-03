@@ -28,6 +28,8 @@ mod gate;
 mod http;
 mod provider;
 mod store;
+#[cfg(test)]
+mod tests;
 mod trace;
 
 pub use collector::{Collector, Limits};

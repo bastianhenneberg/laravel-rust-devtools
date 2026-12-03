@@ -1,14 +1,14 @@
 //! Libraries whose sources aren't where Cargo keeps downloads (`cargo vendor`, Nix, Bazel,
 //! `--remap-path-prefix`) look like the application's own code. Their lines that carry values
-//! still stay out. `init_logging` installs the process's subscriber, so this file is a process of
+//! still stay out. `init_logging` installs the process's subscriber, so the test runs in a process of
 //! its own.
-
-mod common;
 
 use std::sync::Arc;
 
 use laravel::testing::prelude::*;
-use laravel_rust_devtools::{Collector, MemoryStore, Store};
+
+use super::alone;
+use crate::{Collector, MemoryStore, Store};
 
 fn library_line(file: &'static str, target: &str, text: &str) {
     log::logger().log(
@@ -24,10 +24,13 @@ fn library_line(file: &'static str, target: &str, text: &str) {
 
 #[test]
 fn a_vendored_or_remapped_library_s_sql_stays_out() {
+    if !alone!(a_vendored_or_remapped_library_s_sql_stays_out) {
+        return;
+    }
     let store = Arc::new(MemoryStore::new(10));
     // Naming them doesn't let them in either.
     let collector = Collector::new(Arc::clone(&store)).with_crates(["sqlx", "lettre"]);
-    let app = common::configure()
+    let app = super::configure()
         .with_logging(move |logging, _| {
             logging.layer(collector.clone());
         })

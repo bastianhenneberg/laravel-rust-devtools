@@ -3,21 +3,17 @@
 //! and a span that ends on another thread, such as SQLite's worker, then never releases its
 //! parent.
 
-mod common;
-
 use std::sync::{Arc, OnceLock};
 
 use laravel::db;
 use laravel::testing::prelude::*;
-use laravel_rust_devtools::{Collector, MemoryStore, SpanKind, Store, Trace};
 use tokio::sync::Notify;
 use tracing_subscriber::layer::SubscriberExt;
 
-/// The process's subscriber and the store it records into, shared by every test in this file.
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper: a process that already has a subscriber fails the test"
-)]
+use super::alone;
+use crate::{Collector, MemoryStore, SpanKind, Store, Trace};
+
+/// The process's subscriber and the store it records into, set up once in the test's own process.
 fn store() -> &'static MemoryStore {
     static STORE: OnceLock<Arc<MemoryStore>> = OnceLock::new();
 
@@ -29,10 +25,6 @@ fn store() -> &'static MemoryStore {
     })
 }
 
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper: a runtime that can't start fails the test"
-)]
 fn runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
@@ -42,7 +34,6 @@ fn runtime() -> tokio::runtime::Runtime {
 }
 
 /// Every trace of `name` in the store.
-#[expect(clippy::unwrap_used, reason = "a test helper: a store that fails fails the test")]
 fn traces(name: &str) -> Vec<Trace> {
     let store = store();
     store
@@ -61,7 +52,7 @@ fn names(trace: &Trace) -> Vec<&str> {
 static RELEASE_BACKGROUND: Notify = Notify::const_new();
 
 fn create() -> Application {
-    common::configure()
+    super::configure()
         .with_routing(|routing, _| {
             routing.web(|route| {
                 route.get("/parallel/query", async || -> laravel::Result<&'static str> {
@@ -97,6 +88,9 @@ fn create() -> Application {
 
 #[test]
 fn parallel_requests_keep_their_own_spans_and_lines() {
+    if !alone!(parallel_requests_keep_their_own_spans_and_lines) {
+        return;
+    }
     store();
     runtime().block_on(async {
         let app = create();
@@ -137,6 +131,9 @@ fn parallel_requests_keep_their_own_spans_and_lines() {
 
 #[test]
 fn a_query_s_literals_stay_out_of_the_trace() {
+    if !alone!(a_query_s_literals_stay_out_of_the_trace) {
+        return;
+    }
     store();
     runtime().block_on(async {
         create().get("/literal").await.assert_ok();
@@ -155,6 +152,9 @@ fn a_query_s_literals_stay_out_of_the_trace() {
 
 #[test]
 fn background_work_doesn_t_keep_its_request_open() {
+    if !alone!(background_work_doesn_t_keep_its_request_open) {
+        return;
+    }
     store();
     runtime().block_on(async {
         let app = create();

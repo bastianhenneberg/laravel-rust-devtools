@@ -5,19 +5,18 @@
 //! side by side. That subscriber doesn't see other threads, such as SQLite's worker:
 //! `global_subscriber.rs` covers what happens there.
 
-mod common;
-
 use std::sync::Arc;
 
 use laravel::testing::prelude::*;
 use laravel::{cache, db};
-use laravel_rust_devtools::{Collector, Level, Limits, MemoryStore, SpanKind, Store, Trace, TraceKind};
 use tracing::Instrument;
 use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::layer::SubscriberExt;
 
+use crate::{Collector, Level, Limits, MemoryStore, SpanKind, Store, Trace, TraceKind};
+
 fn create() -> Application {
-    common::configure()
+    super::configure()
         .with_routing(|routing, _| {
             routing.web(|route| {
                 route.get("/plain", async || "plain");
@@ -101,10 +100,6 @@ fn recording(limits: Limits) -> (Arc<MemoryStore>, DefaultGuard) {
     (store, guard)
 }
 
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper: a store that fails, or a missing trace, fails the test"
-)]
 fn the_trace(store: &MemoryStore) -> Trace {
     let list = store.list().unwrap();
     assert_eq!(list.len(), 1, "expected one trace, got {list:#?}");

@@ -5,13 +5,9 @@
 //! subscriber `init_logging` installs, once a process. The tests that look at the toolbar therefore
 //! run again in a process of their own; the others see the routes, which answer the same with or
 //! without a recording.
-#![cfg(debug_assertions)]
-
-mod common;
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::ConnectInfo;
@@ -20,11 +16,10 @@ use laravel::http::{Download, Streamed};
 use laravel::queue::{Queueable, job};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel_rust_devtools::{DevtoolsGate, DevtoolsServiceProvider, FileStore, Store, Trace, TraceKind};
 use tower::ServiceExt;
 
-/// The test a process runs on its own, in that process's environment.
-const ALONE: &str = "LARAVEL_RUST_DEVTOOLS_TEST_ALONE";
+use super::alone;
+use crate::{DevtoolsGate, DevtoolsServiceProvider, FileStore, Store, Trace, TraceKind};
 
 const KEY: &str = "a-key-of-thirty-two-or-more-characters";
 
@@ -36,25 +31,6 @@ const STRANGER: [u8; 4] = [203, 0, 113, 7];
 
 /// A proxy in a Docker network, such as the one in front of a development stack.
 const PROXY: [u8; 4] = [172, 18, 0, 2];
-
-/// Whether this process is the one to run `test`. Otherwise it runs `test` in a new process and
-/// fails when that does.
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper: a process that can't start fails the test"
-)]
-fn alone(test: &str) -> bool {
-    if std::env::var(ALONE).is_ok_and(|alone| alone == test) {
-        return true;
-    }
-    let run = Command::new(std::env::current_exe().unwrap())
-        .args([test, "--exact", "--nocapture"])
-        .env(ALONE, test)
-        .output()
-        .unwrap();
-    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
-    false
-}
 
 /// The root of a test's application, removed when the test ends, also when it fails.
 struct Root(PathBuf);
@@ -74,7 +50,7 @@ impl std::ops::Deref for Root {
 }
 
 fn root(test: &str) -> Root {
-    Root(Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("http-{test}-{}", std::process::id())))
+    Root(super::scratch().join(format!("http-{test}-{}", std::process::id())))
 }
 
 /// A local application with the developer tools, as `provider` sets them up.
@@ -84,7 +60,7 @@ fn create(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProvider)
 
 /// The same, and with `fallback`, its own answer for a path no route takes, in the `web` group.
 fn create_with(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProvider, fallback: bool) -> Application {
-    common::configure()
+    super::configure()
         .with_envs([
             ("APP_BASE_PATH", root.to_string_lossy().as_ref()),
             ("APP_ENV", "local"),
@@ -155,7 +131,7 @@ fn local(root: &Path) -> Application {
 }
 
 #[derive(Debug, Queueable)]
-pub struct Flush;
+struct Flush;
 
 #[job]
 impl Flush {
@@ -166,7 +142,6 @@ impl Flush {
 }
 
 /// Three traces in the history under `root`, the newest last: a request, a job and a request.
-#[expect(clippy::unwrap_used, reason = "a test helper: a clock before 1970 fails the test")]
 fn seed(root: &Path) -> Vec<Trace> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis();
     let traces: Vec<Trace> = [("request", "GET /orders"), ("job", "SendInvoice"), ("request", "GET /")]
@@ -231,10 +206,6 @@ impl DevtoolsGate for Broken {
 }
 
 /// Serve the toolbar's cases in an application that records, as its process would.
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper: a logger or runtime that fails fails the test"
-)]
 fn recording(root: &Path, app: &Application, cases: impl AsyncFnOnce(&Application)) {
     let _logger = app.init_logging().unwrap();
     tokio::runtime::Builder::new_multi_thread()
@@ -266,7 +237,7 @@ fn recording(root: &Path, app: &Application, cases: impl AsyncFnOnce(&Applicatio
 
 #[test]
 fn a_page_on_this_machine_gets_the_toolbar() {
-    if !alone("a_page_on_this_machine_gets_the_toolbar") {
+    if !alone!(a_page_on_this_machine_gets_the_toolbar) {
         return;
     }
     let root = root("toolbar");
@@ -334,7 +305,7 @@ fn a_page_on_this_machine_gets_the_toolbar() {
 
 #[test]
 fn a_page_for_anyone_else_is_untouched() {
-    if !alone("a_page_for_anyone_else_is_untouched") {
+    if !alone!(a_page_for_anyone_else_is_untouched) {
         return;
     }
     let root = root("strangers");
@@ -366,7 +337,7 @@ fn a_page_for_anyone_else_is_untouched() {
 
 #[test]
 fn a_gate_that_says_no_hides_the_toolbar() {
-    if !alone("a_gate_that_says_no_hides_the_toolbar") {
+    if !alone!(a_gate_that_says_no_hides_the_toolbar) {
         return;
     }
     let root = root("gate");
@@ -402,7 +373,7 @@ async fn this_machine_gets_in() {
 /// An application that trusts a proxy on its own machine, so the kernel keeps the forwarded
 /// headers it removes from anyone else.
 fn trusting_this_machine(root: &Path) -> Application {
-    common::configure()
+    super::configure()
         .with_envs([
             ("APP_BASE_PATH", root.to_string_lossy().as_ref()),
             ("APP_ENV", "local"),
@@ -511,7 +482,7 @@ async fn a_request_without_a_host_is_someone_else_s() {
 #[tokio::test]
 async fn a_trusted_proxy_s_client_is_someone_else() {
     let root = root("trusted");
-    let app = common::configure()
+    let app = super::configure()
         .with_envs([
             ("APP_BASE_PATH", root.to_string_lossy().as_ref()),
             ("APP_ENV", "local"),
@@ -731,7 +702,7 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
 /// hold, whether `404`, the CSRF check's `419` before it, or the router's `405` and `OPTIONS` answer.
 #[test]
 fn whom_the_gate_turns_away_gets_nothing() {
-    if !alone("whom_the_gate_turns_away_gets_nothing") {
+    if !alone!(whom_the_gate_turns_away_gets_nothing) {
         return;
     }
     let root = root("gate-no");
@@ -1022,7 +993,7 @@ async fn wrong_keys_are_limited() {
 #[tokio::test]
 async fn wrong_keys_are_limited_whatever_client_a_proxy_names() {
     let root = root("wrong-proxied");
-    let app = common::configure()
+    let app = super::configure()
         .with_envs([
             ("APP_BASE_PATH", root.to_string_lossy().as_ref()),
             ("APP_ENV", "local"),

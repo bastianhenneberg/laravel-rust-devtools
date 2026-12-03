@@ -87,6 +87,34 @@ jobs:
             - name: Test
               run: cargo test --workspace --locked --release
 
+    # The newest stable, which RUST_VERSION will be raised to: a new clippy lint or a changed test shows up
+    # here as a warning before it matters, without turning main red.
+    rust-stable:
+        name: Rust (stable)
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+              with:
+                  toolchain: stable
+                  components: clippy
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+            - name: Lint
+              id: lint
+              continue-on-error: true
+              run: cargo clippy --workspace --all-targets --locked -- -D warnings
+            - name: Test
+              id: test
+              continue-on-error: true
+              run: cargo test --workspace --locked
+            - name: Warn
+              if: steps.lint.outcome == 'failure' || steps.test.outcome == 'failure'
+              env:
+                  LINT: ${{ steps.lint.outcome }}
+                  TEST: ${{ steps.test.outcome }}
+              run: |
+                  echo "::warning title=Rust (stable)::$(rustc --version): lint $LINT, test $TEST. Raising RUST_VERSION needs a fix first."
+
     msrv:
         name: MSRV (1.99)
         runs-on: ubuntu-latest

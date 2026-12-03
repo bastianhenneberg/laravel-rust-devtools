@@ -8,7 +8,9 @@
 //!
 //! What exists so far is the recording: a [`Collector`] turns each request, console command, queued
 //! job, scheduled task, workflow step and tick into a [`Trace`], and keeps it in a [`Store`]: a
-//! [`FileStore`], which the application's processes share, or a [`MemoryStore`].
+//! [`FileStore`], which the application's processes share, or a [`MemoryStore`]. An application
+//! registers the [`DevtoolsServiceProvider`], which records into `storage/devtools` in local
+//! development only, as [`DevtoolsConfig`] allows.
 #![warn(
     missing_docs,
     unreachable_pub,
@@ -19,11 +21,13 @@
 
 mod collector;
 mod file_store;
+mod provider;
 mod store;
 mod trace;
 
 pub use collector::{Collector, Limits};
 pub use file_store::FileStore;
+pub use provider::{DevtoolsConfig, DevtoolsServiceProvider};
 pub use store::{MemoryStore, Store, StoreError};
 pub use trace::{
     Dropped, Fields, Level, LogRecord, ParseTraceIdError, SpanKind, SpanRecord, Trace, TraceId, TraceKind, TraceSummary,

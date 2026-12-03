@@ -2,12 +2,47 @@
 
 Developer tools for [Laravel for Rust](https://laravel.com/rust) applications.
 
-> **Under construction.** This crate has no public API yet and is not published.
+> **Under construction.** Nothing is published yet. What exists so far records requests, jobs
+> and commands; the toolbar that shows them comes next.
 
 Planned: a floating toolbar for applications in development, with an inspector for the application
 (routes, pages, schema, migrations, queues, feature flags, translations) and a debugger for each
 request (timeline, queries, cache, outgoing HTTP, logs, Inertia props). It is meant to run only in
 development: release builds are to contain none of it.
+
+## Installing
+
+Nothing is published yet: add the crate from a checkout, as a path dependency, and register its
+service provider in `src/app.rs`:
+
+```rust
+use laravel::Application;
+use laravel_rust_devtools::DevtoolsServiceProvider;
+
+Application::configure()
+    .with_providers(|providers| {
+        providers.add(DevtoolsServiceProvider);
+    })
+```
+
+The developer tools run only in a debug build, with `APP_ENV=local`, and unless
+`DEVTOOLS_ENABLED=false`. There they record each request, console command, queued job and
+scheduled task into `storage/devtools`, which every process of the application shares. Add it to
+the application's `.gitignore`:
+
+```gitignore
+/storage/devtools
+```
+
+Everywhere else the provider adds nothing: not in the application's tests, and not in a release
+build, which contains none of the developer tools.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `DEVTOOLS_ENABLED` | unset | `false` turns the developer tools off. `true` asks for them: an application that runs with any `APP_ENV` other than `local`, except in its tests, then refuses to start. |
+| `DEVTOOLS_ERROR_TEXT` | `false` | Records what errors say, which may quote a value. Everyone who can read the traces sees those texts, through the toolbar and through the MCP server alike. |
+
+A server stopped with Ctrl+C loses the traces of requests that weren't written yet.
 
 ## License
 

@@ -970,9 +970,13 @@ mod tests {
     fn what_can_t_be_removed_doesn_t_keep_the_rest() {
         let directory = directory("stuck");
         fs::create_dir_all(&*directory).unwrap();
-        // Directories under the names of the oldest traces, which no file removal takes away.
+        // Directories under the names of the oldest traces, which no file removal takes away. One
+        // has a summary's name: summaries go first, whatever order the directory lists them in.
         let stuck: Vec<String> = (1..=3)
-            .map(|n| format!("{}.json", id(Duration::from_secs(60), n)))
+            .map(|n| {
+                let suffix = if n == 2 { SUMMARY } else { TRACE };
+                format!("{}{suffix}", id(Duration::from_secs(60), n))
+            })
             .collect();
         for name in &stuck {
             fs::create_dir(directory.join(name)).unwrap();

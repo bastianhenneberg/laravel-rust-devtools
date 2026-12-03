@@ -133,7 +133,7 @@ test('a span shows its fields, the lines written in it, and the span around it',
     const parent = page.getByRole('region', { name: 'render' });
     await expect(parent).toContainText('shop::views');
     await parent.getByRole('button', { name: 'handle orders' }).click();
-    await expect(page.getByRole('region', { name: 'handle orders' })).toContainText('The work itself');
+    await expect(page.getByRole('region', { name: 'handle orders' })).toContainText('None, directly in the work');
 
     await page.getByRole('region', { name: 'handle orders' }).getByRole('button', { name: 'Close the span' }).click();
     await expect(page.getByRole('region', { name: 'handle orders' })).toHaveCount(0);

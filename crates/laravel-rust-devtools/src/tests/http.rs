@@ -827,6 +827,11 @@ async fn the_login_page_asks_for_the_key_in_the_browser_s_language() {
     german.assert_see_html("<html lang=\"de\">");
     german.assert_see("Entwicklerwerkzeuge");
     german.assert_see("Schlüssel");
+
+    // The panel can point to it once the browser is no longer let in.
+    app.get("/_devtools")
+        .await
+        .assert_see_html("<div id=\"root\" data-login=\"true\"></div>");
 }
 
 #[tokio::test]
@@ -1310,7 +1315,8 @@ async fn the_panel_is_a_page_of_its_own() {
     page.assert_see_html(&format!(
         "<script type=\"module\" src=\"/_devtools/panel.js?v={script}\"></script>"
     ));
-    page.assert_see_html("<div id=\"root\"></div>");
+    // Without a key there is no login page to point to.
+    page.assert_see_html("<div id=\"root\" data-login=\"false\"></div>");
     // No inline script or style that its policy would have to allow.
     page.assert_dont_see("<style");
     page.assert_dont_see("style=");

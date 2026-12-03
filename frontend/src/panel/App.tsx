@@ -12,6 +12,9 @@ import { TEXTS, type Lang } from './texts';
 import { HistoryList } from './views/HistoryList';
 import { TraceView, type View } from './views/TraceView';
 
+/** Whether the application has a key, and so a login page: its page says so, since a browser no longer let in can't ask. */
+const LOGIN = document.getElementById('root')?.dataset.login === 'true';
+
 const THEMES = [
     { value: 'system', icon: MonitorIcon },
     { value: 'light', icon: SunIcon },
@@ -96,12 +99,17 @@ export function App() {
                         <AlertTitle>{texts.denied}</AlertTitle>
                         <AlertDescription>
                             <p>{texts.deniedHint}</p>
-                            {/* The login page sends the browser back to the application's start, so it opens on top. */}
-                            <Button asChild variant="link" className="h-auto p-0 underline">
-                                <a href="/_devtools/login" target="_top">
-                                    {texts.login}
-                                </a>
-                            </Button>
+                            {LOGIN && (
+                                <>
+                                    <p>{texts.loginHint}</p>
+                                    {/* The login page sends the browser back to the application's start, so it opens on top. */}
+                                    <Button asChild variant="link" className="h-auto p-0 underline">
+                                        <a href="/_devtools/login" target="_top">
+                                            {texts.login}
+                                        </a>
+                                    </Button>
+                                </>
+                            )}
                         </AlertDescription>
                     </Alert>
                 </main>

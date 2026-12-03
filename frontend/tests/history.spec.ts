@@ -36,7 +36,7 @@ test('the history lists every trace, the newest first, with what deserves a look
     await expect(orders).toContainText('1 query ran more than once');
     await expect(rows(page).nth(1)).toContainText('Job:');
     await expect(rows(page).nth(1)).toContainText('Failed');
-    await expect(rows(page).nth(2)).toContainText('2 log lines at warn or above');
+    await expect(rows(page).nth(2)).toContainText('2 log lines at Warning or above');
 });
 
 test('kind, search and hints narrow the history down', async ({ page }) => {
@@ -121,6 +121,8 @@ test('whom the developer tools no longer let in is told so, and where to log in'
     await page.getByRole('button', { name: 'Refresh' }).click();
 
     await expect(page.getByText('No access any more')).toBeVisible();
+    await expect(page.getByText('This browser no longer has access to the developer tools.')).toBeVisible();
+    await expect(page.getByText('If its login expired, you can log in again with the key.')).toBeVisible();
     await expect(rows(page)).toHaveCount(0);
     const login = page.getByRole('link', { name: 'Log in' });
     await expect(login).toHaveAttribute('href', '/_devtools/login');
@@ -133,7 +135,22 @@ test('kein Zugang mehr, auf Deutsch', async ({ page }) => {
     await show(page, api, 'de');
 
     await expect(page.getByText('Kein Zugang mehr')).toBeVisible();
+    await expect(page.getByText('Dieser Browser hat keinen Zugang mehr zu den Entwicklerwerkzeugen.')).toBeVisible();
+    await expect(
+        page.getByText('Ist die Anmeldung abgelaufen, kannst du dich mit dem Schlüssel neu anmelden.'),
+    ).toBeVisible();
     await expect(page.getByRole('link', { name: 'Anmelden' })).toBeVisible();
+});
+
+test('without a key there is no login page to point to', async ({ page }) => {
+    const api = history();
+    api.denied = true;
+    api.login = false;
+    await show(page, api);
+
+    await expect(page.getByText('This browser no longer has access to the developer tools.')).toBeVisible();
+    await expect(page.getByText('with the key')).toHaveCount(0);
+    await expect(page.getByRole('link')).toHaveCount(0);
 });
 
 test('a history that fails to load says so and tries again', async ({ page }) => {

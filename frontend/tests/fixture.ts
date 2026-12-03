@@ -55,6 +55,8 @@ export interface Listed {
 export interface History {
     traces: Listed[];
     denied: boolean;
+    /** Whether the application has a key, and so a login page, as the panel's page says. */
+    login: boolean;
     /** Whether the list fails, as a server error. */
     failing: boolean;
     /** The headers of each `DELETE`. */
@@ -84,7 +86,7 @@ export function listed(id: string, change: Partial<Listed> = {}): Listed {
 }
 
 export function history(traces: Listed[] = []): History {
-    return { traces, denied: false, failing: false, deletes: [], asked: 0, whole: {} };
+    return { traces, denied: false, login: true, failing: false, deletes: [], asked: 0, whole: {} };
 }
 
 /** A whole trace for `summary`, with `spans`, `logs` and whatever `change` says. */
@@ -224,13 +226,14 @@ const panelFile = (name: string) =>
     );
 const PANEL_POLICY = panelFile('panel.csp').trim();
 const PANEL_PAGE = panelFile('panel.html').replace('{styles}', '1').replace('{script}', '1');
+const panelPage = (api: History) => PANEL_PAGE.replace('{login}', String(api.login));
 
 /** Answers `route` if it is the panel's page, one of its files or its history API. */
 async function panel(route: Route, path: string, api: History): Promise<boolean> {
     const request = route.request();
     if (path === '/_devtools') {
         await route.fulfill({
-            body: PANEL_PAGE,
+            body: panelPage(api),
             contentType: 'text/html; charset=utf-8',
             headers: { 'content-security-policy': PANEL_POLICY },
         });

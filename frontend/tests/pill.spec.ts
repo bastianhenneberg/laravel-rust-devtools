@@ -39,7 +39,7 @@ test('the pill shows the page with what its trace measured', async ({ page }) =>
     await expect(part(page, 'hints')).toHaveText('2');
     await expect(part(page, 'hints')).toHaveAttribute(
         'title',
-        '1 log line at warn or above, 1 query ran more than once',
+        '1 log line at Warning or above, 1 query ran more than once',
     );
     await expect(part(page, 'more')).toBeHidden();
 });
@@ -197,7 +197,7 @@ test("the pill speaks the page's language", async ({ page }) => {
     await expect(part(page, 'logo')).toHaveAttribute('aria-label', 'Entwicklerwerkzeuge öffnen');
     await expect(part(page, 'fold')).toHaveAttribute('aria-label', 'Entwicklerwerkzeuge einklappen');
     await expect(part(page, 'queries')).toHaveAttribute('aria-label', '3 Abfragen');
-    await expect(part(page, 'hints')).toHaveAttribute('title', '1 Log-Zeile ab warn, 1 Abfrage mehrfach ausgeführt');
+    await expect(part(page, 'hints')).toHaveAttribute('title', '1 Log-Zeile ab Warnung, 1 Abfrage mehrfach ausgeführt');
     await page.evaluate(() => fetch('/api/one'));
     await expect(part(page, 'duration')).toHaveText('1,5 ms');
     await expect(part(page, 'more')).toHaveAttribute('aria-label', '1 weitere Anfrage seit dem Laden der Seite');

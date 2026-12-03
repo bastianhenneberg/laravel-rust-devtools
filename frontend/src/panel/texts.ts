@@ -29,6 +29,7 @@ export interface Texts {
     back: string;
     denied: string;
     deniedHint: string;
+    loginHint: string;
     login: string;
     failed: string;
     retry: string;
@@ -121,7 +122,7 @@ export const TEXTS: Record<Lang, Texts> = {
         title: 'Developer tools',
         language: 'Language',
         theme: 'Appearance',
-        system: 'As the system',
+        system: 'System',
         light: 'Light',
         dark: 'Dark',
         close: 'Close',
@@ -157,8 +158,8 @@ export const TEXTS: Record<Lang, Texts> = {
         choose: 'Choose a trace from the history.',
         back: 'Back to the history',
         denied: 'No access any more',
-        deniedHint:
-            'The developer tools no longer let this browser in, for instance because its login expired. If they have a key, log in again.',
+        deniedHint: 'This browser no longer has access to the developer tools.',
+        loginHint: 'If its login expired, you can log in again with the key.',
         login: 'Log in',
         failed: 'The history couldn’t be loaded.',
         retry: 'Try again',
@@ -166,7 +167,7 @@ export const TEXTS: Record<Lang, Texts> = {
         failedWork: 'Failed',
         duration: 'Duration',
         queries: (count) => `${count} ${count === 1 ? 'query' : 'queries'}`,
-        warnings: (count) => `${count} ${count === 1 ? 'log line' : 'log lines'} at warn or above`,
+        warnings: (count) => `${count} ${count === 1 ? 'log line' : 'log lines'} at Warning or above`,
         repeated: (count) => `${count} ${count === 1 ? 'query' : 'queries'} ran more than once`,
         started: 'Started',
         views: 'Views of the trace',
@@ -218,8 +219,8 @@ export const TEXTS: Record<Lang, Texts> = {
         kindLabel: 'Kind',
         target: 'Target',
         startedAfter: 'Started after',
-        parent: 'Inside',
-        workItself: 'The work itself',
+        parent: 'Parent span',
+        workItself: 'None, directly in the work',
         openHint: 'The span was still open when the work ended; its duration runs only until it was last left.',
         failedSpan: 'Ended in an error',
         linesHere: 'Log lines in this span',
@@ -231,7 +232,7 @@ export const TEXTS: Record<Lang, Texts> = {
         showInTimeline: (name) => `Show ${name} in the timeline`,
         uncovered: (outside, work) =>
             `${outside} of ${work} ran outside every span: time nothing recorded, such as hashing a password or waiting on a lock.`,
-        queryOrder: 'Show the queries',
+        queryOrder: 'Order of the queries',
         inOrder: 'In order',
         byStatement: 'By statement',
         sqlSummary: (count, time) => `${count} ${count === 1 ? 'query' : 'queries'}, ${time} in all`,
@@ -261,7 +262,7 @@ export const TEXTS: Record<Lang, Texts> = {
         workFailed: 'The work itself failed.',
         workFailedStatus: (status) => `The work itself failed with status ${status}.`,
         failedSpans: 'Spans that failed',
-        errorLines: 'Log lines at error',
+        errorLines: 'Log lines at Error',
         maskedHint:
             'What the framework’s errors say is recorded as [masked], since it may quote a value. DEVTOOLS_ERROR_TEXT=true records it.',
         nothingMore: 'Nothing else ran: no outgoing HTTP, cache, Redis, mail, SMS or nested work.',
@@ -270,7 +271,7 @@ export const TEXTS: Record<Lang, Texts> = {
         notShown: (count) => `… and ${count} more`,
         markdownCut: (limit) =>
             `The Markdown is cut here, at ${limit} characters. Export the trace as JSON for all of it.`,
-        warnLines: 'Log lines at warn or above',
+        warnLines: 'Log lines at Warning or above',
         copyForAi: 'Copy for AI',
         copied: 'Copied as Markdown',
         copyFailed: 'The browser didn’t let the panel copy, as over plain HTTP. Export the trace instead.',
@@ -280,7 +281,7 @@ export const TEXTS: Record<Lang, Texts> = {
         title: 'Entwicklerwerkzeuge',
         language: 'Sprache',
         theme: 'Darstellung',
-        system: 'Wie das System',
+        system: 'System',
         light: 'Hell',
         dark: 'Dunkel',
         close: 'Schließen',
@@ -316,8 +317,8 @@ export const TEXTS: Record<Lang, Texts> = {
         choose: 'Wähle einen Trace aus dem Verlauf.',
         back: 'Zurück zum Verlauf',
         denied: 'Kein Zugang mehr',
-        deniedHint:
-            'Die Entwicklerwerkzeuge lassen diesen Browser nicht mehr ein, etwa weil die Anmeldung abgelaufen ist. Haben sie einen Schlüssel, melde dich neu an.',
+        deniedHint: 'Dieser Browser hat keinen Zugang mehr zu den Entwicklerwerkzeugen.',
+        loginHint: 'Ist die Anmeldung abgelaufen, kannst du dich mit dem Schlüssel neu anmelden.',
         login: 'Anmelden',
         failed: 'Der Verlauf ließ sich nicht laden.',
         retry: 'Erneut versuchen',
@@ -325,7 +326,7 @@ export const TEXTS: Record<Lang, Texts> = {
         failedWork: 'Fehlgeschlagen',
         duration: 'Dauer',
         queries: (count) => `${count} ${count === 1 ? 'Abfrage' : 'Abfragen'}`,
-        warnings: (count) => `${count} ${count === 1 ? 'Log-Zeile' : 'Log-Zeilen'} ab warn`,
+        warnings: (count) => `${count} ${count === 1 ? 'Log-Zeile' : 'Log-Zeilen'} ab Warnung`,
         repeated: (count) => `${count} ${count === 1 ? 'Abfrage' : 'Abfragen'} mehrfach ausgeführt`,
         started: 'Gestartet',
         views: 'Ansichten des Traces',
@@ -377,8 +378,8 @@ export const TEXTS: Record<Lang, Texts> = {
         kindLabel: 'Art',
         target: 'Target',
         startedAfter: 'Gestartet nach',
-        parent: 'Innerhalb von',
-        workItself: 'Der Arbeit selbst',
+        parent: 'Eltern-Span',
+        workItself: 'Keiner, direkt in der Arbeit',
         openHint: 'Der Span war noch offen, als die Arbeit endete; seine Dauer reicht nur bis zum letzten Verlassen.',
         failedSpan: 'Endete mit einem Fehler',
         linesHere: 'Log-Zeilen in diesem Span',
@@ -389,8 +390,8 @@ export const TEXTS: Record<Lang, Texts> = {
         errors: 'Fehler',
         showInTimeline: (name) => `${name} in der Zeitleiste zeigen`,
         uncovered: (outside, work) =>
-            `${outside} von ${work} liefen außerhalb jedes Spans: Zeit, die nichts aufgezeichnet hat, etwa das Hashen eines Passworts oder das Warten auf eine Sperre.`,
-        queryOrder: 'Abfragen zeigen',
+            `${outside} von ${work} liefen außerhalb jedes Spans: Zeit, in der nichts aufgezeichnet wurde, etwa das Hashen eines Passworts oder das Warten auf eine Sperre.`,
+        queryOrder: 'Reihenfolge der Abfragen',
         inOrder: 'Der Reihe nach',
         byStatement: 'Nach Anweisung',
         sqlSummary: (count, time) => `${count} ${count === 1 ? 'Abfrage' : 'Abfragen'}, zusammen ${time}`,
@@ -420,17 +421,17 @@ export const TEXTS: Record<Lang, Texts> = {
         workFailed: 'Die Arbeit selbst ist fehlgeschlagen.',
         workFailedStatus: (status) => `Die Arbeit selbst ist mit Status ${status} fehlgeschlagen.`,
         failedSpans: 'Fehlgeschlagene Spans',
-        errorLines: 'Log-Zeilen der Stufe error',
+        errorLines: 'Log-Zeilen der Stufe Fehler',
         maskedHint:
             'Was die Fehler des Frameworks sagen, steht als [masked] da, weil es einen Wert zitieren kann. DEVTOOLS_ERROR_TEXT=true zeichnet es auf.',
         nothingMore:
-            'Sonst lief nichts: kein ausgehendes HTTP, kein Cache, Redis, keine Mail, SMS oder eingebettete Arbeit.',
+            'Sonst lief nichts: kein ausgehendes HTTP, kein Cache, kein Redis, keine Mail, keine SMS und keine eingebettete Arbeit.',
         eventsHint:
             'Ereignisse erzeugen in Laravel for Rust keine Spans: Sie erscheinen hier nur, wenn die Anwendung sie loggt oder instrumentiert.',
         notShown: (count) => `… und ${count} weitere`,
         markdownCut: (limit) =>
             `Das Markdown ist hier gekürzt, bei ${limit} Zeichen. Für alles den Trace als JSON exportieren.`,
-        warnLines: 'Log-Zeilen ab warn',
+        warnLines: 'Log-Zeilen ab Warnung',
         copyForAi: 'Für KI kopieren',
         copied: 'Als Markdown kopiert',
         copyFailed:

@@ -33,7 +33,7 @@ const english: Texts = {
     queries: (count) => `${count} ${count === 1 ? 'query' : 'queries'}`,
     more: (count) => `${count} more ${count === 1 ? 'request' : 'requests'} since the page loaded`,
     serverError: 'Server error',
-    logs: (count) => `${count} ${count === 1 ? 'log line' : 'log lines'} at warn or above`,
+    logs: (count) => `${count} ${count === 1 ? 'log line' : 'log lines'} at Warning or above`,
     repeated: (count) => `${count} ${count === 1 ? 'query' : 'queries'} ran more than once`,
 };
 
@@ -46,13 +46,13 @@ const german: Texts = {
     resize: 'Höhe der Entwicklerwerkzeuge: ziehen oder Pfeiltasten',
     collapse: 'Entwicklerwerkzeuge einklappen',
     expand: 'Entwicklerwerkzeuge ausklappen',
-    help: 'Klicken öffnet sie. Ziehen verschiebt sie. Pfeiltasten schieben sie an einen Rand. Shift+Alt+D blendet sie aus.',
+    help: 'Klicken öffnet sie. Ziehen verschiebt sie. Pfeiltasten schieben sie an einen Rand. Umschalt+Alt+D blendet sie aus.',
     pending: 'Warte auf den Trace',
     status: (status) => `Status ${status}`,
     queries: (count) => `${count} ${count === 1 ? 'Abfrage' : 'Abfragen'}`,
     more: (count) => `${count} ${count === 1 ? 'weitere Anfrage' : 'weitere Anfragen'} seit dem Laden der Seite`,
     serverError: 'Serverfehler',
-    logs: (count) => `${count} ${count === 1 ? 'Log-Zeile' : 'Log-Zeilen'} ab warn`,
+    logs: (count) => `${count} ${count === 1 ? 'Log-Zeile' : 'Log-Zeilen'} ab Warnung`,
     repeated: (count) => `${count} ${count === 1 ? 'Abfrage' : 'Abfragen'} mehrfach ausgeführt`,
 };
 

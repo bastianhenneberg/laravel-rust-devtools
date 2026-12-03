@@ -110,7 +110,7 @@ The work itself failed with status 500.
 
 - \`SELECT payments\` (Query, Error type: \`22P02\`)
 
-## Log lines at warn or above
+## Log lines at Warning or above
 
 - Warning · 181 ms · \`\`shop\`s\`\` · In \`SELECT payments\`
 
@@ -159,7 +159,7 @@ test('in German, the Markdown speaks German', async ({ page }) => {
     expect(copied).toContain('## Zeitleiste');
     expect(copied).toContain('> Dieselbe Abfrage lief 3-mal in `render`');
     expect(copied).toContain('- 3-mal ausgeführt, zusammen 0,2 ms');
-    expect(copied).toContain('## Log-Zeilen ab warn');
+    expect(copied).toContain('## Log-Zeilen ab Warnung');
 });
 
 test('a long trace keeps the first 60 spans of its timeline and counts the rest', async ({ page }) => {

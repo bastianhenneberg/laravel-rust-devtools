@@ -44,7 +44,7 @@ test('a chosen language stays, and every label follows it', async ({ page }) => 
     await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('Entwicklerwerkzeuge');
     await expect(page.getByRole('radiogroup', { name: 'Darstellung' })).toBeVisible();
     await expect(page.getByRole('radiogroup', { name: 'Sprache' })).toBeVisible();
-    for (const name of ['Wie das System', 'Hell', 'Dunkel']) {
+    for (const name of ['System', 'Hell', 'Dunkel']) {
         await expect(page.getByRole('radio', { name })).toBeVisible();
     }
     await expect(page.getByText('Noch kein Trace')).toBeVisible();
@@ -78,7 +78,7 @@ test('settings the browser can’t keep fall back to the defaults', async ({ pag
     await page.addInitScript(() => localStorage.setItem('laravel-rust-devtools:panel', '{"lang":"fr","theme":7'));
     await page.goto(`${ORIGIN}/_devtools?lang=en`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('Developer tools');
-    await expect(page.getByRole('radio', { name: 'As the system' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: 'System' })).toHaveAttribute('aria-checked', 'true');
 });
 
 test('the policy refuses markup from text, as a second wall behind the panel’s own code', async ({ page }) => {

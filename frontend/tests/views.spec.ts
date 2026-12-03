@@ -369,3 +369,11 @@ test('the views speak German', async ({ page }) => {
     await tab(page, /^Fehler/).click();
     await expect(page.getByText('Die Arbeit selbst ist mit Status 500 fehlgeschlagen.')).toBeVisible();
 });
+
+test('code is shown as written, with no ligature joining its characters', async ({ page }) => {
+    await open(page);
+    await tab(page, /^SQL/).click();
+
+    const sql = page.getByText('select * from "orders" where "total" > 100').first();
+    await expect(sql).toHaveCSS('font-feature-settings', '"calt" 0, "liga" 0');
+});

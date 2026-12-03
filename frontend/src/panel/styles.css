@@ -67,6 +67,9 @@
 @theme inline {
     --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
     --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    /* No ligatures in code: a font would draw SQL's `>=` as `⩾`, which reads as something else. */
+    --font-mono--font-feature-settings: 'liga' 0, 'calt' 0;
+    --default-mono-font-feature-settings: 'liga' 0, 'calt' 0;
     --radius-sm: calc(var(--radius) - 4px);
     --radius-md: calc(var(--radius) - 2px);
     --radius-lg: var(--radius);

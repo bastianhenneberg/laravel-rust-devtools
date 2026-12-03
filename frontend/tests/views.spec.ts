@@ -168,6 +168,17 @@ test('the same SELECT under different spans is a duplicate, not N+1', async ({ p
     await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('the same SELECT in each call of a function, as tracing::instrument wraps it, is N+1 too', async ({ page }) => {
+    const spans = Array.from({ length: 8 }, (_, n) => [
+        span('popular_posts', { kind: 'other', start_us: n * 1_000, duration_us: 900 }),
+        span('SELECT posts', { parent: n * 2, start_us: n * 1_000 + 100, fields: { 'db.query.text': USERS } }),
+    ]).flat();
+    await open(page, api({ spans, logs: [] }));
+    await tab(page, /^SQL/).click();
+
+    await expect(page.getByRole('alert')).toContainText('The same query ran 8 times inside popular_posts');
+});
+
 test('transactions begun and committed more than once are no repeated statement', async ({ page }) => {
     const spans = [0, 1].flatMap((n) => [
         span('BEGIN', { start_us: n * 100, fields: { 'db.query.text': 'BEGIN' } }),

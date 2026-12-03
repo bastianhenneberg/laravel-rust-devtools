@@ -205,9 +205,11 @@ A trace has six views:
 - **Timeline**: the spans on one time axis, nested in the span around each, with the log lines as
   marks. A span shows its kind, target, start, duration, fields and the lines written in it.
 - **SQL**: the queries in the order they ran or grouped by statement. It marks a statement that ran
-  more than once, the same `SELECT` three times or more inside the same span (a likely N+1), slow
-  queries (100 ms or more), failed ones, and transactions with where they began, committed or
-  rolled back.
+  more than once, slow queries (100 ms or more), failed ones, and transactions with where they
+  began, committed or rolled back. The same `SELECT` three times or more inside the same span, or in
+  calls of the same function (a `#[tracing::instrument]` function called for each row), is pointed
+  out as a likely N+1. The same query from functions of different names is only marked as run more
+  than once.
 - **Logs**: the lines, filtered by level and text.
 - **More**: outgoing HTTP, cache, Redis, mail, SMS and nested work, by kind.
 - **Errors**: the failed work, its failed spans and the lines written at `error`.

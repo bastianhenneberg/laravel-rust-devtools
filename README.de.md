@@ -222,8 +222,11 @@ Ein Trace hat sechs Ansichten:
   Marken. Ein Span zeigt Art, Target, Beginn, Dauer, Felder und die Zeilen, die in ihm geschrieben
   wurden.
 - **SQL**: die Abfragen der Reihe nach oder nach Anweisung. Markiert werden eine Anweisung, die
-  mehrfach lief, dasselbe `SELECT` dreimal oder öfter im selben Span (wahrscheinlich ein N+1),
-  langsame Abfragen (ab 100 ms), fehlgeschlagene und Transaktionen mit Beginn, Commit oder Rollback.
+  mehrfach lief, langsame Abfragen (ab 100 ms), fehlgeschlagene und Transaktionen mit Beginn, Commit
+  oder Rollback. Dasselbe `SELECT` dreimal oder öfter im selben Span oder in Aufrufen derselben
+  Funktion (einer `#[tracing::instrument]`-Funktion, die je Zeile aufgerufen wird) nennt es als
+  wahrscheinliches N+1. Dieselbe Abfrage aus Funktionen mit verschiedenen Namen wird nur als
+  mehrfach ausgeführt markiert.
 - **Logs**: die Zeilen, gefiltert nach Stufe und Text.
 - **Weitere**: ausgehendes HTTP, Cache, Redis, Mail, SMS und verschachtelte Arbeit, nach Art.
 - **Fehler**: die fehlgeschlagene Arbeit, ihre fehlgeschlagenen Spans und die Zeilen auf `error`.

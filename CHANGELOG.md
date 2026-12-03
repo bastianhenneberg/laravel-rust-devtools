@@ -33,7 +33,7 @@ The first release: the pill, the panel and the recording behind them.
   says so. **Export as JSON** saves the trace exactly as the API gave it.
 - More views of a trace in the panel. **SQL** lists the queries in the order they ran or by statement,
   marks a statement that ran more than once (as the history counts it), the same `SELECT` run three
-  times or more inside the same span (a likely N+1), slow queries (100 ms or more), failed ones with
+  times or more inside the same span or in calls of the same function inside it (a likely N+1), slow queries (100 ms or more), failed ones with
   their `error.type`, and transactions with where they began, committed or rolled back. **Logs**
   filters the lines by level and text. **Errors** names the failed work, its failed spans and the
   lines written at `error`, and says how to record what the framework's errors say. **More** groups

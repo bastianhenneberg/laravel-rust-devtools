@@ -2,7 +2,7 @@ import type { Span, Trace } from './trace';
 
 /** A query at least this long, in microseconds, is marked slow. */
 export const SLOW_US = 100_000;
-/** The same `SELECT` this many times inside the same span hints at a query run once per row. */
+/** The same `SELECT` this many times inside the same span, or in calls of the same function, hints at a query run once per row. */
 const N_PLUS_ONE = 3;
 /** Time outside every span is pointed out from this share of the work, and at least `UNCOVERED_US`. */
 const UNCOVERED_SHARE = 0.2;
@@ -79,8 +79,10 @@ export function queries(trace: Trace): Queries {
         group.total_us += span.duration_us ?? 0;
         byStatement.set(sql, group);
         if (/^\s*select\b/i.test(sql)) {
-            const key = `${span.parent ?? ''}\u0000${sql}`;
             const parent = span.parent === null ? null : (trace.spans[span.parent] ?? null);
+            // Each call of an instrumented function is a span of its own: calls of the same name inside the
+            // same span are one loop.
+            const key = parent === null ? `\u0000${sql}` : `${parent.parent ?? ''}\u0000${parent.name}\u0000${sql}`;
             const hint = byParent.get(key) ?? { statement: sql, parent, spans: [] };
             hint.spans.push(span);
             byParent.set(key, hint);

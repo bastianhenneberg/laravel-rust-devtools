@@ -827,7 +827,15 @@ fn normalized(byte: u8) -> u8 {
 fn devtools_path(attrs: &Attributes<'_>) -> bool {
     struct Path(bool);
 
+    // laravel-rust records the path as a `&str` since 0.1.5 and with `%` before; `Debug` of a
+    // `&str` would quote it.
     impl Visit for Path {
+        fn record_str(&mut self, field: &Field, value: &str) {
+            if field.name() == "path" {
+                self.0 = crate::http::is_own(value);
+            }
+        }
+
         fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
             if field.name() == "path" {
                 self.0 = crate::http::is_own(&format!("{value:?}"));

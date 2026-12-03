@@ -32,7 +32,8 @@ All notable changes to this project are documented here. The format follows
   by the application's own pages), with `X-Frame-Options: SAMEORIGIN`, and its script and styles are
   built from `frontend/` into the crate like the launcher.
 - The developer tools' own requests, under `/_devtools`, are no longer recorded: the history keeps
-  the application's work only.
+  the application's work only, whether laravel-rust records a request's path as text (0.1.5) or
+  with `%` (0.1.4).
 - The pill: `/_devtools/launcher.js`, which the toolbar's script tag loads, shows each page's last
   request (method, path, status, duration, queries, hints) and follows `fetch`, `XMLHttpRequest`
   and Inertia's visits. It lives in a shadow root, can be dragged to any edge, collapsed and hidden

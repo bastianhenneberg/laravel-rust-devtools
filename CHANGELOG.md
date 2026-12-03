@@ -59,7 +59,8 @@ All notable changes to this project are documented here. The format follows
   restart: a file per trace and one per summary, written atomically and readable only by their
   owner, on a thread of its own. It keeps 100 traces, none older than 24 hours, and trace files
   up to 2 MiB: a larger trace keeps the beginning of the work and leaves out its later spans and
-  log lines, but not the work's own fields.
+  log lines, but not the work's own fields. When its writer can't keep up or has stopped, new
+  traces are discarded, and the log says so once for each of the two reasons.
 - The crate's API is `DevtoolsServiceProvider`, `DevtoolsConfig` and `DevtoolsGate`. How it
   records and keeps traces is its own: there is one way to install the developer tools, the
   provider, and a build without debug assertions contains none of the recording.

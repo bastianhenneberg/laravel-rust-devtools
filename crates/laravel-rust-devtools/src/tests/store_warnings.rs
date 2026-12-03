@@ -1,5 +1,5 @@
 //! The file store's warnings name their cause. The writer warns on a thread of its own, so the test
-//! needs the process's subscriber, in a binary of its own that no other test shares.
+//! needs the process's subscriber, in a process of its own.
 
 use std::io;
 use std::sync::{Arc, Mutex};

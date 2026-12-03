@@ -3,7 +3,7 @@
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
@@ -65,6 +65,8 @@ pub(crate) struct FileStore {
     /// The writer thread, and what tells it ended.
     thread: Mutex<Option<(JoinHandle<()>, Receiver<()>)>>,
     discarded: AtomicUsize,
+    /// Whether the log has said a trace was discarded, for each [`Discard`].
+    warned: [AtomicBool; 2],
     /// Traces handed to the writer and not yet written.
     waiting: Arc<AtomicUsize>,
 }
@@ -75,6 +77,16 @@ struct Settings {
     capacity: usize,
     max_age: Duration,
     max_trace_bytes: usize,
+}
+
+/// Why a trace was discarded. The log says each once a store, so that no trace is lost unnoticed and
+/// a writer that can't keep up doesn't flood the log.
+#[derive(Debug, Clone, Copy)]
+enum Discard {
+    /// `BACKLOG` traces already wait for the writer.
+    Backlog,
+    /// The writer thread has ended.
+    Stopped,
 }
 
 #[derive(Debug)]
@@ -99,6 +111,7 @@ impl FileStore {
             writer: OnceLock::new(),
             thread: Mutex::new(None),
             discarded: AtomicUsize::new(0),
+            warned: [AtomicBool::new(false), AtomicBool::new(false)],
             waiting: Arc::default(),
         }
     }
@@ -195,6 +208,26 @@ impl FileStore {
             .as_ref()
     }
 
+    /// Count a trace that won't be written, and say why the first time it happens for `reason`.
+    fn discard(&self, reason: Discard) {
+        self.discarded.fetch_add(1, Ordering::Relaxed);
+        if self.warned[reason as usize].swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let directory = self.settings.directory.display();
+        match reason {
+            Discard::Backlog => tracing::warn!(
+                waiting = BACKLOG,
+                %directory,
+                "traces are being discarded: the devtools history's writer can't keep up"
+            ),
+            Discard::Stopped => tracing::warn!(
+                %directory,
+                "traces are being discarded: the devtools history's writer has stopped"
+            ),
+        }
+    }
+
     /// Wait until what this store was handed so far is written, so it reads its own writes.
     fn flush(&self) {
         let Some(Some(writer)) = self.writer.get() else {
@@ -234,9 +267,12 @@ impl Store for FileStore {
         match writer.try_send(Message::Write(Box::new(trace))) {
             Ok(()) if wait => self.flush(),
             Ok(()) => {}
-            Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {
+            Err(error) => {
                 self.waiting.fetch_sub(1, Ordering::Relaxed);
-                self.discarded.fetch_add(1, Ordering::Relaxed);
+                self.discard(match error {
+                    TrySendError::Full(_) => Discard::Backlog,
+                    TrySendError::Disconnected(_) => Discard::Stopped,
+                });
             }
         }
     }
@@ -618,6 +654,42 @@ fn owner_only_file(path: &Path) -> io::Result<fs::File> {
 mod tests {
     use super::*;
     use crate::trace::{Dropped, Fields, Level, LogRecord, SpanKind, SpanRecord};
+
+    #[derive(Clone, Default)]
+    struct Captured(Arc<Mutex<Vec<u8>>>);
+
+    impl io::Write for Captured {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_discarded_trace_is_told_once_for_each_reason() {
+        let captured = Captured::default();
+        let writer = captured.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        let store = FileStore::new("storage/devtools");
+
+        tracing::subscriber::with_default(subscriber, || {
+            for reason in [Discard::Backlog, Discard::Stopped, Discard::Backlog, Discard::Stopped] {
+                store.discard(reason);
+            }
+        });
+
+        let output = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+        assert_eq!(output.matches("can't keep up").count(), 1, "{output}");
+        assert_eq!(output.matches("has stopped").count(), 1, "{output}");
+        assert_eq!(store.discarded(), 4);
+    }
 
     /// An empty directory of the test's own, removed when the test ends, also when it fails.
     struct Directory(PathBuf);

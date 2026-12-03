@@ -2,6 +2,8 @@
 
 Developer tools for [Laravel for Rust](https://laravel.com/rust) applications.
 
+This is a community package. It is not made, maintained or endorsed by Laravel.
+
 > **Under construction.** Nothing is published yet. What exists so far records requests, jobs
 > and commands, and shows each page's last request in a pill; the panel that shows the rest comes
 > next.

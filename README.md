@@ -4,6 +4,8 @@ Developer tools for [Laravel for Rust](https://laravel.com/rust) applications: a
 for applications in development, of which the pill that shows each page's last request is there so
 far. Nothing is published yet.
 
+This is a community package. It is not made, maintained or endorsed by Laravel.
+
 What the crate does, how to install it and who sees it:
 [crates/laravel-rust-devtools/README.md](crates/laravel-rust-devtools/README.md), the same text
 crates.io shows. Deutsch: [README.de.md](README.de.md).

@@ -2,6 +2,9 @@
 
 Entwicklerwerkzeuge für Anwendungen mit [Laravel for Rust](https://laravel.com/rust).
 
+Dies ist ein Community-Paket. Es stammt nicht von Laravel, wird nicht von Laravel gepflegt und
+ist nicht offiziell von Laravel.
+
 > **Im Aufbau.** Noch ist nichts veröffentlicht. Bisher zeichnet das Crate Anfragen, Jobs und
 > Befehle auf und zeigt die letzte Anfrage jeder Seite in einer Pille; das Panel für den Rest kommt
 > als Nächstes.

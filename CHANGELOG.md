@@ -27,7 +27,8 @@ The first release: the pill, the panel and the recording behind them.
   to log in again.
 - **Copy for AI** puts a trace on the clipboard as Markdown: what it was and how it ended, its
   timeline (the first 60 spans), its queries by statement with what stands out, what failed, the
-  lines at `warn` or above, and the work's fields, masked as they were collected. Every code block's
+  lines at `warn` or above (the first 30 of each), and the work's fields, masked as they were
+  collected, within 100,000 characters: a longer one ends between two entries and says so. Every code block's
   fence is longer than any run of backticks in it, and a line break in a name, `\r` included, is a
   space in its inline code. Without a clipboard, as over plain HTTP, the panel
   says so. **Export as JSON** saves the trace exactly as the API gave it.

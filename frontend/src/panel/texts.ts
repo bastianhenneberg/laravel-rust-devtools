@@ -105,7 +105,8 @@ export interface Texts {
     maskedHint: string;
     nothingMore: string;
     eventsHint: string;
-    moreSpans: (count: number) => string;
+    notShown: (count: number) => string;
+    markdownCut: (limit: string) => string;
     warnLines: string;
     copyForAi: string;
     copied: string;
@@ -266,7 +267,9 @@ export const TEXTS: Record<Lang, Texts> = {
         nothingMore: 'Nothing else ran: no outgoing HTTP, cache, Redis, mail, SMS or nested work.',
         eventsHint:
             'Events don’t make spans in Laravel for Rust: they appear here only when the application logs or instruments them.',
-        moreSpans: (count) => `- … ${count} more ${count === 1 ? 'span' : 'spans'}`,
+        notShown: (count) => `… and ${count} more`,
+        markdownCut: (limit) =>
+            `The Markdown is cut here, at ${limit} characters. Export the trace as JSON for all of it.`,
         warnLines: 'Log lines at warn or above',
         copyForAi: 'Copy for AI',
         copied: 'Copied as Markdown',
@@ -424,7 +427,9 @@ export const TEXTS: Record<Lang, Texts> = {
             'Sonst lief nichts: kein ausgehendes HTTP, kein Cache, Redis, keine Mail, SMS oder eingebettete Arbeit.',
         eventsHint:
             'Ereignisse erzeugen in Laravel for Rust keine Spans: Sie erscheinen hier nur, wenn die Anwendung sie loggt oder instrumentiert.',
-        moreSpans: (count) => `- … ${count} ${count === 1 ? 'weiterer Span' : 'weitere Spans'}`,
+        notShown: (count) => `… und ${count} weitere`,
+        markdownCut: (limit) =>
+            `Das Markdown ist hier gekürzt, bei ${limit} Zeichen. Für alles den Trace als JSON exportieren.`,
         warnLines: 'Log-Zeilen ab warn',
         copyForAi: 'Für KI kopieren',
         copied: 'Als Markdown kopiert',

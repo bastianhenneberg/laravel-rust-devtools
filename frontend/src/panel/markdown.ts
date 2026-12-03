@@ -3,8 +3,11 @@ import type { Texts } from './texts';
 import type { Fields, Span, Trace } from './trace';
 import { elapsed } from './views/Timeline';
 
-/** The timeline keeps its first spans; the rest are counted. */
+/** The timeline keeps its first spans, and each list its first entries; the rest are counted. */
 const SPANS = 60;
+const ENTRIES = 30;
+/** The Markdown ends, between two entries, before it grows longer than this, and says so. */
+const LONGEST_MARKDOWN = 100_000;
 /** A field's value or a line's message longer than this is cut, as the panel cuts it. */
 const LONGEST = 2_000;
 
@@ -20,10 +23,11 @@ const LINE_BREAKS = /\r\n?|[\n\u0085\u2028\u2029]/g;
 
 /** `text` as inline code that no backtick or line break in it can end. */
 function code(text: string): string {
-    const fence = '`'.repeat(longestRun(text) + 1);
-    const pad = text.startsWith('`') || text.endsWith('`') || text === '' ? ' ' : '';
+    const shown = cut(text).replace(LINE_BREAKS, ' ');
+    const fence = '`'.repeat(longestRun(shown) + 1);
+    const pad = shown.startsWith('`') || shown.endsWith('`') || shown === '' ? ' ' : '';
 
-    return `${fence}${pad}${text.replace(LINE_BREAKS, ' ')}${pad}${fence}`;
+    return `${fence}${pad}${shown}${pad}${fence}`;
 }
 
 /** `text` as a code block whose fence is longer than any backtick run in it, so it can't be broken out of. */
@@ -50,7 +54,16 @@ export function markdown(trace: Trace, texts: Texts, lang: string): string {
     const lines = trace.logs.filter((log) => log.level === 'warn' || log.level === 'error');
     const failed = trace.spans.filter((one) => one.failed);
 
-    const out = [
+    // Each call adds one entry; the Markdown is only ever cut between two, never inside a code block.
+    const entries: string[] = [];
+    const add = (...lines: string[]) => entries.push(lines.join('\n'));
+    const rest = (count: number) => {
+        if (count > 0) {
+            add('', `- ${texts.notShown(count)}`);
+        }
+    };
+
+    add(
         `# ${code(trace.name)} (${texts.kind[trace.kind]})`,
         '',
         [
@@ -61,76 +74,88 @@ export function markdown(trace: Trace, texts: Texts, lang: string): string {
         ]
             .filter(Boolean)
             .join(' · '),
-    ];
+    );
     if (trace.dropped.spans + trace.dropped.logs > 0) {
-        out.push('', texts.leftOut(trace.dropped.spans, trace.dropped.logs));
+        add('', texts.leftOut(trace.dropped.spans, trace.dropped.logs));
     }
     if (outside !== null) {
-        out.push('', texts.uncovered(elapsed(outside, lang), elapsed(trace.duration_us, lang)));
+        add('', texts.uncovered(elapsed(outside, lang), elapsed(trace.duration_us, lang)));
     }
 
-    out.push('', `## ${texts.timeline}`, '');
-    out.push(...trace.spans.slice(0, SPANS).map(span));
-    if (trace.spans.length > SPANS) {
-        out.push(texts.moreSpans(trace.spans.length - SPANS));
+    add('', `## ${texts.timeline}`, '', ...(trace.spans.length === 0 ? [texts.nothingRan] : []));
+    for (const one of trace.spans.slice(0, SPANS)) {
+        add(span(one));
     }
-    if (trace.spans.length === 0) {
-        out.push(texts.nothingRan);
+    if (trace.spans.length > SPANS) {
+        add(`- ${texts.notShown(trace.spans.length - SPANS)}`);
     }
 
     if (found.rows.length > 0) {
-        out.push('', `## ${texts.sql}`, '', texts.sqlSummary(found.rows.length, elapsed(found.total_us, lang)));
+        add('', `## ${texts.sql}`, '', texts.sqlSummary(found.rows.length, elapsed(found.total_us, lang)));
         for (const hint of found.hints) {
-            out.push(
+            add(
                 '',
                 `> ${texts.nPlusOne(hint.spans.length, hint.parent ? code(hint.parent.name || texts.spanKind[hint.parent.kind]) : null)}`,
             );
         }
-        for (const group of found.groups) {
+        for (const group of found.groups.slice(0, ENTRIES)) {
             const slow = group.spans.some((one) => (one.duration_us ?? 0) >= SLOW_US) ? `, ${texts.slow}` : '';
-            out.push(
+            add(
                 '',
                 `- ${texts.runs(group.spans.length)}, ${texts.total(elapsed(group.total_us, lang))}${slow}`,
                 '',
                 block(cut(group.statement), 'sql'),
             );
         }
+        rest(found.groups.length - ENTRIES);
     }
 
     if (failed.length > 0 || trace.failed) {
-        out.push('', `## ${texts.errors}`, '');
+        add('', `## ${texts.errors}`, '');
         if (trace.failed) {
-            out.push(trace.status === null ? texts.workFailed : texts.workFailedStatus(trace.status), '');
+            add(trace.status === null ? texts.workFailed : texts.workFailedStatus(trace.status), '');
         }
-        for (const one of failed) {
+        for (const one of failed.slice(0, ENTRIES)) {
             const type = one.fields['error.type'];
             const kind =
                 typeof type === 'string' || typeof type === 'number'
                     ? `, ${texts.errorType}: ${code(String(type))}`
                     : '';
-            out.push(`- ${code(one.name || texts.spanKind[one.kind])} (${texts.spanKind[one.kind]}${kind})`);
+            add(`- ${code(one.name || texts.spanKind[one.kind])} (${texts.spanKind[one.kind]}${kind})`);
+        }
+        if (failed.length > ENTRIES) {
+            add(`- ${texts.notShown(failed.length - ENTRIES)}`);
         }
     }
 
     if (lines.length > 0) {
-        out.push('', `## ${texts.warnLines}`);
-        for (const log of lines) {
+        add('', `## ${texts.warnLines}`);
+        for (const log of lines.slice(0, ENTRIES)) {
             const where = log.span === null ? '' : ` · ${texts.inSpan} ${code(trace.spans[log.span]?.name ?? '')}`;
-            out.push(
+            add(
                 '',
                 `- ${texts.level[log.level]} · ${elapsed(log.at_us, lang)} · ${code(log.target)}${where}`,
                 '',
                 block(cut(log.message)),
             );
             if (Object.keys(log.fields).length > 0) {
-                out.push('', fields(log.fields));
+                add('', fields(log.fields));
             }
         }
+        rest(lines.length - ENTRIES);
     }
 
     if (Object.keys(trace.fields).length > 0) {
-        out.push('', `## ${texts.workFields}`, '', fields(trace.fields));
+        add('', `## ${texts.workFields}`, '', fields(trace.fields));
     }
 
-    return `${out.join('\n')}\n`;
+    let markdown = '';
+    for (const entry of entries) {
+        if (markdown.length + entry.length + 1 > LONGEST_MARKDOWN) {
+            return `${markdown}\n\n${texts.markdownCut(new Intl.NumberFormat(lang).format(LONGEST_MARKDOWN))}\n`;
+        }
+        markdown += markdown === '' ? entry : `\n${entry}`;
+    }
+
+    return `${markdown}\n`;
 }

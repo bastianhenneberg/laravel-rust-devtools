@@ -175,7 +175,64 @@ test('a long trace keeps the first 60 spans of its timeline and counts the rest'
     const copied = await clipboard(page);
     expect(copied).toContain('`step 59`');
     expect(copied).not.toContain('`step 60`');
-    expect(copied).toContain('- … 15 more spans');
+    expect(copied).toContain('- … and 15 more');
+});
+
+test('each list keeps its first 30 entries and counts the rest', async ({ page }) => {
+    const statements = Array.from({ length: 75 }, (_, n) =>
+        span(`SELECT t${n}`, { start_us: n, fields: { 'db.query.text': `select * from "t${n}"` } }),
+    );
+    const lines = Array.from({ length: 40 }, (_, n) => ({
+        at_us: n,
+        level: 'warn',
+        target: 'shop',
+        message: `line ${n}`,
+        span: null,
+        fields: {},
+    }));
+    await open(page, api({ spans: statements, logs: lines }));
+    await page.getByRole('button', { name: 'Copy for AI' }).click();
+
+    const copied = await clipboard(page);
+    expect(copied).toContain('select * from "t29"');
+    expect(copied).not.toContain('select * from "t30"');
+    expect(copied).toContain('- … and 45 more');
+    expect(copied).toContain('line 29');
+    expect(copied).not.toContain('line 30');
+    expect(copied).toContain('- … and 10 more');
+});
+
+test('Markdown at the collector’s limits stops at 100 000 characters, between two entries, and says so', async ({
+    page,
+}) => {
+    const long = (n: number) => `${n} ${'x'.repeat(4_000)}`;
+    const spans = Array.from({ length: 1_000 }, (_, n) =>
+        span(`SELECT t${n}`, { start_us: n, failed: n % 2 === 0, fields: { 'db.query.text': `select ${long(n)}` } }),
+    );
+    const logs = Array.from({ length: 500 }, (_, n) => ({
+        at_us: n,
+        level: 'warn',
+        target: 'shop',
+        message: long(n),
+        span: n,
+        fields: Object.fromEntries(Array.from({ length: 10 }, (_, f) => [`field ${f}`, long(f)])),
+    }));
+    await open(page, api({ spans, logs, name: 'n'.repeat(100_000) }));
+    await page.getByRole('button', { name: 'Copy for AI' }).click();
+
+    const copied = await clipboard(page);
+    expect(copied.length).toBeLessThan(100_200);
+    expect(copied.length).toBeGreaterThan(50_000);
+    expect(copied.split('\n')[0].length).toBeLessThan(2_100);
+    expect(copied).toContain('## Errors');
+    expect(
+        copied
+            .trimEnd()
+            .endsWith('The Markdown is cut here, at 100,000 characters. Export the trace as JSON for all of it.'),
+    ).toBe(true);
+    // Every code block that opens closes before the note.
+    const fences = copied.split('\n').filter((line) => /^`{3,}/.test(line));
+    expect(fences.length % 2).toBe(0);
 });
 
 test('a name that is Markdown, or tries to end its code, stays code', async ({ page }) => {

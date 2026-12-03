@@ -220,7 +220,9 @@ From every view, a button opens a span in the timeline.
 
 **Copy for AI** puts the trace on the clipboard as Markdown, for a question to an AI: what it was
 and how it ended, its timeline, its queries by statement with what stands out, what failed, the
-lines at `warn` or above, and the work's fields. It holds what the panel shows, masked as it was
+lines at `warn` or above, and the work's fields. It keeps the first 60 spans and the first 30
+statements, failed spans and lines, counts the rest, and stops at 100,000 characters, saying so. It
+holds what the panel shows, masked as it was
 recorded, and no more: a value in a message or in a field with an ordinary name is copied as
 written, so read it before you send it anywhere. Over plain HTTP, other than on `localhost`, the
 browser gives the panel no clipboard; it says so. **Export as JSON** saves the trace as the

@@ -237,7 +237,9 @@ Aus jeder Ansicht öffnet ein Knopf einen Span in der Zeitleiste.
 
 **Für KI kopieren** legt den Trace als Markdown in die Zwischenablage, für eine Frage an eine KI:
 was er war und wie er endete, seine Zeitleiste, seine Abfragen nach Anweisung mit dem, was auffällt,
-was fehlschlug, die Zeilen ab `warn` und die Felder der Arbeit. Darin steht, was das Panel zeigt,
+was fehlschlug, die Zeilen ab `warn` und die Felder der Arbeit. Es nimmt die ersten 60 Spans und
+die ersten 30 Anweisungen, fehlgeschlagenen Spans und Zeilen, zählt den Rest und endet bei 100 000
+Zeichen mit einem Hinweis. Darin steht, was das Panel zeigt,
 maskiert wie aufgezeichnet, und nicht mehr: Ein Wert in einer Meldung oder in einem Feld mit
 gewöhnlichem Namen wird kopiert, wie er geschrieben wurde. Also lesen, bevor man es irgendwohin
 schickt. Über einfaches HTTP, außer auf `localhost`, gibt der Browser dem Panel keine

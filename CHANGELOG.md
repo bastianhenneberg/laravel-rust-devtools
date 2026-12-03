@@ -49,7 +49,8 @@ The first release: the pill, the panel and the recording behind them.
 - `GET /_devtools/api/traces/{id}/summary`, a trace's summary, which the pill now reads instead of
   the whole trace; like the history's list, it counts the whole work, also what a trace too large
   for its file left out. Summaries count the log lines at `warn` or above (`warnings`) and the statements
-  that ran more than once (`repeated`); a summary stored before reads with none.
+  that ran more than once (`repeated`), a transaction's `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` and
+  `RELEASE` not among them; a summary stored before reads with none.
 - The panel's page at `/_devtools`, which the pill opens in a frame: its header, with
   German and English and a light, dark or system appearance that the browser keeps. It runs under a
   `Content-Security-Policy` of its own (only its own script and styles, no inline code, framed only

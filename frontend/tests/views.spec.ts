@@ -168,6 +168,22 @@ test('the same SELECT under different spans is a duplicate, not N+1', async ({ p
     await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('transactions begun and committed more than once are no repeated statement', async ({ page }) => {
+    const spans = [0, 1].flatMap((n) => [
+        span('BEGIN', { start_us: n * 100, fields: { 'db.query.text': 'BEGIN' } }),
+        span('INSERT orders', {
+            start_us: n * 100 + 10,
+            fields: { 'db.query.text': `insert into "t${n}" values (?)` },
+        }),
+        span('COMMIT', { start_us: n * 100 + 20, fields: { 'db.query.text': 'COMMIT' } }),
+    ]);
+    await open(page, api({ spans, logs: [] }));
+    await tab(page, /^SQL/).click();
+
+    await expect(page.getByText('6 queries')).toBeVisible();
+    await expect(page.getByRole('tabpanel').getByText(/ran more than once/)).toHaveCount(0);
+});
+
 test('the same SELECT three times in the work itself, as a check run per call, is pointed out too', async ({
     page,
 }) => {

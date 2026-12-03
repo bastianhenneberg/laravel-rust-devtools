@@ -24,6 +24,10 @@ function statement(span: Span): string | null {
     return typeof sql === 'string' && sql !== '' ? sql : null;
 }
 
+/** A transaction's beginning or end, by the first word the framework names its span with. */
+const boundary = (span: Span): Boundary | null =>
+    BOUNDARIES[span.name.trim().split(/\s/, 1)[0]?.toUpperCase() ?? ''] ?? null;
+
 export interface QueryRow {
     span: Span;
     statement: string | null;
@@ -66,7 +70,8 @@ export function queries(trace: Trace): Queries {
     const byParent = new Map<string, NPlusOne>();
     for (const span of spans) {
         const sql = statement(span);
-        if (sql === null) {
+        // Every transaction runs them: beginning and ending two is no statement run twice, as the history counts it too.
+        if (sql === null || boundary(span) !== null) {
             continue;
         }
         const group = byStatement.get(sql) ?? { statement: sql, spans: [], total_us: 0 };
@@ -85,19 +90,19 @@ export function queries(trace: Trace): Queries {
     let depth = 0;
     const rows = spans.map((span): QueryRow => {
         const sql = statement(span);
-        const boundary = BOUNDARIES[span.name.trim().split(/\s/, 1)[0]?.toUpperCase() ?? ''] ?? null;
-        if (boundary === 'commit' || boundary === 'rollback' || boundary === 'release') {
+        const ends = boundary(span);
+        if (ends === 'commit' || ends === 'rollback' || ends === 'release') {
             depth = Math.max(0, depth - 1);
         }
         const row = {
             span,
             statement: sql,
-            boundary,
+            boundary: ends,
             depth,
             runs: sql === null ? 1 : (byStatement.get(sql)?.spans.length ?? 1),
             slow: (span.duration_us ?? 0) >= SLOW_US,
         };
-        if (boundary === 'begin' || boundary === 'savepoint') {
+        if (ends === 'begin' || ends === 'savepoint') {
             depth += 1;
         }
         return row;

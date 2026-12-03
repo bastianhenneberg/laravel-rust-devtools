@@ -275,6 +275,7 @@ impl Trace {
         let mut statements: BTreeMap<&str, usize> = BTreeMap::new();
         for statement in queries
             .iter()
+            .filter(|query| !ends_or_begins_a_transaction(&query.name))
             .filter_map(|query| query.fields.get(QUERY_TEXT)?.as_str())
         {
             *statements.entry(statement).or_default() += 1;
@@ -294,6 +295,15 @@ impl Trace {
             warnings: self.logs.iter().filter(|log| log.level >= Level::Warn).count(),
         }
     }
+}
+
+/// Whether a query's span, which the framework names by its statement's first word, begins or ends
+/// a transaction or savepoint: a statement every transaction runs, not one the application repeats.
+fn ends_or_begins_a_transaction(name: &str) -> bool {
+    let word = name.split_whitespace().next().unwrap_or_default();
+    ["BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE"]
+        .iter()
+        .any(|boundary| boundary.eq_ignore_ascii_case(word))
 }
 
 /// What a list of traces shows about each, without its spans and log lines.
@@ -544,6 +554,47 @@ mod tests {
         assert_eq!(summary.repeated, 2);
         assert_eq!(summary.logs, 5);
         assert_eq!(summary.warnings, 3);
+    }
+
+    /// A transaction's statements are queries, but beginning and ending one twice is no statement
+    /// run more than once: the panel's SQL view counts them the same way.
+    #[test]
+    fn transactions_begun_and_ended_more_than_once_are_no_repeated_statement() {
+        let boundary = |name: &str, text: &str| {
+            let mut span = query(text);
+            name.clone_into(&mut span.name);
+            span
+        };
+        let mut spans = Vec::new();
+        for _ in 0..2 {
+            spans.extend([
+                boundary("BEGIN", "BEGIN"),
+                boundary("SAVEPOINT", "SAVEPOINT laravel_cursor"),
+                boundary("ROLLBACK", "ROLLBACK TO SAVEPOINT laravel_cursor"),
+                boundary("RELEASE", "RELEASE SAVEPOINT laravel_cursor"),
+                boundary("COMMIT", "COMMIT"),
+                boundary("rollback", "rollback"),
+            ]);
+        }
+        spans.push(query("select * from users where id = ?"));
+        let trace = Trace {
+            id: TraceId::generate(),
+            kind: TraceKind::Request,
+            name: "POST /orders".to_owned(),
+            started_at: UNIX_EPOCH,
+            duration: Duration::ZERO,
+            status: Some(200),
+            failed: false,
+            fields: Fields::new(),
+            spans,
+            logs: Vec::new(),
+            dropped: Dropped::default(),
+        };
+
+        let summary = trace.summary();
+
+        assert_eq!(summary.queries, 13);
+        assert_eq!(summary.repeated, 0);
     }
 
     /// A summary written before it counted repeated statements and warnings still reads, with none.

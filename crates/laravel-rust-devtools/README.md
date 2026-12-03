@@ -39,7 +39,9 @@ every process of the application shares. Add it to the application's `.gitignore
 
 Everywhere else the provider adds nothing: not in the application's tests, and not in a build
 without debug assertions, such as `cargo build --release` by default, which contains none of the
-developer tools. What decides is `debug-assertions`, not the profile's name: a profile that turns
+developer tools: no recording, no routes, no toolbar, no script. Only `DevtoolsConfig` stays, with
+the names of its settings, so that an application that sets them in `src/app.rs` builds either way.
+What decides is `debug-assertions`, not the profile's name: a profile that turns
 them on, release or not, compiles the developer tools in, and then only `APP_ENV=local` keeps them
 off.
 

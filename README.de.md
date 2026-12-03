@@ -40,7 +40,9 @@ dieses Verzeichnis. Es gehört in die `.gitignore` der Anwendung:
 
 Überall sonst fügt der Provider nichts hinzu: nicht in den Tests der Anwendung und nicht in einem
 Build ohne Debug-Assertions, wie ihn `cargo build --release` standardmäßig baut, der nichts von den
-DevTools enthält. Es entscheidet `debug-assertions`, nicht der Name des Profils: Ein Profil, das sie
+DevTools enthält: keine Aufzeichnung, keine Routen, keine Leiste, kein Skript. Nur `DevtoolsConfig`
+bleibt, mit den Namen ihrer Einstellungen, damit eine Anwendung, die sie in `src/app.rs` setzt, in
+beiden Builds baut. Es entscheidet `debug-assertions`, nicht der Name des Profils: Ein Profil, das sie
 einschaltet, ob Release oder nicht, kompiliert die DevTools ein. Dann hält sie nur noch
 `APP_ENV=local` aus.
 

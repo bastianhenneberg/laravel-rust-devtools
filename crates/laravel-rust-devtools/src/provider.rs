@@ -73,7 +73,8 @@ impl fmt::Debug for DevtoolsConfig {
 /// job and scheduled task into `storage/devtools`, which belongs in the application's
 /// `.gitignore`. Everywhere else, in its tests too, the provider adds nothing. A build without
 /// debug assertions, as Cargo's release profile is by default, has nothing of the developer tools
-/// compiled in. What decides is `debug-assertions`, not the profile's name.
+/// compiled in but [`DevtoolsConfig`], so that an application's configuration of it builds either
+/// way. What decides is `debug-assertions`, not the profile's name.
 ///
 /// Who sees them: a browser on the application's own machine, unless `DEVTOOLS_LOCAL=false`, and
 /// anyone else who entered `DEVTOOLS_KEY`; of those, only whom a [`DevtoolsGate`] lets in, if the

@@ -420,8 +420,9 @@ fn fit(trace: &mut Trace, max: usize) -> Result<Vec<u8>, StoreError> {
     let (spans, logs) = (std::mem::take(&mut trace.spans), std::mem::take(&mut trace.logs));
     let (all_spans, all_logs) = (spans.len(), logs.len());
 
-    // Each span and line is measured once. The trace without them is measured with the most it
-    // could count as dropped, and a line with room for its span to change.
+    // Each span and line is measured once, and every measure is at least what it ends up taking:
+    // the trace without them counts the most it could drop, each one counts its comma, and a line
+    // has room for its span to become `null`. So what is kept fits without measuring again.
     trace.dropped.spans = dropped.spans.saturating_add(all_spans);
     trace.dropped.logs = dropped.logs.saturating_add(all_logs);
     let mut room = size(trace, max)?.map_or(0, |bare| max - bare);
@@ -451,31 +452,13 @@ fn fit(trace: &mut Trace, max: usize) -> Result<Vec<u8>, StoreError> {
     trace.spans = spans;
     trace.logs = logs;
 
-    loop {
-        trace.spans.truncate(kept_spans);
-        trace.logs.truncate(kept_logs);
-        trace.dropped.spans = dropped.spans.saturating_add(all_spans - kept_spans);
-        trace.dropped.logs = dropped.logs.saturating_add(all_logs - kept_logs);
-        move_lines_to_kept_spans(trace, &parents);
-        let json = serde_json::to_vec(trace)?;
-        if json.len() <= max || (kept_spans == 0 && kept_logs == 0) {
-            return Ok(json);
-        }
-        // Measured short: the last of what happened goes too.
-        let last_span = kept_spans
-            .checked_sub(1)
-            .and_then(|n| trace.spans.get(n))
-            .map(|span| span.start);
-        let last_log = kept_logs
-            .checked_sub(1)
-            .and_then(|n| trace.logs.get(n))
-            .map(|log| log.at);
-        if last_span > last_log {
-            kept_spans -= 1;
-        } else {
-            kept_logs -= 1;
-        }
-    }
+    trace.spans.truncate(kept_spans);
+    trace.logs.truncate(kept_logs);
+    trace.dropped.spans = dropped.spans.saturating_add(all_spans - kept_spans);
+    trace.dropped.logs = dropped.logs.saturating_add(all_logs - kept_logs);
+    move_lines_to_kept_spans(trace, &parents);
+
+    Ok(serde_json::to_vec(trace)?)
 }
 
 /// Move each line in a span that was left out to the nearest kept span around it. A span starts
@@ -1007,6 +990,202 @@ mod tests {
         assert!(store.clear().is_err());
         assert_eq!(file_names(&directory), stuck);
         drop(store);
+    }
+
+    /// A small xorshift generator: the same seed gives the same traces on every run.
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, n: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            usize::try_from(self.0 % u64::try_from(n.max(1)).unwrap()).unwrap()
+        }
+
+        fn chance(&mut self, one_in: usize) -> bool {
+            self.below(one_in) == 0
+        }
+
+        fn time(&mut self, usual: u64) -> Duration {
+            if self.chance(6) {
+                Duration::from_micros(u64::try_from(self.below(usize::MAX)).unwrap())
+            } else {
+                Duration::from_micros(usual)
+            }
+        }
+
+        /// Fields with characters JSON escapes, so a byte takes up to six.
+        fn fields(&mut self) -> Fields {
+            (0..self.below(4))
+                .map(|n| {
+                    let len = if self.chance(10) {
+                        self.below(20_000)
+                    } else {
+                        self.below(200)
+                    };
+                    let text: String = (0..len).map(|k| ['"', '\u{1}', 'ü', 'a', 'a'][(k + n) % 5]).collect();
+                    (format!("f{n}"), text.into())
+                })
+                .collect()
+        }
+
+        /// A span index as a broken trace may hold one: none, itself, ahead, past the end.
+        fn index(&mut self, spans: usize) -> Option<usize> {
+            match self.below(8) {
+                0 => None,
+                1 => Some(usize::MAX),
+                2 => Some(self.below(spans + 5)),
+                _ => (spans > 0).then(|| self.below(spans)),
+            }
+        }
+
+        fn trace(&mut self, id: TraceId) -> Trace {
+            let mut random = trace(id, "random");
+            if self.chance(4) {
+                random.fields = self.fields();
+            }
+            let spans = self.below(300);
+            for n in 0..spans {
+                let parent = if self.chance(5) {
+                    self.index(spans)
+                } else {
+                    n.checked_sub(1 + self.below(3))
+                };
+                let start = self.time(u64::try_from(n).unwrap() * 10);
+                random.spans.push(SpanRecord {
+                    parent,
+                    kind: if self.chance(2) {
+                        SpanKind::Query
+                    } else {
+                        SpanKind::Other
+                    },
+                    name: "span".to_owned(),
+                    target: "app".to_owned(),
+                    start,
+                    duration: self.chance(9).then_some(Duration::MAX),
+                    failed: false,
+                    fields: self.fields(),
+                });
+            }
+            for n in 0..self.below(300) {
+                let at = self.time(u64::try_from(n).unwrap() * 10 + 5);
+                random.logs.push(LogRecord {
+                    at,
+                    level: Level::Info,
+                    target: "app".to_owned(),
+                    message: "line".to_owned(),
+                    span: self.index(spans),
+                    fields: self.fields(),
+                });
+            }
+            if self.chance(5) {
+                random.dropped = Dropped {
+                    spans: usize::MAX - self.below(3),
+                    logs: usize::MAX - self.below(3),
+                };
+            }
+            random
+        }
+    }
+
+    /// Random traces, broken ones too, against random limits: cutting ends, keeps the beginning
+    /// of the work within the limit, and counts what it left out.
+    #[test]
+    fn any_trace_is_cut_to_its_limit() {
+        let (finished, done) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut random = Random(0x9e37_79b9_7f4a_7c15);
+            for round in 0..100 {
+                let whole = random.trace(id(Duration::ZERO, round));
+                let max = match random.below(4) {
+                    0 => random.below(2_000),
+                    1 => random.below(64 * 1024),
+                    2 => random.below(2 * 1024 * 1024),
+                    _ => 0,
+                };
+                let mut cut = whole.clone();
+                let json = fit(&mut cut, max).unwrap();
+
+                assert_eq!(json, serde_json::to_vec(&cut).unwrap(), "round {round}");
+                if size(&whole, max).unwrap().is_some() {
+                    assert_eq!(cut, whole, "round {round}");
+                    continue;
+                }
+                assert!(
+                    json.len() <= max || (cut.spans.is_empty() && cut.logs.is_empty()),
+                    "round {round}: {} bytes of {max}",
+                    json.len()
+                );
+                assert_eq!(cut.spans, whole.spans[..cut.spans.len()], "round {round}");
+                assert!(
+                    cut.logs
+                        .iter()
+                        .zip(&whole.logs)
+                        .all(|(cut, whole)| (cut.at, &cut.fields) == (whole.at, &whole.fields)),
+                    "round {round}"
+                );
+                assert!(
+                    cut.logs
+                        .iter()
+                        .all(|log| log.span.is_none_or(|span| span < cut.spans.len())),
+                    "round {round}"
+                );
+                let left_out = |before: usize, all: usize, kept: usize| before.saturating_add(all - kept);
+                assert_eq!(
+                    cut.dropped,
+                    Dropped {
+                        spans: left_out(whole.dropped.spans, whole.spans.len(), cut.spans.len()),
+                        logs: left_out(whole.dropped.logs, whole.logs.len(), cut.logs.len()),
+                    },
+                    "round {round}"
+                );
+            }
+            let _ = finished.send(());
+        });
+        done.recv_timeout(Duration::from_secs(60)).unwrap();
+    }
+
+    /// Every limit, byte by byte: for spans alone, whose count of what was left out grows to three
+    /// digits, and for lines whose span is left out, turning `5` into `null`.
+    #[test]
+    fn the_limit_holds_to_the_byte() {
+        let span = |n: u64| SpanRecord {
+            parent: None,
+            kind: SpanKind::Query,
+            name: "span".to_owned(),
+            target: "app".to_owned(),
+            start: Duration::from_millis(1 + n),
+            duration: None,
+            failed: false,
+            fields: Fields::new(),
+        };
+        let line = |n: u64| LogRecord {
+            at: Duration::from_micros(n),
+            level: Level::Info,
+            target: "app".to_owned(),
+            message: "line".to_owned(),
+            span: Some(5),
+            fields: Fields::new(),
+        };
+        let mut spans = trace(id(Duration::ZERO, 1), "spans");
+        spans.spans = (0..300).map(span).collect();
+        let mut lines = trace(id(Duration::ZERO, 2), "lines");
+        lines.spans = (0..30).map(span).collect();
+        lines.logs = (0..30).map(line).collect();
+
+        for small in [spans, lines] {
+            for max in 0..=4_000 {
+                let mut cut = small.clone();
+                let json = fit(&mut cut, max).unwrap();
+                assert!(
+                    json.len() <= max || (cut.spans.is_empty() && cut.logs.is_empty()),
+                    "{}: {} bytes of {max}",
+                    small.name,
+                    json.len()
+                );
+            }
+        }
     }
 
     #[test]

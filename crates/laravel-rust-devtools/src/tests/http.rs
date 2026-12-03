@@ -1431,3 +1431,34 @@ async fn a_trace_too_large_for_its_file_sums_up_as_the_history_lists_it() {
     let summary = app.get(format!("/_devtools/api/traces/{}/summary", large.id)).await;
     assert_eq!(summary.json(), listed);
 }
+
+/// Over plain HTTP, and from older browsers, no `Sec-Fetch-Site` says a request is the page's own:
+/// clearing then needs the token the panel sends, the `XSRF-TOKEN` cookie the application's pages
+/// set, URL-decoded.
+#[tokio::test]
+async fn clearing_without_the_browser_s_word_needs_the_xsrf_token() {
+    let root = root("clear-token");
+    let app = local(&root);
+    seed(&root);
+    let page = app.get("/page").await;
+    let cookie = page
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .find_map(|value| value.to_str().ok()?.strip_prefix("XSRF-TOKEN="))
+        .and_then(|value| value.split(';').next())
+        .unwrap();
+    let token = cookie.replace("%3D", "=").replace("%2B", "+").replace("%2F", "/");
+    let clear = || {
+        app.delete("/_devtools/api/traces")
+            .with_cookies_from(&page)
+            .header("sec-fetch-site", "same-site")
+    };
+
+    clear().await.assert_status(419);
+    clear().header("x-xsrf-token", "forged").await.assert_status(419);
+    assert_eq!(names(&app.get("/_devtools/api/traces").await).len(), 3);
+
+    clear().header("x-xsrf-token", &token).await.assert_no_content();
+    assert_eq!(names(&app.get("/_devtools/api/traces").await), Vec::<String>::new());
+}

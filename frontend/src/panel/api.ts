@@ -50,6 +50,35 @@ export async function list(): Promise<TraceSummary[] | Failure> {
     }
 }
 
+/** A whole trace as `/_devtools/api/traces/{id}` gives it, before `checked` looked at it. */
+export type RawTrace = Record<string, unknown>;
+
+/** One whole trace, or why it isn't there: gone from the history, or anything else that went wrong. */
+export async function load(id: string, signal: AbortSignal): Promise<RawTrace | 'missing' | 'failed'> {
+    let response: Response;
+    try {
+        response = await fetch(`${API}/${encodeURIComponent(id)}`, {
+            headers: { accept: 'application/json' },
+            signal,
+        });
+    } catch {
+        return 'failed';
+    }
+    // A trace cleared since, or a browser no longer let in: the list says which.
+    if (response.status === 404) {
+        return 'missing';
+    }
+    if (!response.ok || !response.headers.get('content-type')?.startsWith('application/json')) {
+        return 'failed';
+    }
+    try {
+        const trace: unknown = await response.json();
+        return trace !== null && typeof trace === 'object' && !Array.isArray(trace) ? (trace as RawTrace) : 'failed';
+    } catch {
+        return 'failed';
+    }
+}
+
 /** The CSRF token the application put in its `XSRF-TOKEN` cookie. */
 function token(): string {
     const cookie = document.cookie.split('; ').find((part) => part.startsWith('XSRF-TOKEN='));

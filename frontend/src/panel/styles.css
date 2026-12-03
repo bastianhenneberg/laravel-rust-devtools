@@ -23,6 +23,11 @@
     --success: oklch(0.527 0.154 150.069);
     --warning: oklch(0.555 0.163 48.998);
     --info: oklch(0.5 0.134 242.749);
+    --chart-1: oklch(0.546 0.245 262.881);
+    --chart-2: oklch(0.6 0.118 184.704);
+    --chart-3: oklch(0.666 0.179 58.318);
+    --chart-4: oklch(0.558 0.288 302.321);
+    --chart-5: oklch(0.592 0.249 0.584);
     --border: oklch(0.922 0 0);
     --input: oklch(0.922 0 0);
     --ring: oklch(0.708 0 0);
@@ -47,6 +52,11 @@
     --success: oklch(0.792 0.209 151.711);
     --warning: oklch(0.828 0.189 84.429);
     --info: oklch(0.746 0.16 232.661);
+    --chart-1: oklch(0.623 0.214 259.815);
+    --chart-2: oklch(0.696 0.17 162.48);
+    --chart-3: oklch(0.769 0.188 70.08);
+    --chart-4: oklch(0.627 0.265 303.9);
+    --chart-5: oklch(0.718 0.202 349.761);
     --border: oklch(1 0 0 / 10%);
     --input: oklch(1 0 0 / 15%);
     --ring: oklch(0.556 0 0);
@@ -77,6 +87,11 @@
     --color-success: var(--success);
     --color-warning: var(--warning);
     --color-info: var(--info);
+    --color-chart-1: var(--chart-1);
+    --color-chart-2: var(--chart-2);
+    --color-chart-3: var(--chart-3);
+    --color-chart-4: var(--chart-4);
+    --color-chart-5: var(--chart-5);
     --color-border: var(--border);
     --color-input: var(--input);
     --color-ring: var(--ring);

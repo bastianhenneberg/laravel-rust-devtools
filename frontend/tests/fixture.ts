@@ -61,6 +61,8 @@ export interface History {
     deletes: Record<string, string>[];
     /** How often the list was asked for. */
     asked: number;
+    /** Whole traces by ID, as `/_devtools/api/traces/{id}` gives them; a number answers with that status. */
+    whole: Record<string, unknown>;
 }
 
 /** A listed trace with `id`, the rest as a quiet request unless `change` says otherwise. */
@@ -82,7 +84,41 @@ export function listed(id: string, change: Partial<Listed> = {}): Listed {
 }
 
 export function history(traces: Listed[] = []): History {
-    return { traces, denied: false, failing: false, deletes: [], asked: 0 };
+    return { traces, denied: false, failing: false, deletes: [], asked: 0, whole: {} };
+}
+
+/** A whole trace for `summary`, with `spans`, `logs` and whatever `change` says. */
+export function whole(summary: Listed, change: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+        id: summary.id,
+        kind: summary.kind,
+        name: summary.name,
+        started_at_ms: summary.started_at_ms,
+        duration_us: summary.duration_us,
+        status: summary.status,
+        failed: summary.failed,
+        fields: {},
+        spans: [],
+        logs: [],
+        dropped: { spans: 0, logs: 0 },
+        ...change,
+    };
+}
+
+/** A span as a trace holds it, a quiet query at the start unless `change` says otherwise. */
+export function span(name: string, change: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+        parent: null,
+        kind: 'query',
+        name,
+        target: 'laravel::db',
+        start_us: 0,
+        duration_us: 1_000,
+        open: false,
+        failed: false,
+        fields: {},
+        ...change,
+    };
 }
 
 /** A page of the application that the launcher's script ends, as the toolbar adds it. */
@@ -210,6 +246,13 @@ async function panel(route: Route, path: string, api: History): Promise<boolean>
         api.deletes.push(await request.allHeaders());
         api.traces = [];
         await route.fulfill({ status: 204 });
+    } else if (path.startsWith('/_devtools/api/traces/') && request.method() === 'GET') {
+        const found = api.whole[decodeURIComponent(path.slice('/_devtools/api/traces/'.length))];
+        await (found === undefined
+            ? route.fulfill({ status: 404, body: 'Not Found', contentType: 'text/html' })
+            : typeof found === 'number'
+              ? route.fulfill({ status: found, body: 'Server Error', contentType: 'text/html' })
+              : route.fulfill({ body: JSON.stringify(found), contentType: 'application/json' }));
     } else if (path === '/_devtools/api/traces') {
         api.asked += 1;
         await route.fulfill({ body: JSON.stringify(api.traces), contentType: 'application/json' });

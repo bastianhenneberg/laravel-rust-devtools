@@ -23,6 +23,13 @@ All notable changes to this project are documented here. The format follows
   response and every five seconds while it is open, and clears the history after asking, with the
   application's `XSRF-TOKEN`. Whom the developer tools no longer let in is told so, with the way
   to log in again.
+- A trace in the panel: an overview of what ran and what was logged, by kind and level, what the
+  trace left out, open spans and the work's own fields; and a timeline of its spans on one time axis,
+  nested in the span around each, coloured and named by kind, open ones dashed, with its log lines as
+  marks. A span shows its kind, target, start, duration, the span around it, its fields and the lines
+  written in it. A trace file the panel can't trust is shown anyway: an index that points nowhere it
+  may is counted and read as the work's own, and a value is shown as text, at most 4 096 characters
+  and four levels deep. The timeline draws the collector's limit of 1 000 spans without paging.
 - `GET /_devtools/api/traces/{id}/summary`, a trace's summary, which the pill now reads instead of
   the whole trace. Summaries count the log lines at `warn` or above (`warnings`) and the statements
   that ran more than once (`repeated`); a summary stored before reads with none.

@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { useSettings, type Theme } from './settings';
 import { TEXTS, type Lang } from './texts';
 import { HistoryList } from './views/HistoryList';
-import { TraceView } from './views/TraceView';
+import { TraceView, type View } from './views/TraceView';
 
 const THEMES = [
     { value: 'system', icon: MonitorIcon },
@@ -26,6 +26,7 @@ export function App() {
     const [chosen, setChosen] = useState<{ id: string; seen: number } | null>(null);
     // A narrow panel shows the list or one trace; a wide one both side by side.
     const [reading, setReading] = useState(false);
+    const [view, setView] = useState<View>('overview');
 
     // The pill's newest trace is selected until one is chosen in the list, and again with the next.
     const selected =
@@ -96,7 +97,7 @@ export function App() {
                         <AlertDescription>
                             <p>{texts.deniedHint}</p>
                             {/* The login page sends the browser back to the application's start, so it opens on top. */}
-                            <Button asChild variant="link" className="h-auto p-0">
+                            <Button asChild variant="link" className="h-auto p-0 underline">
                                 <a href="/_devtools/login" target="_top">
                                     {texts.login}
                                 </a>
@@ -134,10 +135,18 @@ export function App() {
                             }}
                         />
                     </div>
-                    <div className={cn('min-h-0 flex-1 overflow-auto', !(reading && trace) && 'max-md:hidden')}>
+                    <div
+                        className={cn(
+                            'flex min-h-0 flex-1 flex-col overflow-auto',
+                            !(reading && trace) && 'max-md:hidden',
+                        )}
+                    >
                         {trace ? (
                             <TraceView
-                                trace={trace}
+                                key={trace.id}
+                                summary={trace}
+                                view={view}
+                                show={setView}
                                 texts={texts}
                                 lang={settings.lang}
                                 back={() => setReading(false)}

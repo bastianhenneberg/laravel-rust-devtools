@@ -1,4 +1,5 @@
 import type { TraceKind } from './api';
+import type { Level, SpanKind } from './trace';
 
 /** Every text the panel shows or reads out, in German and English. */
 export interface Texts {
@@ -37,6 +38,40 @@ export interface Texts {
     warnings: (count: number) => string;
     repeated: (count: number) => string;
     started: string;
+    views: string;
+    overview: string;
+    timeline: string;
+    loading: string;
+    missing: string;
+    loadFailed: string;
+    spanKind: Record<SpanKind, string>;
+    spanKinds: (kind: SpanKind, count: number) => string;
+    level: Record<Level, string>;
+    ran: string;
+    nothingRan: string;
+    written: string;
+    nothingWritten: string;
+    leftOut: (spans: number, logs: number) => string;
+    stillOpen: (count: number) => string;
+    broken: (count: number) => string;
+    workFields: string;
+    fields: string;
+    noFields: string;
+    logs: string;
+    openSpan: string;
+    spanLabel: (name: string, kind: string, start: string, duration: string) => string;
+    details: string;
+    closeDetails: string;
+    kindLabel: string;
+    target: string;
+    startedAfter: string;
+    parent: string;
+    workItself: string;
+    open: string;
+    openHint: string;
+    failedSpan: string;
+    linesHere: string;
+    shortened: (count: number) => string;
 }
 
 export type Lang = 'de' | 'en';
@@ -94,6 +129,62 @@ export const TEXTS: Record<Lang, Texts> = {
         warnings: (count) => `${count} ${count === 1 ? 'log line' : 'log lines'} at warn or above`,
         repeated: (count) => `${count} ${count === 1 ? 'query' : 'queries'} ran more than once`,
         started: 'Started',
+        views: 'Views of the trace',
+        overview: 'Overview',
+        timeline: 'Timeline',
+        loading: 'Loading the trace…',
+        missing: 'This trace is no longer in the history.',
+        loadFailed: 'The trace couldn’t be loaded.',
+        spanKind: {
+            query: 'Query',
+            cache: 'Cache',
+            redis: 'Redis',
+            http: 'Outgoing HTTP',
+            mail: 'Mail',
+            sms: 'SMS',
+            work: 'Nested work',
+            other: 'Other',
+        },
+        spanKinds: (kind, count) =>
+            ({
+                query: `${count} ${count === 1 ? 'query' : 'queries'}`,
+                cache: `${count} cache ${count === 1 ? 'operation' : 'operations'}`,
+                redis: `${count} Redis ${count === 1 ? 'command' : 'commands'}`,
+                http: `${count} outgoing HTTP ${count === 1 ? 'request' : 'requests'}`,
+                mail: `${count} ${count === 1 ? 'mail' : 'mails'}`,
+                sms: `${count} SMS`,
+                work: `${count} nested ${count === 1 ? 'unit' : 'units'} of work`,
+                other: `${count} other ${count === 1 ? 'span' : 'spans'}`,
+            })[kind],
+        level: { debug: 'Debug', info: 'Info', warn: 'Warning', error: 'Error' },
+        ran: 'What ran',
+        nothingRan: 'No span was recorded inside the work.',
+        written: 'What was logged',
+        nothingWritten: 'No log line was written.',
+        leftOut: (spans, logs) =>
+            `To stay within its limits, the trace left out ${spans} ${spans === 1 ? 'span' : 'spans'} and ${logs} log ${logs === 1 ? 'line' : 'lines'}.`,
+        stillOpen: (count) =>
+            `${count} ${count === 1 ? 'span was' : 'spans were'} still open when the work ended: ${count === 1 ? 'its' : 'their'} duration runs only until ${count === 1 ? 'it was' : 'they were'} last left.`,
+        broken: (count) =>
+            `${count} ${count === 1 ? 'reference' : 'references'} in this trace pointed to no span before ${count === 1 ? 'it' : 'them'}; what ${count === 1 ? 'it' : 'they'} belonged to is shown as part of the work itself.`,
+        workFields: 'Fields of the work',
+        fields: 'Fields',
+        noFields: 'No fields.',
+        logs: 'Log lines',
+        openSpan: 'still open',
+        spanLabel: (name, kind, start, duration) => `${name}, ${kind}, after ${start}, ${duration}`,
+        details: 'Span',
+        closeDetails: 'Close the span',
+        kindLabel: 'Kind',
+        target: 'Target',
+        startedAfter: 'Started after',
+        parent: 'Inside',
+        workItself: 'The work itself',
+        open: 'Still open',
+        openHint: 'The span was still open when the work ended; its duration runs only until it was last left.',
+        failedSpan: 'Ended in an error',
+        linesHere: 'Log lines in this span',
+        shortened: (count) => `… ${count} more characters`,
     },
     de: {
         title: 'Entwicklerwerkzeuge',
@@ -147,5 +238,61 @@ export const TEXTS: Record<Lang, Texts> = {
         warnings: (count) => `${count} ${count === 1 ? 'Log-Zeile' : 'Log-Zeilen'} ab warn`,
         repeated: (count) => `${count} ${count === 1 ? 'Abfrage' : 'Abfragen'} mehrfach ausgeführt`,
         started: 'Gestartet',
+        views: 'Ansichten des Traces',
+        overview: 'Übersicht',
+        timeline: 'Zeitleiste',
+        loading: 'Der Trace wird geladen …',
+        missing: 'Dieser Trace ist nicht mehr im Verlauf.',
+        loadFailed: 'Der Trace ließ sich nicht laden.',
+        spanKind: {
+            query: 'Abfrage',
+            cache: 'Cache',
+            redis: 'Redis',
+            http: 'Ausgehendes HTTP',
+            mail: 'Mail',
+            sms: 'SMS',
+            work: 'Eingebettete Arbeit',
+            other: 'Sonstiges',
+        },
+        spanKinds: (kind, count) =>
+            ({
+                query: `${count} ${count === 1 ? 'Abfrage' : 'Abfragen'}`,
+                cache: `${count} ${count === 1 ? 'Cache-Zugriff' : 'Cache-Zugriffe'}`,
+                redis: `${count} Redis-${count === 1 ? 'Befehl' : 'Befehle'}`,
+                http: `${count} ${count === 1 ? 'ausgehende HTTP-Anfrage' : 'ausgehende HTTP-Anfragen'}`,
+                mail: `${count} ${count === 1 ? 'Mail' : 'Mails'}`,
+                sms: `${count} SMS`,
+                work: `${count} ${count === 1 ? 'eingebettete Arbeit' : 'eingebettete Arbeiten'}`,
+                other: `${count} ${count === 1 ? 'sonstiger Span' : 'sonstige Spans'}`,
+            })[kind],
+        level: { debug: 'Debug', info: 'Info', warn: 'Warnung', error: 'Fehler' },
+        ran: 'Was lief',
+        nothingRan: 'In der Arbeit wurde kein Span aufgezeichnet.',
+        written: 'Was geloggt wurde',
+        nothingWritten: 'Es wurde keine Log-Zeile geschrieben.',
+        leftOut: (spans, logs) =>
+            `Um in seinen Grenzen zu bleiben, ließ der Trace ${spans} ${spans === 1 ? 'Span' : 'Spans'} und ${logs} ${logs === 1 ? 'Log-Zeile' : 'Log-Zeilen'} aus.`,
+        stillOpen: (count) =>
+            `${count} ${count === 1 ? 'Span war' : 'Spans waren'} noch offen, als die Arbeit endete: Die Dauer reicht nur bis zum letzten Verlassen.`,
+        broken: (count) =>
+            `${count} ${count === 1 ? 'Verweis' : 'Verweise'} in diesem Trace ${count === 1 ? 'zeigte' : 'zeigten'} auf keinen früheren Span; was dazugehörte, steht bei der Arbeit selbst.`,
+        workFields: 'Felder der Arbeit',
+        fields: 'Felder',
+        noFields: 'Keine Felder.',
+        logs: 'Log-Zeilen',
+        openSpan: 'noch offen',
+        spanLabel: (name, kind, start, duration) => `${name}, ${kind}, nach ${start}, ${duration}`,
+        details: 'Span',
+        closeDetails: 'Span schließen',
+        kindLabel: 'Art',
+        target: 'Target',
+        startedAfter: 'Gestartet nach',
+        parent: 'Innerhalb von',
+        workItself: 'Der Arbeit selbst',
+        open: 'Noch offen',
+        openHint: 'Der Span war noch offen, als die Arbeit endete; seine Dauer reicht nur bis zum letzten Verlassen.',
+        failedSpan: 'Endete mit einem Fehler',
+        linesHere: 'Log-Zeilen in diesem Span',
+        shortened: (count) => `… ${count} weitere Zeichen`,
     },
 };

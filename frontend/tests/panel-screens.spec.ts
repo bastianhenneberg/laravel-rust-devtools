@@ -1,5 +1,5 @@
 import { test } from '@playwright/test';
-import { history, html, listed, ORIGIN, serve, servePanel } from './fixture';
+import { history, html, listed, ORIGIN, serve, servePanel, span, whole } from './fixture';
 
 // For the eye: the screenshots land in test-results/screens.
 const SCREENS = [
@@ -26,6 +26,49 @@ const TRACES = [
     listed('c8', { name: 'DELETE /customers/42', status: 500, failed: true, warnings: 1, started_at_ms: minutes(14) }),
 ];
 
+const STORE = TRACES[2]!;
+const STORE_SPANS = [
+    span('validate', { kind: 'other', target: 'shop::orders', start_us: 800, duration_us: 1_900 }),
+    span('BEGIN', { start_us: 3_000, duration_us: 300 }),
+    span('INSERT orders', {
+        start_us: 3_400,
+        duration_us: 2_100,
+        fields: {
+            'db.query.text': 'insert into "orders" ("customer_id", "total") values ($1, $2)',
+            'db.response.returned_rows': 1,
+        },
+    }),
+    span('SELECT customers', { start_us: 5_800, duration_us: 1_200, failed: true }),
+    span('COMMIT', { start_us: 7_200, duration_us: 400 }),
+    span('cache forget', { kind: 'cache', target: 'laravel::cache', start_us: 7_900, duration_us: 150 }),
+    span('mail OrderPlaced', { kind: 'mail', target: 'laravel::mail', start_us: 8_200, duration_us: 3_400 }),
+    span('render', { parent: 6, kind: 'other', target: 'shop::mail', start_us: 8_400, duration_us: 2_600 }),
+    span('POST api.payments.test/charges', {
+        kind: 'http',
+        target: 'laravel::http',
+        start_us: 11_900,
+        duration_us: 5_000,
+        open: true,
+    }),
+];
+const STORE_TRACE = whole(STORE, {
+    duration_us: 18_400,
+    fields: { route: '/orders', 'http.request.header.cookie': '[masked]' },
+    spans: STORE_SPANS,
+    logs: [
+        {
+            at_us: 2_600,
+            level: 'warn',
+            target: 'shop::orders',
+            message: 'the address could not be verified',
+            span: 0,
+            fields: {},
+        },
+        { at_us: 9_000, level: 'info', target: 'shop::mail', message: 'mail queued', span: 7, fields: {} },
+    ],
+    dropped: { spans: 0, logs: 0 },
+});
+
 for (const screen of SCREENS) {
     for (const lang of ['de', 'en']) {
         for (const colorScheme of ['light', 'dark'] as const) {
@@ -43,13 +86,22 @@ for (const screen of SCREENS) {
 
             test(`panel ${shot}`, async ({ browser }) => {
                 const { context, page } = await open(browser);
-                await servePanel(page, history(structuredClone(TRACES)));
+                const api = history(structuredClone(TRACES));
+                api.whole[STORE.id] = STORE_TRACE;
+                await servePanel(page, api);
                 await page.goto(`${ORIGIN}/_devtools?lang=${lang}`);
                 await page.getByRole('listitem').first().waitFor();
                 await page.screenshot({ path: `test-results/screens/panel-${shot}.png`, animations: 'disabled' });
                 await page.getByRole('listitem').nth(2).getByRole('button').click();
-                await page.getByRole('heading', { level: 2 }).waitFor();
+                await page.getByRole('tab').first().waitFor();
                 await page.screenshot({ path: `test-results/screens/trace-${shot}.png`, animations: 'disabled' });
+                await page.getByRole('tab').nth(1).click();
+                const timeline = page.locator('ol').last().getByRole('button');
+                await timeline.first().waitFor();
+                await page.screenshot({ path: `test-results/screens/timeline-${shot}.png`, animations: 'disabled' });
+                await timeline.nth(2).click();
+                await page.getByRole('heading', { level: 3 }).waitFor();
+                await page.screenshot({ path: `test-results/screens/span-${shot}.png`, animations: 'disabled' });
                 await context.close();
             });
 
@@ -63,7 +115,10 @@ for (const screen of SCREENS) {
                         ),
                     },
                     traces: { [PAGE]: { name: 'GET /orders', queries: ['select a', 'select a', 'select b'] } },
-                    history: history(structuredClone(TRACES)),
+                    history: {
+                        ...history(structuredClone(TRACES)),
+                        whole: { [PAGE]: whole(TRACES[0]!, { spans: STORE_SPANS.slice(1, 6) }) },
+                    },
                 });
                 await page.goto(`${ORIGIN}/orders`);
                 await page.locator('laravel-rust-devtools .logo').click();

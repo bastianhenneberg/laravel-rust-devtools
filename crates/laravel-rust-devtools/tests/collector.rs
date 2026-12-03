@@ -331,6 +331,34 @@ fn a_request_whose_client_left_takes_the_status_of_its_line() {
     assert_eq!(trace.status, Some(499));
 }
 
+#[test]
+fn a_collector_added_twice_as_clones_records_two_whole_traces() {
+    let store = Arc::new(MemoryStore::new(10));
+    let collector = Collector::new(Arc::clone(&store));
+    let subscriber = tracing_subscriber::registry().with(collector.clone()).with(collector);
+    let _recording = tracing::subscriber::set_default(subscriber);
+
+    let request = tracing::info_span!(target: "laravel::request", "request", method = "GET", path = "/twice");
+    request.in_scope(|| {
+        tracing::info_span!(target: "laravel::db", "query").in_scope(|| {});
+        tracing::warn!(target: "laravel::queue", "hello");
+    });
+    drop(request);
+
+    let traces: Vec<Trace> = store
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|summary| store.get(summary.id).unwrap().unwrap())
+        .collect();
+    assert_eq!(traces.len(), 2);
+    for trace in &traces {
+        assert_eq!(trace.name, "GET /twice");
+        assert_eq!(names(trace), ["query"], "{trace:#?}");
+        assert_eq!(trace.logs.len(), 1, "{trace:#?}");
+    }
+}
+
 #[laravel::test(app = create)]
 async fn work_outside_a_unit_of_work_is_not_recorded(_app: Application) -> laravel::Result<()> {
     let (store, _recording) = recording(Limits::default());

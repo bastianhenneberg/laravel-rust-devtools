@@ -136,9 +136,11 @@ impl Limits {
 ///   [`with_crates`](Self::with_crates).
 ///
 /// What a mail, SMS or broadcast says stays out: the framework's `log` mailer writes each mail's
-/// recipients, subject and text, and the trace keeps only its ID. What an error says is recorded
-/// as `[masked]` too, unless turned on with [`with_error_text`](Self::with_error_text): a trace
-/// keeps an error's kind, where it was raised and when.
+/// recipients, subject and text, and the trace keeps only its ID. What the framework's errors say
+/// is recorded as `[masked]` too, unless turned on with [`with_error_text`](Self::with_error_text):
+/// a trace keeps an error's kind, where it was raised and when. In the application's own lines,
+/// only a field named `error` is masked: an error's text in a message, or in a field named
+/// otherwise, is recorded as written.
 ///
 /// Fields whose name suggests a secret, such as `password`, `x-api-key` or `session_id`, are
 /// recorded as `[masked]`. Masking goes by name: a secret in a log line's message, or in the value
@@ -153,10 +155,10 @@ impl Limits {
 ///     logging.layer(Collector::new(Arc::new(MemoryStore::new(100))));
 /// });
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Collector {
     /// Tells this collector's places in a span's extensions from another's: an application may
-    /// add more than one.
+    /// add more than one, or a clone of the same.
     id: u64,
     store: Arc<dyn Store>,
     limits: Limits,
@@ -181,10 +183,8 @@ impl Collector {
     /// ```
     #[must_use]
     pub fn new(store: impl Store + 'static) -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-
         Self {
-            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            id: next_id(),
             store: Arc::new(store),
             limits: Limits::default(),
             crates: Vec::new(),
@@ -240,7 +240,9 @@ impl Collector {
     /// recipient a mail provider refused, a Redis command's arguments. So by default a trace keeps
     /// what kind of error it was, where it was raised and when, and records its text as
     /// `[masked]`: a reported error's message and causes, the text of a job that will be retried,
-    /// and every field named `error`. Turned on, everyone who can read the traces sees those
+    /// why a JSON-LD schema was left out of a page's head, and every field named `error`. Where an
+    /// error was raised is where it was built, which for an error the framework builds is in the
+    /// framework: the trace's spans lead back to the application's code. Turned on, everyone who can read the traces sees those
     /// texts, through the toolbar and through the MCP server alike.
     ///
     /// ```
@@ -264,6 +266,8 @@ impl Collector {
             (COOKIE, false) => &["error", "header"],
             (COOKIE, true) => &["header"],
             (ERRORS, false) => &["error", "causes"],
+            // A JSON-LD schema that couldn't serialize quotes the serializer's error.
+            (HEAD, false) => &["error", "problem"],
             (_, false) => &["error"],
             (_, true) => &[],
         }
@@ -302,6 +306,26 @@ impl Collector {
     }
 }
 
+/// A clone records into the same store, and is told from the original in a span's extensions:
+/// added as two layers, both record each trace whole.
+impl Clone for Collector {
+    fn clone(&self) -> Self {
+        Self {
+            id: next_id(),
+            store: Arc::clone(&self.store),
+            limits: self.limits,
+            crates: self.crates.clone(),
+            error_text: self.error_text,
+        }
+    }
+}
+
+fn next_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 /// Whether a library's lines carry values: SQL with its literals, a mail's SMTP conversation, or
 /// an S3 object's key (`aws_smithy_runtime` logs the endpoint parameters, which hold it).
 ///
@@ -336,9 +360,11 @@ const TICK: &str = "laravel::tick";
 const UNTRACED: &str = "laravel::untraced";
 
 // The targets and the one message whose error text a trace masks: the framework writes every other
-// error's text in a field named `error`.
+// error's text in a field named `error`. Read from laravel-rust 0.1.4's sources: a later version
+// may write an error's text elsewhere, and its tests in `error_text.rs` are the check.
 const ERRORS: &str = "laravel::errors";
 const COOKIE: &str = "laravel::cookie";
+const HEAD: &str = "laravel::head";
 const RETRIED: &str = "The job failed and will be retried: ";
 
 /// Mail and SMS lines keep which message it was, never what it says or to whom. A failed mailer's

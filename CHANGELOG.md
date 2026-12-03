@@ -15,8 +15,10 @@ All notable changes to this project are documented here. The format follows
   Cargo downloaded unless they are named with `Collector::with_crates`. Libraries whose lines
   carry values (`sqlx`, `sqlx_*`, `lettre`, `aws_smithy_runtime`) stay out in any build, also
   when vendored or named. A mail's, SMS's or broadcast's content stays out.
-- What an error says is recorded as `[masked]` by default, since it can quote a response body or
-  a recipient: a trace keeps the error's kind, where it was raised and when.
-  `Collector::with_error_text` records the text while looking for a bug.
+- What the framework's errors say, and every field named `error`, is recorded as `[masked]` by
+  default, since it can quote a response body or a recipient: a trace keeps the error's kind,
+  where it was raised and when. The places an error's text is masked are those of Laravel for
+  Rust 0.1.4. `Collector::with_error_text` records the text while looking for a bug. In the
+  application's own lines, an error's text outside a field named `error` is recorded as written.
 - `Store`, where finished traces are kept, and `MemoryStore`, which keeps the most recent ones in
   memory.

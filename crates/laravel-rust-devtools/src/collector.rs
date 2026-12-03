@@ -17,15 +17,8 @@ use crate::trace::{Dropped, Fields, Level, LogRecord, SpanKind, SpanRecord, Trac
 
 /// How much one [`Trace`] may hold, so a runaway loop can't fill the memory. What doesn't fit is
 /// counted in [`Trace::dropped`].
-///
-/// ```
-/// use laravel_rust_devtools::Limits;
-///
-/// let limits = Limits::default().with_spans(5_000).with_logs(1_000);
-/// assert_eq!(limits.spans(), 5_000);
-/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Limits {
+pub(crate) struct Limits {
     spans: usize,
     logs: usize,
     value_len: usize,
@@ -44,71 +37,47 @@ impl Default for Limits {
 
 impl Limits {
     /// Keep at most `spans` spans per trace.
-    ///
-    /// ```
-    /// # use laravel_rust_devtools::Limits;
-    /// assert_eq!(Limits::default().with_spans(10).spans(), 10);
-    /// ```
     #[must_use]
-    pub fn with_spans(mut self, spans: usize) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_spans(mut self, spans: usize) -> Self {
         self.spans = spans;
         self
     }
 
     /// Keep at most `logs` log lines per trace.
-    ///
-    /// ```
-    /// # use laravel_rust_devtools::Limits;
-    /// assert_eq!(Limits::default().with_logs(10).logs(), 10);
-    /// ```
     #[must_use]
-    pub fn with_logs(mut self, logs: usize) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_logs(mut self, logs: usize) -> Self {
         self.logs = logs;
         self
     }
 
     /// Cut a field's text after `bytes` bytes, at a character boundary.
-    ///
-    /// ```
-    /// # use laravel_rust_devtools::Limits;
-    /// assert_eq!(Limits::default().with_value_len(256).value_len(), 256);
-    /// ```
     #[must_use]
-    pub fn with_value_len(mut self, bytes: usize) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_value_len(mut self, bytes: usize) -> Self {
         self.value_len = bytes;
         self
     }
 
     /// The most spans a trace keeps.
-    ///
-    /// ```
-    /// # use laravel_rust_devtools::Limits;
-    /// assert_eq!(Limits::default().spans(), 1_000);
-    /// ```
     #[must_use]
-    pub fn spans(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn spans(&self) -> usize {
         self.spans
     }
 
     /// The most log lines a trace keeps.
-    ///
-    /// ```
-    /// # use laravel_rust_devtools::Limits;
-    /// assert_eq!(Limits::default().logs(), 500);
-    /// ```
     #[must_use]
-    pub fn logs(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn logs(&self) -> usize {
         self.logs
     }
 
     /// The longest field text a trace keeps, in bytes.
-    ///
-    /// ```
-    /// # use laravel_rust_devtools::Limits;
-    /// assert_eq!(Limits::default().value_len(), 4 * 1024);
-    /// ```
     #[must_use]
-    pub fn value_len(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn value_len(&self) -> usize {
         self.value_len
     }
 }
@@ -145,18 +114,8 @@ impl Limits {
 /// Fields whose name suggests a secret, such as `password`, `x-api-key` or `session_id`, are
 /// recorded as `[masked]`. Masking goes by name: a secret in a log line's message, or in the value
 /// of a field with an ordinary name, is recorded as it was written.
-///
-/// ```no_run
-/// use std::sync::Arc;
-///
-/// use laravel_rust_devtools::{Collector, MemoryStore};
-///
-/// laravel::Application::configure().with_logging(|logging, _| {
-///     logging.layer(Collector::new(Arc::new(MemoryStore::new(100))));
-/// });
-/// ```
 #[derive(Debug)]
-pub struct Collector {
+pub(crate) struct Collector {
     /// Tells this collector's places in a span's extensions from another's: an application may
     /// add more than one, or a clone of the same.
     id: u64,
@@ -171,18 +130,9 @@ impl Collector {
     ///
     /// To read the traces while the collector records them, pass an `Arc` of the store and keep a
     /// clone.
-    ///
-    /// ```
-    /// use std::sync::Arc;
-    ///
-    /// use laravel_rust_devtools::{Collector, MemoryStore, Store};
-    ///
-    /// let store = Arc::new(MemoryStore::new(100));
-    /// let collector = Collector::new(store.clone());
-    /// # let _ = (collector, store.list());
-    /// ```
     #[must_use]
-    pub fn new(store: impl Store + 'static) -> Self {
+    #[cfg(test)]
+    pub(crate) fn new(store: impl Store + 'static) -> Self {
         Self::shared(Arc::new(store))
     }
 
@@ -198,17 +148,9 @@ impl Collector {
     }
 
     /// Record within `limits` instead of the default ones.
-    ///
-    /// ```
-    /// use std::sync::Arc;
-    ///
-    /// use laravel_rust_devtools::{Collector, Limits, MemoryStore};
-    ///
-    /// let collector = Collector::new(Arc::new(MemoryStore::new(100))).with_limits(Limits::default().with_spans(200));
-    /// # let _ = collector;
-    /// ```
     #[must_use]
-    pub fn with_limits(mut self, limits: Limits) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
         self
     }
@@ -219,17 +161,8 @@ impl Collector {
     /// A line belongs to a crate by its target's first part, which is the crate's name unless the
     /// crate sets targets of its own: name those instead. Libraries whose lines carry values, such
     /// as `sqlx`, stay out even when named.
-    ///
-    /// ```
-    /// use std::sync::Arc;
-    ///
-    /// use laravel_rust_devtools::{Collector, MemoryStore};
-    ///
-    /// let collector = Collector::new(Arc::new(MemoryStore::new(100))).with_crates(["laravel-rust-permissions"]);
-    /// # let _ = collector;
-    /// ```
     #[must_use]
-    pub fn with_crates<I>(mut self, crates: I) -> Self
+    pub(crate) fn with_crates<I>(mut self, crates: I) -> Self
     where
         I: IntoIterator,
         I::Item: Into<String>,
@@ -249,17 +182,8 @@ impl Collector {
     /// error was raised is where it was built, which for an error the framework builds is in the
     /// framework: the trace's spans lead back to the application's code. Turned on, everyone who
     /// can read the traces sees those texts.
-    ///
-    /// ```
-    /// use std::sync::Arc;
-    ///
-    /// use laravel_rust_devtools::{Collector, MemoryStore};
-    ///
-    /// let collector = Collector::new(Arc::new(MemoryStore::new(100))).with_error_text(true);
-    /// # let _ = collector;
-    /// ```
     #[must_use]
-    pub fn with_error_text(mut self, error_text: bool) -> Self {
+    pub(crate) fn with_error_text(mut self, error_text: bool) -> Self {
         self.error_text = error_text;
         self
     }
@@ -1151,5 +1075,106 @@ mod tests {
         truncate(&mut text, 5);
 
         assert_eq!(text, "short");
+    }
+
+    #[test]
+    fn example_limits() {
+        use crate::collector::Limits;
+
+        let limits = Limits::default().with_spans(5_000).with_logs(1_000);
+        assert_eq!(limits.spans(), 5_000);
+    }
+
+    #[test]
+    fn example_limits_with_spans() {
+        use crate::collector::Limits;
+        assert_eq!(Limits::default().with_spans(10).spans(), 10);
+    }
+
+    #[test]
+    fn example_limits_with_logs() {
+        use crate::collector::Limits;
+        assert_eq!(Limits::default().with_logs(10).logs(), 10);
+    }
+
+    #[test]
+    fn example_limits_with_value_len() {
+        use crate::collector::Limits;
+        assert_eq!(Limits::default().with_value_len(256).value_len(), 256);
+    }
+
+    #[test]
+    fn example_limits_spans() {
+        use crate::collector::Limits;
+        assert_eq!(Limits::default().spans(), 1_000);
+    }
+
+    #[test]
+    fn example_limits_logs() {
+        use crate::collector::Limits;
+        assert_eq!(Limits::default().logs(), 500);
+    }
+
+    #[test]
+    fn example_limits_value_len() {
+        use crate::collector::Limits;
+        assert_eq!(Limits::default().value_len(), 4 * 1024);
+    }
+
+    #[test]
+    fn example_collector() {
+        use std::sync::Arc;
+
+        use crate::collector::Collector;
+        use crate::store::MemoryStore;
+
+        let _application = laravel::Application::configure().with_logging(|logging, _| {
+            logging.layer(Collector::new(Arc::new(MemoryStore::new(100))));
+        });
+    }
+
+    #[test]
+    fn example_collector_new() {
+        use std::sync::Arc;
+
+        use crate::collector::Collector;
+        use crate::store::{MemoryStore, Store};
+
+        let store = Arc::new(MemoryStore::new(100));
+        let collector = Collector::new(Arc::clone(&store));
+        let _ = (collector, store.list());
+    }
+
+    #[test]
+    fn example_collector_with_limits() {
+        use std::sync::Arc;
+
+        use crate::collector::{Collector, Limits};
+        use crate::store::MemoryStore;
+
+        let collector = Collector::new(Arc::new(MemoryStore::new(100))).with_limits(Limits::default().with_spans(200));
+        let _ = collector;
+    }
+
+    #[test]
+    fn example_collector_with_crates() {
+        use std::sync::Arc;
+
+        use crate::collector::Collector;
+        use crate::store::MemoryStore;
+
+        let collector = Collector::new(Arc::new(MemoryStore::new(100))).with_crates(["laravel-rust-permissions"]);
+        let _ = collector;
+    }
+
+    #[test]
+    fn example_collector_with_error_text() {
+        use std::sync::Arc;
+
+        use crate::collector::Collector;
+        use crate::store::MemoryStore;
+
+        let collector = Collector::new(Arc::new(MemoryStore::new(100))).with_error_text(true);
+        let _ = collector;
     }
 }

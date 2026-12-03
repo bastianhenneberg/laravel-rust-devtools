@@ -19,7 +19,10 @@ use laravel::testing::prelude::*;
 use tower::ServiceExt;
 
 use super::alone;
-use crate::{DevtoolsGate, DevtoolsServiceProvider, FileStore, Store, Trace, TraceKind};
+use crate::file_store::FileStore;
+use crate::store::Store;
+use crate::trace::{Trace, TraceKind};
+use crate::{DevtoolsGate, DevtoolsServiceProvider};
 
 const KEY: &str = "a-key-of-thirty-two-or-more-characters";
 

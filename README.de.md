@@ -121,6 +121,17 @@ providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
 | `DEVTOOLS_KEY` | nicht gesetzt | Der Schlüssel, der einen Browser auf einem anderen Rechner hineinlässt, 32 bis 72 Bytes; `openssl rand -hex 24` erzeugt einen. Ein Build mit Debug-Assertions startet mit einem kürzeren oder längeren nicht. Ohne ihn gibt es keine Login-Seite. |
 | `DEVTOOLS_LOCAL` | `true` | `false` lässt auch einen Browser auf dem Rechner der Anwendung nur noch mit dem Schlüssel hinein. |
 
+Die DevTools zeichnen das Framework auf, die eigenen Crates der Anwendung und die Pakete, die sie
+aus einem Pfad baut. Soll auch ein Crate dazukommen, das Cargo heruntergeladen hat, etwa ein Paket
+von crates.io, wird es genannt:
+
+```rust
+providers.add(DevtoolsServiceProvider::new().with_crates(["laravel-rust-permissions"]));
+```
+
+Bibliotheken, deren Zeilen Werte tragen, bleiben auch dann draußen: `sqlx` und jedes Crate namens
+`sqlx_*`, `lettre` und `aws_smithy_runtime`.
+
 Wird der Server mit Strg+C beendet, gehen die Traces der Anfragen verloren, die noch nicht
 geschrieben waren. Ein Konsolenbefehl oder ein Job in einem Prozess, der direkt danach endet,
 kann seinen Trace selten verlieren: Der Trace wird übergeben, wenn der Span der Arbeit schließt,

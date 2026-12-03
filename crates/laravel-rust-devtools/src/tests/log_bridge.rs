@@ -11,7 +11,9 @@ use laravel::mail::{self, Message};
 use laravel::testing::prelude::*;
 
 use super::alone;
-use crate::{Collector, MemoryStore, Store, Trace};
+use crate::collector::Collector;
+use crate::store::{MemoryStore, Store};
+use crate::trace::Trace;
 
 /// A file of a crate Cargo downloaded, as a library's `log` line names it.
 const LIBRARY_FILE: &str =

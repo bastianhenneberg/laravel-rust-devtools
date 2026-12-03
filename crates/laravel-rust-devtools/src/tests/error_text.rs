@@ -13,7 +13,9 @@ use laravel::prelude::*;
 use laravel::testing::prelude::*;
 
 use super::alone;
-use crate::{Collector, LogRecord, MemoryStore, Store, Trace};
+use crate::collector::Collector;
+use crate::store::{MemoryStore, Store};
+use crate::trace::{LogRecord, Trace};
 
 /// A schema whose serializer fails, quoting what it was given.
 struct Unserializable;

@@ -39,30 +39,30 @@ All notable changes to this project are documented here. The format follows
   are.
 - `/_devtools/api/traces` lists the newest traces (filtered by `kind`, at most `limit`),
   `/_devtools/api/traces/{id}` shows one, and `DELETE /_devtools/api/traces` forgets them all.
-- `Collector`, a `tracing` layer that records each request, console command, queued job,
-  scheduled task, workflow step and tick as a `Trace` (of a `TraceKind`, which an application's
-  own input and query structs may take as a field, as `Enum`): its spans (queries, cache, Redis, outgoing
-  HTTP, mail, the application's own) and log lines, within `Limits`, with secret-looking fields
-  masked. It records the framework and the application's own crates, and leaves out the crates
-  Cargo downloaded unless they are named with `Collector::with_crates`. Libraries whose lines
-  carry values (`sqlx`, `sqlx_*`, `lettre`, `aws_smithy_runtime`) stay out in any build, also
-  when vendored or named. A mail's, SMS's or broadcast's content stays out. A span lasts until
-  it was last left, also when a library, such as sqlx's SQLite worker, keeps it open longer;
-  `SpanRecord::open` says it hadn't closed when the trace ended.
+- The recording: each request, console command, queued job, scheduled task, workflow step and
+  tick becomes a trace of its spans (queries, cache, Redis, outgoing HTTP, mail, the
+  application's own) and log lines, within 1 000 spans, 500 lines and 4 KiB per value, with
+  secret-looking fields masked. It records the framework, the application's own crates and the
+  packages it builds from a path, and a crate Cargo downloaded only when it is named with
+  `DevtoolsServiceProvider::new().with_crates(..)`. Libraries whose lines carry values (`sqlx`,
+  `sqlx_*`, `lettre`, `aws_smithy_runtime`) stay out in any build, also when vendored or named. A
+  mail's, SMS's or broadcast's content stays out. A span lasts until it was last left, also when
+  a library, such as sqlx's SQLite worker, keeps it open longer; the trace marks a span that
+  hadn't closed when it ended.
 - What the framework's errors say, and every field named `error`, is recorded as `[masked]` by
   default, since it can quote a response body or a recipient: a trace keeps the error's kind,
   where it was raised and when. The places an error's text is masked are those of Laravel for
-  Rust 0.1.4. `Collector::with_error_text` records the text while looking for a bug. In the
+  Rust 0.1.4. `DEVTOOLS_ERROR_TEXT=true` records the text while looking for a bug. In the
   application's own lines, an error's text outside a field named `error` is recorded as written.
-- `Store`, where finished traces are kept, and `MemoryStore`, which keeps the most recent ones in
-  memory.
-- `FileStore`, which keeps the most recent traces of all the application's processes in a
-  directory, so a queue worker's jobs show next to the requests and the history outlives a
+- The history in `storage/devtools` keeps the most recent traces of all the application's
+  processes, so a queue worker's jobs show next to the requests and the history outlives a
   restart: a file per trace and one per summary, written atomically and readable only by their
   owner, on a thread of its own. It keeps 100 traces, none older than 24 hours, and trace files
-  up to 2 MiB by default: a larger trace keeps the beginning of the work and leaves out its later
-  spans and log lines, but not the work's own fields. `StoreError::Json` reports a trace that
-  isn't valid JSON.
+  up to 2 MiB: a larger trace keeps the beginning of the work and leaves out its later spans and
+  log lines, but not the work's own fields.
+- The crate's API is `DevtoolsServiceProvider`, `DevtoolsConfig` and `DevtoolsGate`. How it
+  records and keeps traces is its own: there is one way to install the developer tools, the
+  provider, and a build without debug assertions contains none of the recording.
 
 ### Development
 

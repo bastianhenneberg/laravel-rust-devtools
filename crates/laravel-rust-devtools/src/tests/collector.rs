@@ -13,7 +13,11 @@ use tracing::Instrument;
 use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::layer::SubscriberExt;
 
-use crate::{Collector, Level, Limits, MemoryStore, SpanKind, Store, Trace, TraceKind};
+use crate::collector::{Collector, Limits};
+
+use crate::trace::{Level, SpanKind, Trace, TraceKind};
+
+use crate::store::{MemoryStore, Store};
 
 fn create() -> Application {
     super::configure()

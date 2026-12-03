@@ -15,15 +15,7 @@ use serde::{Deserialize, Serialize};
 ///
 /// Values are JSON values: strings, numbers and booleans as `tracing` recorded them. They are
 /// [`serde_json::Value`]s, so `serde_json` 1.x is part of this crate's public API.
-///
-/// ```
-/// use laravel_rust_devtools::Trace;
-///
-/// fn route(trace: &Trace) -> Option<&str> {
-///     trace.fields.get("route")?.as_str()
-/// }
-/// ```
-pub type Fields = BTreeMap<String, serde_json::Value>;
+pub(crate) type Fields = BTreeMap<String, serde_json::Value>;
 
 /// The ID of a [`Trace`]: unique across the application's processes, and ordered by when the trace
 /// started, so sorting IDs sorts traces by time.
@@ -33,31 +25,15 @@ pub type Fields = BTreeMap<String, serde_json::Value>;
 /// random when it starts.
 ///
 /// It reads and writes as 32 lowercase hexadecimal digits.
-///
-/// ```
-/// use laravel_rust_devtools::TraceId;
-///
-/// let id = TraceId::generate();
-/// let text = id.to_string();
-///
-/// assert_eq!(text.len(), 32);
-/// assert_eq!(text.parse::<TraceId>(), Ok(id));
-/// ```
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TraceId(u128);
+pub(crate) struct TraceId(u128);
 
 impl TraceId {
     /// A new ID: the current time in milliseconds, then 48 bits this process picked at random,
     /// then a counter. Two processes that write to the same history don't collide, even with the
     /// same process ID, as the services of a Docker setup each have in their container.
-    ///
-    /// ```
-    /// use laravel_rust_devtools::TraceId;
-    ///
-    /// assert!(TraceId::generate() < TraceId::generate());
-    /// ```
     #[must_use]
-    pub fn generate() -> Self {
+    pub(crate) fn generate() -> Self {
         static SEQUENCE: AtomicU64 = AtomicU64::new(0);
         static PROCESS: OnceLock<u64> = OnceLock::new();
 
@@ -104,15 +80,8 @@ impl fmt::Display for TraceId {
 }
 
 /// Why a string isn't a [`TraceId`].
-///
-/// ```
-/// use laravel_rust_devtools::TraceId;
-///
-/// assert!("not an id".parse::<TraceId>().is_err());
-/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct ParseTraceIdError;
+pub(crate) struct ParseTraceIdError;
 
 impl fmt::Display for ParseTraceIdError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -155,22 +124,9 @@ impl<'de> Deserialize<'de> for TraceId {
 }
 
 /// What kind of work a [`Trace`] recorded.
-///
-/// ```
-/// use laravel_rust_devtools::TraceKind;
-///
-/// fn label(kind: TraceKind) -> &'static str {
-///     match kind {
-///         TraceKind::Request => "request",
-///         TraceKind::Job => "job",
-///         _ => "other work",
-///     }
-/// }
-/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, laravel::Enum)]
 #[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum TraceKind {
+pub(crate) enum TraceKind {
     /// An HTTP request.
     Request,
     /// A console command, except the long-running ones such as `serve` or `queue:work`.
@@ -186,18 +142,9 @@ pub enum TraceKind {
 }
 
 /// What a [`SpanRecord`] measured, from the framework's span targets.
-///
-/// ```
-/// use laravel_rust_devtools::{SpanKind, Trace};
-///
-/// fn queries(trace: &Trace) -> usize {
-///     trace.spans.iter().filter(|span| span.kind == SpanKind::Query).count()
-/// }
-/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum SpanKind {
+pub(crate) enum SpanKind {
     /// A database statement, including a transaction's `BEGIN` and `COMMIT`.
     Query,
     /// A cache operation.
@@ -217,18 +164,9 @@ pub enum SpanKind {
 }
 
 /// The level of a [`LogRecord`].
-///
-/// ```
-/// use laravel_rust_devtools::{Level, LogRecord, Trace};
-///
-/// fn warnings(trace: &Trace) -> Vec<&LogRecord> {
-///     trace.logs.iter().filter(|log| log.level >= Level::Warn).collect()
-/// }
-/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum Level {
+pub(crate) enum Level {
     /// `tracing::Level::DEBUG`.
     Debug,
     /// `tracing::Level::INFO`.
@@ -240,155 +178,99 @@ pub enum Level {
 }
 
 /// One span inside a [`Trace`], such as a query.
-///
-/// ```
-/// use laravel_rust_devtools::{SpanKind, SpanRecord, Trace};
-///
-/// fn slowest_query(trace: &Trace) -> Option<&SpanRecord> {
-///     trace
-///         .spans
-///         .iter()
-///         .filter(|span| span.kind == SpanKind::Query)
-///         .max_by_key(|span| span.duration)
-/// }
-/// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct SpanRecord {
+pub(crate) struct SpanRecord {
     /// The index of the span that contains this one in [`Trace::spans`]; `None` when the trace's own
     /// work contains it directly. A span the trace left out, for its limits or its `TRACE` level,
     /// passes its place to what it contains: they point to the nearest recorded span around it.
-    pub parent: Option<usize>,
+    pub(crate) parent: Option<usize>,
     /// What the span measured.
-    pub kind: SpanKind,
+    pub(crate) kind: SpanKind,
     /// The span's name: the framework's short description, such as `SELECT users` for a query, or
     /// the name the code gave the span.
-    pub name: String,
+    pub(crate) name: String,
     /// The `tracing` target, such as `laravel::db`.
-    pub target: String,
+    pub(crate) target: String,
     /// When the span started, after the trace started.
     #[serde(rename = "start_us", with = "micros")]
-    pub start: Duration,
+    pub(crate) start: Duration,
     /// How long the span ran, until it was last left; `None` when it had been neither left nor
     /// closed when the trace ended.
     #[serde(rename = "duration_us", with = "option_micros")]
-    pub duration: Option<Duration>,
+    pub(crate) duration: Option<Duration>,
     /// Whether the span was still open when the trace ended: still running, such as background
     /// work waiting for something, or held by a library after its work was done, as sqlx's SQLite
     /// worker holds a query's span for a moment. Its [`duration`](Self::duration) then runs until
     /// it was last left, which for work still running is only part of it.
-    pub open: bool,
+    pub(crate) open: bool,
     /// Whether the span ended in an error.
-    pub failed: bool,
+    pub(crate) failed: bool,
     /// The span's fields, such as `db.query.text`.
-    pub fields: Fields,
+    pub(crate) fields: Fields,
 }
 
 /// One log line written inside a [`Trace`].
-///
-/// ```
-/// use laravel_rust_devtools::Trace;
-///
-/// fn messages(trace: &Trace) -> Vec<&str> {
-///     trace.logs.iter().map(|log| log.message.as_str()).collect()
-/// }
-/// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct LogRecord {
+pub(crate) struct LogRecord {
     /// When the line was written, after the trace started.
     #[serde(rename = "at_us", with = "micros")]
-    pub at: Duration,
+    pub(crate) at: Duration,
     /// The line's level.
-    pub level: Level,
+    pub(crate) level: Level,
     /// The `tracing` target, such as the module that wrote the line.
-    pub target: String,
+    pub(crate) target: String,
     /// The line's message.
-    pub message: String,
+    pub(crate) message: String,
     /// The index of the span the line was written in, in [`Trace::spans`]; `None` for the trace's
     /// own work. A line written in a span the trace left out points to the nearest recorded span
     /// around it.
-    pub span: Option<usize>,
+    pub(crate) span: Option<usize>,
     /// The line's other fields.
-    pub fields: Fields,
+    pub(crate) fields: Fields,
 }
 
-/// How much a [`Trace`] left out to stay within its [`Limits`](crate::Limits).
-///
-/// ```
-/// use laravel_rust_devtools::Trace;
-///
-/// fn is_complete(trace: &Trace) -> bool {
-///     trace.dropped.spans == 0 && trace.dropped.logs == 0
-/// }
-/// ```
+/// How much a [`Trace`] left out to stay within its [`Limits`](crate::collector::Limits).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct Dropped {
+pub(crate) struct Dropped {
     /// Spans that weren't recorded.
-    pub spans: usize,
+    pub(crate) spans: usize,
     /// Log lines that weren't recorded.
-    pub logs: usize,
+    pub(crate) logs: usize,
 }
 
 /// One unit of work and everything recorded inside it.
-///
-/// ```
-/// use laravel_rust_devtools::{MemoryStore, Store, StoreError};
-///
-/// fn latest_queries(store: &MemoryStore) -> Result<Vec<String>, StoreError> {
-///     let Some(latest) = store.list()?.into_iter().next() else {
-///         return Ok(Vec::new());
-///     };
-///     let Some(trace) = store.get(latest.id)? else {
-///         return Ok(Vec::new());
-///     };
-///
-///     Ok(trace.spans.into_iter().map(|span| span.name).collect())
-/// }
-/// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct Trace {
+pub(crate) struct Trace {
     /// The trace's ID.
-    pub id: TraceId,
+    pub(crate) id: TraceId,
     /// What kind of work it was.
-    pub kind: TraceKind,
+    pub(crate) kind: TraceKind,
     /// What ran: `GET /orders` for a request, the command's, job's, task's or workflow's name.
-    pub name: String,
+    pub(crate) name: String,
     /// When the work started.
     #[serde(rename = "started_at_ms", with = "unix_millis")]
-    pub started_at: SystemTime,
+    pub(crate) started_at: SystemTime,
     /// How long the work ran.
     #[serde(rename = "duration_us", with = "micros")]
-    pub duration: Duration,
+    pub(crate) duration: Duration,
     /// A request's response status.
-    pub status: Option<u16>,
+    pub(crate) status: Option<u16>,
     /// Whether the work ended in an error, such as a request answered with a server error.
-    pub failed: bool,
+    pub(crate) failed: bool,
     /// The fields of the work's own span, such as a request's `route`.
-    pub fields: Fields,
+    pub(crate) fields: Fields,
     /// The spans that ran inside the work, in the order they started.
-    pub spans: Vec<SpanRecord>,
+    pub(crate) spans: Vec<SpanRecord>,
     /// The log lines written inside the work, in the order they were written.
-    pub logs: Vec<LogRecord>,
+    pub(crate) logs: Vec<LogRecord>,
     /// What the trace left out to stay within its limits.
-    pub dropped: Dropped,
+    pub(crate) dropped: Dropped,
 }
 
 impl Trace {
     /// The trace's summary, for lists.
-    ///
-    /// ```
-    /// use laravel_rust_devtools::Trace;
-    ///
-    /// fn line(trace: &Trace) -> String {
-    ///     let summary = trace.summary();
-    ///     format!("{} ({} queries)", summary.name, summary.queries)
-    /// }
-    /// ```
     #[must_use]
-    pub fn summary(&self) -> TraceSummary {
+    pub(crate) fn summary(&self) -> TraceSummary {
         let queries = self.spans.iter().filter(|span| span.kind == SpanKind::Query).count();
 
         TraceSummary {
@@ -406,37 +288,28 @@ impl Trace {
 }
 
 /// What a list of traces shows about each, without its spans and log lines.
-///
-/// ```
-/// use laravel_rust_devtools::{MemoryStore, Store, StoreError};
-///
-/// fn failed(store: &MemoryStore) -> Result<usize, StoreError> {
-///     Ok(store.list()?.iter().filter(|summary| summary.failed).count())
-/// }
-/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct TraceSummary {
+pub(crate) struct TraceSummary {
     /// The trace's ID.
-    pub id: TraceId,
+    pub(crate) id: TraceId,
     /// What kind of work it was.
-    pub kind: TraceKind,
+    pub(crate) kind: TraceKind,
     /// What ran.
-    pub name: String,
+    pub(crate) name: String,
     /// When the work started.
     #[serde(rename = "started_at_ms", with = "unix_millis")]
-    pub started_at: SystemTime,
+    pub(crate) started_at: SystemTime,
     /// How long the work ran.
     #[serde(rename = "duration_us", with = "micros")]
-    pub duration: Duration,
+    pub(crate) duration: Duration,
     /// A request's response status.
-    pub status: Option<u16>,
+    pub(crate) status: Option<u16>,
     /// Whether the work ended in an error.
-    pub failed: bool,
+    pub(crate) failed: bool,
     /// How many queries it ran.
-    pub queries: usize,
+    pub(crate) queries: usize,
     /// How many log lines it wrote.
-    pub logs: usize,
+    pub(crate) logs: usize,
 }
 
 // JSON carries times as whole numbers, which every client reads without a date library.
@@ -584,5 +457,156 @@ mod tests {
         assert_eq!(json["spans"][0]["duration_us"], serde_json::Value::Null);
         assert_eq!(json["kind"], "request");
         assert_eq!(serde_json::from_value::<Trace>(json).unwrap(), trace);
+    }
+
+    #[test]
+    fn example_fields() {
+        use crate::trace::Trace;
+
+        fn route(trace: &Trace) -> Option<&str> {
+            trace.fields.get("route")?.as_str()
+        }
+
+        let _ = route;
+    }
+
+    #[test]
+    fn example_trace_id() {
+        use crate::trace::TraceId;
+
+        let id = TraceId::generate();
+        let text = id.to_string();
+
+        assert_eq!(text.len(), 32);
+        assert_eq!(text.parse::<TraceId>(), Ok(id));
+    }
+
+    #[test]
+    fn example_trace_id_generate() {
+        use crate::trace::TraceId;
+
+        assert!(TraceId::generate() < TraceId::generate());
+    }
+
+    #[test]
+    fn example_parse_trace_id_error() {
+        use crate::trace::{ParseTraceIdError, TraceId};
+
+        assert_eq!("not an id".parse::<TraceId>(), Err(ParseTraceIdError));
+    }
+
+    #[test]
+    fn example_trace_kind() {
+        use crate::trace::TraceKind;
+
+        fn label(kind: TraceKind) -> &'static str {
+            match kind {
+                TraceKind::Request => "request",
+                TraceKind::Job => "job",
+                _ => "other work",
+            }
+        }
+
+        let _ = label;
+    }
+
+    #[test]
+    fn example_span_kind() {
+        use crate::trace::{SpanKind, Trace};
+
+        fn queries(trace: &Trace) -> usize {
+            trace.spans.iter().filter(|span| span.kind == SpanKind::Query).count()
+        }
+
+        let _ = queries;
+    }
+
+    #[test]
+    fn example_level() {
+        use crate::trace::{Level, LogRecord, Trace};
+
+        fn warnings(trace: &Trace) -> Vec<&LogRecord> {
+            trace.logs.iter().filter(|log| log.level >= Level::Warn).collect()
+        }
+
+        let _ = warnings;
+    }
+
+    #[test]
+    fn example_span_record() {
+        use crate::trace::{SpanKind, SpanRecord, Trace};
+
+        fn slowest_query(trace: &Trace) -> Option<&SpanRecord> {
+            trace
+                .spans
+                .iter()
+                .filter(|span| span.kind == SpanKind::Query)
+                .max_by_key(|span| span.duration)
+        }
+
+        let _ = slowest_query;
+    }
+
+    #[test]
+    fn example_log_record() {
+        use crate::trace::Trace;
+
+        fn messages(trace: &Trace) -> Vec<&str> {
+            trace.logs.iter().map(|log| log.message.as_str()).collect()
+        }
+
+        let _ = messages;
+    }
+
+    #[test]
+    fn example_dropped() {
+        use crate::trace::Trace;
+
+        fn is_complete(trace: &Trace) -> bool {
+            trace.dropped.spans == 0 && trace.dropped.logs == 0
+        }
+
+        let _ = is_complete;
+    }
+
+    #[test]
+    fn example_trace() {
+        use crate::store::{MemoryStore, Store, StoreError};
+
+        fn latest_queries(store: &MemoryStore) -> Result<Vec<String>, StoreError> {
+            let Some(latest) = store.list()?.into_iter().next() else {
+                return Ok(Vec::new());
+            };
+            let Some(trace) = store.get(latest.id)? else {
+                return Ok(Vec::new());
+            };
+
+            Ok(trace.spans.into_iter().map(|span| span.name).collect())
+        }
+
+        let _ = latest_queries;
+    }
+
+    #[test]
+    fn example_trace_summary_of_a_trace() {
+        use crate::trace::Trace;
+
+        fn line(trace: &Trace) -> String {
+            let summary = trace.summary();
+            format!("{} ({} queries)", summary.name, summary.queries)
+        }
+
+        let _ = line;
+    }
+
+    #[test]
+    fn example_trace_summary() {
+        use crate::store::{MemoryStore, Store, StoreError};
+
+        fn failed(store: &MemoryStore) -> Result<usize, StoreError> {
+            Ok(store.list()?.iter().filter(|summary| summary.failed).count())
+        }
+
+        let _ = failed;
     }
 }

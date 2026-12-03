@@ -21,7 +21,10 @@ use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::layer::SubscriberExt;
 
 use super::test_name;
-use crate::{Collector, FileStore, Store, TraceKind};
+use crate::collector::Collector;
+use crate::file_store::FileStore;
+use crate::store::Store;
+use crate::trace::TraceKind;
 
 /// Where the worker writes, in the worker's environment.
 const WORKER: &str = "LARAVEL_RUST_DEVTOOLS_TEST_WORKER";

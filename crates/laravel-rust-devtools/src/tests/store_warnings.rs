@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use super::alone;
-use crate::{FileStore, Store, Trace};
+use crate::file_store::FileStore;
+use crate::store::Store;
+use crate::trace::Trace;
 
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);

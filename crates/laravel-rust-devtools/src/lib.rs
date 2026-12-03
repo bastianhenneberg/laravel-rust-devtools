@@ -6,13 +6,12 @@
 //! debugger for each request (timeline, queries, cache, outgoing HTTP, logs, Inertia props), built on
 //! the spans the framework already emits.
 //!
-//! What exists so far is the recording: a [`Collector`] turns each request, console command, queued
-//! job, scheduled task, workflow step and tick into a [`Trace`], and keeps it in a [`Store`]: a
-//! [`FileStore`], which the application's processes share, or a [`MemoryStore`]. An application
-//! registers the [`DevtoolsServiceProvider`], which records into `storage/devtools` in local
-//! development only, as [`DevtoolsConfig`] allows, marks each page with its trace for whoever may
-//! see the developer tools, adds the pill's script to their pages, and serves the traces under
-//! `/_devtools/api`. A [`DevtoolsGate`] decides who that is, beyond the provider's own rules.
+//! An application registers the [`DevtoolsServiceProvider`]. In local development only, as
+//! [`DevtoolsConfig`] allows, it records each request, console command, queued job, scheduled task,
+//! workflow step and tick as a trace into `storage/devtools`, which the application's processes
+//! share, marks each page with its trace for whoever may see the developer tools, adds the pill's
+//! script to their pages, and serves the traces under `/_devtools/api`. A [`DevtoolsGate`] decides
+//! who that is, beyond the provider's own rules. These three are the crate's whole API.
 #![warn(
     missing_docs,
     unreachable_pub,
@@ -21,22 +20,20 @@
     rustdoc::missing_crate_level_docs
 )]
 
+#[cfg(debug_assertions)]
 mod collector;
+#[cfg(debug_assertions)]
 mod file_store;
 mod gate;
 #[cfg(debug_assertions)]
 mod http;
 mod provider;
+#[cfg(debug_assertions)]
 mod store;
 #[cfg(test)]
 mod tests;
+#[cfg(debug_assertions)]
 mod trace;
 
-pub use collector::{Collector, Limits};
-pub use file_store::FileStore;
 pub use gate::DevtoolsGate;
 pub use provider::{DevtoolsConfig, DevtoolsServiceProvider};
-pub use store::{MemoryStore, Store, StoreError};
-pub use trace::{
-    Dropped, Fields, Level, LogRecord, ParseTraceIdError, SpanKind, SpanRecord, Trace, TraceId, TraceKind, TraceSummary,
-};

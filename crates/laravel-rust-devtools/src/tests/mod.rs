@@ -5,16 +5,24 @@
 //! runs in a process of its own: [`alone!`] starts the test binary again for that one test, and
 //! fails when that process fails or runs no test.
 
+#[cfg(debug_assertions)]
 mod collector;
+#[cfg(debug_assertions)]
 mod error_text;
+#[cfg(debug_assertions)]
 mod file_store;
+#[cfg(debug_assertions)]
 mod global_subscriber;
 #[cfg(debug_assertions)]
 mod http;
+#[cfg(debug_assertions)]
 mod installed_logger;
+#[cfg(debug_assertions)]
 mod log_bridge;
 mod provider;
+#[cfg(debug_assertions)]
 mod store_warnings;
+#[cfg(debug_assertions)]
 mod vendored;
 
 use std::path::PathBuf;

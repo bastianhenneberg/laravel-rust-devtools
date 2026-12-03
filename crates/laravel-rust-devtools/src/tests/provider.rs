@@ -11,7 +11,13 @@ use laravel::queue::{Queueable, job};
 use laravel::testing::prelude::*;
 
 use super::alone;
-use crate::{DevtoolsServiceProvider, FileStore, Store, TraceKind};
+use crate::DevtoolsServiceProvider;
+#[cfg(debug_assertions)]
+use crate::file_store::FileStore;
+#[cfg(debug_assertions)]
+use crate::store::Store;
+#[cfg(debug_assertions)]
+use crate::trace::TraceKind;
 
 #[derive(Debug, Queueable)]
 struct SendInvoice {
@@ -26,19 +32,37 @@ impl SendInvoice {
     }
 }
 
+/// A file of a crate Cargo downloaded, as its `log` line names it.
+const DOWNLOADED_FILE: &str =
+    "/home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/laravel-rust-permissions-0.1.0/src/lib.rs";
+
 /// An application with the developer tools, its root in a directory of its own.
 fn create(root: &Path, envs: &[(&str, &str)]) -> Application {
+    create_with(root, envs, DevtoolsServiceProvider::new())
+}
+
+/// An application with the developer tools as `provider` sets them up.
+fn create_with(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProvider) -> Application {
     let _ = std::fs::remove_dir_all(root);
     super::configure()
         .with_envs([("APP_BASE_PATH", root.to_string_lossy().as_ref())])
         .with_envs(envs.iter().copied())
-        .with_providers(|providers| {
-            providers.add(DevtoolsServiceProvider::new());
+        .with_providers(move |providers| {
+            providers.add(provider);
         })
         .with_routing(|routing, _| {
             routing.web(|route| {
                 route.get("/orders", async || {
                     tracing::warn!(error = "card of top-secret@example.com declined", "payment failed");
+                    log::logger().log(
+                        &log::Record::builder()
+                            .level(log::Level::Warn)
+                            .target("laravel_rust_permissions")
+                            .file(Some(DOWNLOADED_FILE))
+                            .line(Some(1))
+                            .args(format_args!("permission checked"))
+                            .build(),
+                    );
                     "orders"
                 });
             });
@@ -83,7 +107,13 @@ fn serve(app: &Application) {
         });
 }
 
+/// Whether the developer tools never made a history under `root`.
+fn no_history(root: &Path) -> bool {
+    !root.join("storage/devtools").exists()
+}
+
 /// The history the developer tools keep under `root`; `None` when they never made one.
+#[cfg(debug_assertions)]
 fn history(root: &Path) -> Option<Vec<(TraceKind, String)>> {
     let directory = root.join("storage/devtools");
     directory.exists().then(|| {
@@ -96,9 +126,9 @@ fn history(root: &Path) -> Option<Vec<(TraceKind, String)>> {
     })
 }
 
-/// The payment line of the request in the history under `root`.
+/// The lines of the request in the history under `root`.
 #[cfg(debug_assertions)]
-fn payment_line(root: &Path) -> crate::LogRecord {
+fn request_lines(root: &Path) -> Vec<crate::trace::LogRecord> {
     let store = FileStore::new(root.join("storage/devtools"));
     let request = store
         .list()
@@ -106,9 +136,13 @@ fn payment_line(root: &Path) -> crate::LogRecord {
         .into_iter()
         .find(|summary| summary.kind == TraceKind::Request)
         .unwrap();
-    let trace = store.get(request.id).unwrap().unwrap();
-    trace
-        .logs
+    store.get(request.id).unwrap().unwrap().logs
+}
+
+/// The payment line of the request in the history under `root`.
+#[cfg(debug_assertions)]
+fn payment_line(root: &Path) -> crate::trace::LogRecord {
+    request_lines(root)
         .into_iter()
         .find(|line| line.message == "payment failed")
         .unwrap()
@@ -149,6 +183,23 @@ fn an_application_may_ask_for_what_errors_say() {
     );
 }
 
+#[cfg(debug_assertions)]
+#[test]
+fn an_application_may_name_downloaded_crates_to_record() {
+    if !alone!(an_application_may_name_downloaded_crates_to_record) {
+        return;
+    }
+    let root = root("crates");
+    serve(&create_with(
+        &root,
+        &[("APP_ENV", "local")],
+        DevtoolsServiceProvider::new().with_crates(["laravel-rust-permissions"]),
+    ));
+
+    let messages: Vec<String> = request_lines(&root).into_iter().map(|line| line.message).collect();
+    assert!(messages.contains(&"permission checked".to_owned()), "{messages:?}");
+}
+
 #[test]
 fn a_local_application_may_turn_them_off() {
     if !alone!(a_local_application_may_turn_them_off) {
@@ -157,7 +208,7 @@ fn a_local_application_may_turn_them_off() {
     let root = root("off");
     serve(&create(&root, &[("APP_ENV", "local"), ("DEVTOOLS_ENABLED", "false")]));
 
-    assert_eq!(history(&root), None);
+    assert!(no_history(&root));
     assert!(!root.exists(), "nothing of the application was written");
 }
 
@@ -169,7 +220,7 @@ fn an_application_s_tests_run_without_them_even_when_asked() {
     let root = root("testing");
     serve(&create(&root, &[("APP_ENV", "testing"), ("DEVTOOLS_ENABLED", "true")]));
 
-    assert_eq!(history(&root), None);
+    assert!(no_history(&root));
     assert!(!root.exists(), "nothing of the application was written");
 }
 
@@ -181,7 +232,7 @@ fn a_production_application_runs_without_them() {
     let root = root("production");
     serve(&create(&root, &[("APP_ENV", "production")]));
 
-    assert_eq!(history(&root), None);
+    assert!(no_history(&root));
     assert!(!root.exists(), "nothing of the application was written");
 }
 
@@ -238,7 +289,7 @@ fn a_release_build_has_none_of_them() {
     }
     let root = root("release");
     serve(&create(&root, &[("APP_ENV", "local")]));
-    assert_eq!(history(&root), None);
+    assert!(no_history(&root));
     assert!(!root.exists(), "nothing of the application was written");
 
     let app = create(&root, &[("APP_ENV", "production"), ("DEVTOOLS_ENABLED", "true")]);

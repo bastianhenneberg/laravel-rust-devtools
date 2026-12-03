@@ -7,7 +7,9 @@ use laravel::db;
 use laravel::testing::prelude::*;
 
 use super::alone;
-use crate::{Collector, MemoryStore, SpanKind, Store};
+use crate::collector::Collector;
+use crate::store::{MemoryStore, Store};
+use crate::trace::SpanKind;
 
 #[test]
 fn the_logger_s_layer_records_requests() {

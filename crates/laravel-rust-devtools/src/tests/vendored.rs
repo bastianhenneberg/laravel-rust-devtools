@@ -8,7 +8,8 @@ use std::sync::Arc;
 use laravel::testing::prelude::*;
 
 use super::alone;
-use crate::{Collector, MemoryStore, Store};
+use crate::collector::Collector;
+use crate::store::{MemoryStore, Store};
 
 fn library_line(file: &'static str, target: &str, text: &str) {
     log::logger().log(

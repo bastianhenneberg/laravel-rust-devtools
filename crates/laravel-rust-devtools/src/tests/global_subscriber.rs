@@ -11,7 +11,9 @@ use tokio::sync::Notify;
 use tracing_subscriber::layer::SubscriberExt;
 
 use super::alone;
-use crate::{Collector, MemoryStore, SpanKind, Store, Trace};
+use crate::collector::Collector;
+use crate::store::{MemoryStore, Store};
+use crate::trace::{SpanKind, Trace};
 
 /// The process's subscriber and the store it records into, set up once in the test's own process.
 fn store() -> &'static MemoryStore {

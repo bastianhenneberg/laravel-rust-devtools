@@ -33,8 +33,9 @@ pub struct DevtoolsConfig {
     #[env("DEVTOOLS_ENABLED")]
     pub enabled: Option<bool>,
     /// `DEVTOOLS_ERROR_TEXT`: whether traces record what an error says, which may quote a value.
-    /// Off by default; see [`Collector::with_error_text`](crate::Collector::with_error_text).
-    /// Everyone who can read the traces sees those texts, as the developer tools' API at
+    /// Off by default: a trace then keeps an error's kind, where it was raised and when, and records
+    /// its text as `[masked]`, in a reported error, a job that will be retried and every field
+    /// named `error`. Turn it on while looking for a bug. Everyone who can read the traces sees those texts, as the developer tools' API at
     /// `/_devtools/api` gives them.
     #[env("DEVTOOLS_ERROR_TEXT", default = false)]
     pub error_text: bool,
@@ -92,6 +93,8 @@ impl fmt::Debug for DevtoolsConfig {
 pub struct DevtoolsServiceProvider {
     #[cfg(debug_assertions)]
     gate: Option<Arc<dyn AnyGate>>,
+    #[cfg(debug_assertions)]
+    crates: Vec<String>,
 }
 
 impl DevtoolsServiceProvider {
@@ -128,11 +131,47 @@ impl DevtoolsServiceProvider {
         {
             Self {
                 gate: Some(Arc::new(gate)),
+                ..self
             }
         }
         #[cfg(not(debug_assertions))]
         {
             drop(gate);
+            self
+        }
+    }
+
+    /// Also record the spans and lines of these downloaded crates, such as packages the
+    /// application installed from crates.io. Without them, the developer tools record the
+    /// framework and the application's own crates, and the packages it builds from a path. Names
+    /// may be written with `-` or `_`.
+    ///
+    /// A line belongs to a crate by its target's first part, which is the crate's name unless the
+    /// crate sets targets of its own: name those instead. Libraries whose lines carry values stay
+    /// out even when named: `sqlx` and every crate named `sqlx_*`, `lettre` and
+    /// `aws_smithy_runtime`. A build without debug assertions has no developer tools, and drops the
+    /// names.
+    ///
+    /// ```
+    /// use laravel_rust_devtools::DevtoolsServiceProvider;
+    ///
+    /// let provider = DevtoolsServiceProvider::new().with_crates(["laravel-rust-permissions", "reqwest"]);
+    /// # let _ = provider;
+    /// ```
+    pub fn with_crates<I>(self, crates: I) -> Self
+    where
+        I: IntoIterator,
+        I::Item: Into<String>,
+    {
+        #[cfg(debug_assertions)]
+        {
+            let mut provider = self;
+            provider.crates.extend(crates.into_iter().map(Into::into));
+            provider
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            drop(crates);
             self
         }
     }
@@ -143,6 +182,8 @@ impl fmt::Debug for DevtoolsServiceProvider {
         let mut debug = f.debug_struct("DevtoolsServiceProvider");
         #[cfg(debug_assertions)]
         debug.field("gate", &self.gate.as_ref().map(|_| "[set]"));
+        #[cfg(debug_assertions)]
+        debug.field("crates", &self.crates);
         debug.finish()
     }
 }
@@ -154,7 +195,7 @@ impl ServiceProvider for DevtoolsServiceProvider {
 
     #[cfg(debug_assertions)]
     fn register(&self, app: &mut laravel::container::Registrar) {
-        debug::register(app, self.gate.clone());
+        debug::register(app, self.gate.clone(), &self.crates);
     }
 
     #[cfg(debug_assertions)]
@@ -173,21 +214,25 @@ mod debug {
     use laravel::container::Registrar;
 
     use super::{Arc, DevtoolsConfig};
+    use crate::collector::Collector;
+    use crate::file_store::FileStore;
     use crate::gate::AnyGate;
     use crate::http::Access;
-    use crate::{Collector, FileStore, Store};
+    use crate::store::Store;
 
     /// The key's shortest length, and its longest, which is the most a password field takes.
     const KEY_LENGTH: std::ops::RangeInclusive<usize> = 32..=laravel::hash::MAX_PASSWORD_BYTES;
 
-    pub(super) fn register(app: &mut Registrar, gate: Option<Arc<dyn AnyGate>>) {
+    pub(super) fn register(app: &mut Registrar, gate: Option<Arc<dyn AnyGate>>, crates: &[String]) {
         let config = app.config();
         if !runs(config) {
             return;
         }
         let section = config.section::<DevtoolsConfig>();
         let store = Arc::new(FileStore::new(config.app.storage_path("devtools")));
-        let collector = Collector::shared(Arc::clone(&store) as Arc<dyn Store>).with_error_text(section.error_text);
+        let collector = Collector::shared(Arc::clone(&store) as Arc<dyn Store>)
+            .with_error_text(section.error_text)
+            .with_crates(crates.iter().cloned());
         let access = Access::new(section.key.as_deref(), section.local, gate);
 
         crate::http::register(app, store, collector.key(), access);

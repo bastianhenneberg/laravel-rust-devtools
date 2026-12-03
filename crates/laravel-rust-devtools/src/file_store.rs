@@ -58,16 +58,8 @@ const TEMPORARY: &str = ".tmp";
 /// log lines are left out and counted in [`Trace::dropped`], while the summary in the list still
 /// counts all its queries and lines. The work's own fields are kept whole, so a limit smaller than
 /// them is exceeded by that much.
-///
-/// ```no_run
-/// use laravel_rust_devtools::{Collector, FileStore};
-///
-/// laravel::Application::configure().with_logging(|logging, _| {
-///     logging.layer(Collector::new(FileStore::new("storage/devtools")));
-/// });
-/// ```
 #[derive(Debug)]
-pub struct FileStore {
+pub(crate) struct FileStore {
     settings: Settings,
     writer: OnceLock<Option<SyncSender<Message>>>,
     /// The writer thread, and what tells it ended.
@@ -95,19 +87,8 @@ enum Message {
 impl FileStore {
     /// A store in `directory`, which it creates when it writes the first trace. It keeps 100
     /// traces, none older than 24 hours, and trace files up to 2 MiB.
-    ///
-    /// ```
-    /// use std::time::Duration;
-    ///
-    /// use laravel_rust_devtools::FileStore;
-    ///
-    /// let store = FileStore::new("storage/devtools");
-    /// assert_eq!(store.capacity(), 100);
-    /// assert_eq!(store.max_age(), Duration::from_hours(24));
-    /// assert_eq!(store.max_trace_bytes(), 2 * 1024 * 1024);
-    /// ```
     #[must_use]
-    pub fn new(directory: impl Into<PathBuf>) -> Self {
+    pub(crate) fn new(directory: impl Into<PathBuf>) -> Self {
         Self {
             settings: Settings {
                 directory: directory.into(),
@@ -123,111 +104,63 @@ impl FileStore {
     }
 
     /// Keep the `capacity` most recent traces, and at least one.
-    ///
-    /// ```
-    /// use laravel_rust_devtools::FileStore;
-    ///
-    /// assert_eq!(FileStore::new("storage/devtools").with_capacity(500).capacity(), 500);
-    /// ```
     #[must_use]
-    pub fn with_capacity(mut self, capacity: usize) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_capacity(mut self, capacity: usize) -> Self {
         self.settings.capacity = capacity.max(1);
         self
     }
 
     /// Keep no trace that started longer than `max_age` ago.
-    ///
-    /// ```
-    /// use std::time::Duration;
-    ///
-    /// use laravel_rust_devtools::FileStore;
-    ///
-    /// let store = FileStore::new("storage/devtools").with_max_age(Duration::from_hours(1));
-    /// assert_eq!(store.max_age(), Duration::from_hours(1));
-    /// ```
     #[must_use]
-    pub fn with_max_age(mut self, max_age: Duration) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_max_age(mut self, max_age: Duration) -> Self {
         self.settings.max_age = max_age;
         self
     }
 
     /// Keep trace files to `bytes`: a larger trace loses its later spans and log lines. The work's
     /// own fields are kept whole, so a file is larger when they alone are.
-    ///
-    /// ```
-    /// use laravel_rust_devtools::FileStore;
-    ///
-    /// let store = FileStore::new("storage/devtools").with_max_trace_bytes(512 * 1024);
-    /// assert_eq!(store.max_trace_bytes(), 512 * 1024);
-    /// ```
     #[must_use]
-    pub fn with_max_trace_bytes(mut self, bytes: usize) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_max_trace_bytes(mut self, bytes: usize) -> Self {
         self.settings.max_trace_bytes = bytes;
         self
     }
 
     /// The directory the traces are kept in.
-    ///
-    /// ```
-    /// use std::path::Path;
-    ///
-    /// use laravel_rust_devtools::FileStore;
-    ///
-    /// assert_eq!(FileStore::new("storage/devtools").directory(), Path::new("storage/devtools"));
-    /// ```
     #[must_use]
-    pub fn directory(&self) -> &Path {
+    #[cfg(test)]
+    pub(crate) fn directory(&self) -> &Path {
         &self.settings.directory
     }
 
     /// How many traces the store keeps.
-    ///
-    /// ```
-    /// use laravel_rust_devtools::FileStore;
-    ///
-    /// assert_eq!(FileStore::new("storage/devtools").with_capacity(0).capacity(), 1);
-    /// ```
     #[must_use]
-    pub fn capacity(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn capacity(&self) -> usize {
         self.settings.capacity
     }
 
     /// How old a kept trace may get.
-    ///
-    /// ```
-    /// use std::time::Duration;
-    ///
-    /// use laravel_rust_devtools::FileStore;
-    ///
-    /// assert_eq!(FileStore::new("storage/devtools").max_age(), Duration::from_secs(86_400));
-    /// ```
     #[must_use]
-    pub fn max_age(&self) -> Duration {
+    #[cfg(test)]
+    pub(crate) fn max_age(&self) -> Duration {
         self.settings.max_age
     }
 
     /// The largest trace file the store writes, in bytes.
-    ///
-    /// ```
-    /// use laravel_rust_devtools::FileStore;
-    ///
-    /// assert_eq!(FileStore::new("storage/devtools").max_trace_bytes(), 2 * 1024 * 1024);
-    /// ```
     #[must_use]
-    pub fn max_trace_bytes(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn max_trace_bytes(&self) -> usize {
         self.settings.max_trace_bytes
     }
 
     /// How many traces this store discarded because the writer couldn't keep up, or couldn't be
     /// started.
-    ///
-    /// ```
-    /// use laravel_rust_devtools::FileStore;
-    ///
-    /// assert_eq!(FileStore::new("storage/devtools").discarded(), 0);
-    /// ```
     #[must_use]
-    pub fn discarded(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn discarded(&self) -> usize {
         self.discarded.load(Ordering::Relaxed)
     }
 
@@ -1234,5 +1167,94 @@ mod tests {
         for name in file_names(&directory.join("devtools")) {
             assert_eq!(mode(&directory.join("devtools").join(&name)), 0o600, "{name}");
         }
+    }
+
+    #[test]
+    fn example_file_store() {
+        use crate::collector::Collector;
+        use crate::file_store::FileStore;
+
+        let _application = laravel::Application::configure().with_logging(|logging, _| {
+            logging.layer(Collector::new(FileStore::new("storage/devtools")));
+        });
+    }
+
+    #[test]
+    fn example_file_store_new() {
+        use std::time::Duration;
+
+        use crate::file_store::FileStore;
+
+        let store = FileStore::new("storage/devtools");
+        assert_eq!(store.capacity(), 100);
+        assert_eq!(store.max_age(), Duration::from_hours(24));
+        assert_eq!(store.max_trace_bytes(), 2 * 1024 * 1024);
+    }
+
+    #[test]
+    fn example_file_store_with_capacity() {
+        use crate::file_store::FileStore;
+
+        assert_eq!(FileStore::new("storage/devtools").with_capacity(500).capacity(), 500);
+    }
+
+    #[test]
+    fn example_file_store_with_max_age() {
+        use std::time::Duration;
+
+        use crate::file_store::FileStore;
+
+        let store = FileStore::new("storage/devtools").with_max_age(Duration::from_hours(1));
+        assert_eq!(store.max_age(), Duration::from_hours(1));
+    }
+
+    #[test]
+    fn example_file_store_with_max_trace_bytes() {
+        use crate::file_store::FileStore;
+
+        let store = FileStore::new("storage/devtools").with_max_trace_bytes(512 * 1024);
+        assert_eq!(store.max_trace_bytes(), 512 * 1024);
+    }
+
+    #[test]
+    fn example_file_store_directory() {
+        use std::path::Path;
+
+        use crate::file_store::FileStore;
+
+        assert_eq!(
+            FileStore::new("storage/devtools").directory(),
+            Path::new("storage/devtools")
+        );
+    }
+
+    #[test]
+    fn example_file_store_capacity() {
+        use crate::file_store::FileStore;
+
+        assert_eq!(FileStore::new("storage/devtools").with_capacity(0).capacity(), 1);
+    }
+
+    #[test]
+    fn example_file_store_max_age() {
+        use std::time::Duration;
+
+        use crate::file_store::FileStore;
+
+        assert_eq!(FileStore::new("storage/devtools").max_age(), Duration::from_hours(24));
+    }
+
+    #[test]
+    fn example_file_store_max_trace_bytes() {
+        use crate::file_store::FileStore;
+
+        assert_eq!(FileStore::new("storage/devtools").max_trace_bytes(), 2 * 1024 * 1024);
+    }
+
+    #[test]
+    fn example_file_store_discarded() {
+        use crate::file_store::FileStore;
+
+        assert_eq!(FileStore::new("storage/devtools").discarded(), 0);
     }
 }

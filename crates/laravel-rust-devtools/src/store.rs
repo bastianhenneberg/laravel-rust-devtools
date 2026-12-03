@@ -1,46 +1,30 @@
 //! Where finished traces are kept, so the toolbar can list and show them.
 
+#[cfg(test)]
 use std::collections::VecDeque;
 use std::fmt;
+#[cfg(test)]
 use std::sync::{Mutex, PoisonError};
 
 use crate::trace::{Trace, TraceId, TraceSummary};
 
-/// Where the [`Collector`](crate::Collector) keeps the traces it finishes.
+/// Where the [`Collector`](crate::collector::Collector) keeps the traces it finishes.
 ///
 /// A store keeps only the most recent traces. Its methods take `&self` and are called from any
 /// thread, so a store guards its own state.
-///
-/// ```
-/// use laravel_rust_devtools::{MemoryStore, Store};
-///
-/// # fn main() -> Result<(), laravel_rust_devtools::StoreError> {
-/// let store = MemoryStore::new(100);
-///
-/// assert!(store.list()?.is_empty());
-/// # Ok(()) }
-/// ```
-pub trait Store: fmt::Debug + Send + Sync {
+pub(crate) trait Store: fmt::Debug + Send + Sync {
     /// Keep a finished trace, dropping the oldest when the store is full.
     ///
-    /// The [`Collector`](crate::Collector) calls it; an application rarely does.
+    /// The [`Collector`](crate::collector::Collector) calls it; an application rarely does.
     ///
     /// The work that produced the trace has already ended, but the caller may still be on its
     /// thread, or on a thread of a library that held the work's span: a store that writes somewhere
     /// slow hands the trace on rather than waiting. A store may wait briefly for work whose process
-    /// is likely to end right after it, as [`FileStore`](crate::FileStore) does for work other than
+    /// is likely to end right after it, as [`FileStore`](crate::file_store::FileStore) does for work other than
     /// a request.
     fn put(&self, trace: Trace);
 
     /// Summaries of the kept traces, the most recent first.
-    ///
-    /// ```
-    /// use laravel_rust_devtools::{Store, StoreError};
-    ///
-    /// fn names(store: &dyn Store) -> Result<Vec<String>, StoreError> {
-    ///     Ok(store.list()?.into_iter().map(|summary| summary.name).collect())
-    /// }
-    /// ```
     ///
     /// # Errors
     ///
@@ -49,17 +33,6 @@ pub trait Store: fmt::Debug + Send + Sync {
 
     /// The trace with this ID, if the store still keeps it.
     ///
-    /// ```
-    /// use laravel_rust_devtools::{MemoryStore, Store, TraceId};
-    ///
-    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-    /// let store = MemoryStore::new(100);
-    /// let id: TraceId = "0000019ad5c3e1f20000000000000001".parse()?;
-    ///
-    /// assert_eq!(store.get(id)?, None);
-    /// # Ok(()) }
-    /// ```
-    ///
     /// # Errors
     ///
     /// Returns an error when the store can't be read.
@@ -67,22 +40,13 @@ pub trait Store: fmt::Debug + Send + Sync {
 
     /// Forget every trace.
     ///
-    /// ```
-    /// use laravel_rust_devtools::{MemoryStore, Store};
-    ///
-    /// # fn main() -> Result<(), laravel_rust_devtools::StoreError> {
-    /// let store = MemoryStore::new(100);
-    /// store.clear()?;
-    /// # Ok(()) }
-    /// ```
-    ///
     /// # Errors
     ///
     /// Returns an error when the store can't be written.
     fn clear(&self) -> Result<(), StoreError>;
 }
 
-/// A shared store, so a [`Collector`](crate::Collector) can record into a store that the
+/// A shared store, so a [`Collector`](crate::collector::Collector) can record into a store that the
 /// application reads.
 impl<S: Store + ?Sized> Store for std::sync::Arc<S> {
     fn put(&self, trace: Trace) {
@@ -103,17 +67,8 @@ impl<S: Store + ?Sized> Store for std::sync::Arc<S> {
 }
 
 /// Why a [`Store`] couldn't read or write its traces.
-///
-/// ```
-/// use laravel_rust_devtools::{Store, StoreError};
-///
-/// fn forget_all(store: &dyn Store) -> Result<(), StoreError> {
-///     store.clear()
-/// }
-/// ```
 #[derive(Debug)]
-#[non_exhaustive]
-pub enum StoreError {
+pub(crate) enum StoreError {
     /// Reading or writing the store's files failed.
     Io(std::io::Error),
     /// A trace couldn't be written as JSON, or a kept trace couldn't be read back from it.
@@ -152,31 +107,20 @@ impl From<serde_json::Error> for StoreError {
 
 /// A [`Store`] that keeps the most recent traces in memory, and loses them when the process ends.
 ///
-/// Each process has its own, so it can't show a queue worker's jobs next to the requests that
-/// queued them. It suits tests, and an application that runs in a single process.
-///
-/// ```
-/// use laravel_rust_devtools::MemoryStore;
-///
-/// let store = MemoryStore::new(100);
-/// assert_eq!(store.capacity(), 100);
-/// ```
+/// The tests' store: each process has its own, so it can't show a queue worker's jobs next to the
+/// requests that queued them.
+#[cfg(test)]
 #[derive(Debug)]
-pub struct MemoryStore {
+pub(crate) struct MemoryStore {
     capacity: usize,
     traces: Mutex<VecDeque<Trace>>,
 }
 
+#[cfg(test)]
 impl MemoryStore {
     /// A store that keeps the `capacity` most recent traces, and at least one.
-    ///
-    /// ```
-    /// use laravel_rust_devtools::MemoryStore;
-    ///
-    /// assert_eq!(MemoryStore::new(0).capacity(), 1);
-    /// ```
     #[must_use]
-    pub fn new(capacity: usize) -> Self {
+    pub(crate) fn new(capacity: usize) -> Self {
         let capacity = capacity.max(1);
 
         Self {
@@ -186,14 +130,8 @@ impl MemoryStore {
     }
 
     /// How many traces the store keeps.
-    ///
-    /// ```
-    /// use laravel_rust_devtools::MemoryStore;
-    ///
-    /// assert_eq!(MemoryStore::new(100).capacity(), 100);
-    /// ```
     #[must_use]
-    pub fn capacity(&self) -> usize {
+    pub(crate) fn capacity(&self) -> usize {
         self.capacity
     }
 
@@ -204,6 +142,7 @@ impl MemoryStore {
     }
 }
 
+#[cfg(test)]
 impl Store for MemoryStore {
     fn put(&self, trace: Trace) {
         let mut traces = self.traces();
@@ -304,5 +243,92 @@ mod tests {
 
         assert_eq!(store.capacity(), 1);
         assert_eq!(names(&store), ["GET /a"]);
+    }
+
+    #[test]
+    fn example_store() {
+        use crate::store::{MemoryStore, Store};
+
+        fn main() -> Result<(), crate::store::StoreError> {
+            let store = MemoryStore::new(100);
+
+            assert_eq!(store.list()?, Vec::new());
+            Ok(())
+        }
+
+        main().unwrap();
+    }
+
+    #[test]
+    fn example_store_list() {
+        use crate::store::{Store, StoreError};
+
+        fn names(store: &dyn Store) -> Result<Vec<String>, StoreError> {
+            Ok(store.list()?.into_iter().map(|summary| summary.name).collect())
+        }
+
+        let _ = names;
+    }
+
+    #[test]
+    fn example_store_get() {
+        use crate::store::{MemoryStore, Store};
+        use crate::trace::TraceId;
+
+        fn main() -> Result<(), Box<dyn std::error::Error>> {
+            let store = MemoryStore::new(100);
+            let id: TraceId = "0000019ad5c3e1f20000000000000001".parse()?;
+
+            assert_eq!(store.get(id)?, None);
+            Ok(())
+        }
+
+        main().unwrap();
+    }
+
+    #[test]
+    fn example_store_clear() {
+        use crate::store::{MemoryStore, Store};
+
+        fn main() -> Result<(), crate::store::StoreError> {
+            let store = MemoryStore::new(100);
+            store.clear()?;
+            Ok(())
+        }
+
+        main().unwrap();
+    }
+
+    #[test]
+    fn example_store_error() {
+        use crate::store::{Store, StoreError};
+
+        fn forget_all(store: &dyn Store) -> Result<(), StoreError> {
+            store.clear()
+        }
+
+        let _ = forget_all;
+    }
+
+    #[test]
+    fn example_memory_store() {
+        use crate::store::MemoryStore;
+
+        let store = MemoryStore::new(100);
+        assert_eq!(store.capacity(), 100);
+    }
+
+    #[test]
+    fn example_memory_store_new() {
+        use crate::store::MemoryStore;
+
+        assert_eq!(MemoryStore::new(0).capacity(), 1);
+    }
+
+    #[test]
+    fn example_memory_store_capacity() {
+        use crate::store::MemoryStore;
+
+        assert_eq!(MemoryStore::new(100).capacity(), 100);
     }
 }

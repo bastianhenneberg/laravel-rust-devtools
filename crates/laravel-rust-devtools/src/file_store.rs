@@ -46,7 +46,7 @@ const TEMPORARY: &str = ".tmp";
 ///
 /// [`list`](Store::list), [`get`](Store::get) and [`clear`](Store::clear) first wait, up to two
 /// seconds, for what this store was handed to be written, and then read the directory: they block,
-/// so an async handler calls them through `tokio::task::spawn_blocking`.
+/// so an async handler calls them through `laravel::task::spawn_blocking`.
 ///
 /// A process that ends without dropping the store, such as a server stopped with Ctrl+C, loses the
 /// requests' traces still waiting to be written. Dropping the store writes them, waiting up to two
@@ -381,7 +381,11 @@ fn write_all(settings: &Settings, receiver: &Receiver<Message>, waiting: &Atomic
                 match written {
                     Ok(()) => prune_or_warn(settings),
                     Err(error) => {
-                        tracing::warn!(error = &error as &dyn std::error::Error, %directory, "a trace couldn't be written to the devtools history");
+                        tracing::warn!(
+                            error = &error as &dyn std::error::Error,
+                            %directory,
+                            "a trace couldn't be written to the devtools history"
+                        );
                     }
                 }
             }
@@ -398,7 +402,11 @@ fn write_all(settings: &Settings, receiver: &Receiver<Message>, waiting: &Atomic
 fn prune_or_warn(settings: &Settings) {
     if let Err(error) = prune(settings) {
         let directory = settings.directory.display();
-        tracing::warn!(error = &error as &dyn std::error::Error, %directory, "old traces couldn't be removed from the devtools history");
+        tracing::warn!(
+            error = &error as &dyn std::error::Error,
+            %directory,
+            "old traces couldn't be removed from the devtools history"
+        );
     }
 }
 

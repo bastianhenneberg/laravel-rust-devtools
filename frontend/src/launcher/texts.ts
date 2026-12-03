@@ -1,5 +1,5 @@
 /** Every text the launcher shows or reads out, in German and English. */
-export interface Texts {
+interface Texts {
     lang: string;
     toolbar: string;
     collapse: string;

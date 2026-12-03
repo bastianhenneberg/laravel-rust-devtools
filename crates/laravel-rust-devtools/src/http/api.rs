@@ -15,8 +15,7 @@ pub(crate) struct History(pub(crate) Arc<dyn Store>);
 /// What `GET /_devtools/api/traces` lists. A value that doesn't fit is dropped, not refused.
 #[laravel::query]
 pub(crate) struct TraceFilter {
-    #[validate(one_of("request", "command", "job", "scheduled_task", "workflow", "tick"))]
-    kind: Option<String>,
+    kind: Option<TraceKind>,
     #[default = 100]
     #[validate(min_value(1), max_value(1000))]
     limit: usize,
@@ -29,9 +28,7 @@ pub(crate) async fn index(
 ) -> laravel::Result<Json<Vec<TraceSummary>>> {
     let store = Arc::clone(&history.0);
     let summaries = laravel::task::spawn_blocking(move || store.list()).await??;
-    let kind = filter
-        .kind
-        .and_then(|kind| serde_json::from_value::<TraceKind>(serde_json::Value::String(kind)).ok());
+    let kind = filter.kind;
 
     Ok(Json(
         summaries
@@ -52,7 +49,7 @@ pub(crate) async fn show(history: Inject<History>, Params(id): Params<TraceId>) 
 }
 
 /// `DELETE /_devtools/api/traces`: forget every trace.
-pub(crate) async fn clear(history: Inject<History>) -> laravel::Result<NoContent> {
+pub(crate) async fn destroy(history: Inject<History>) -> laravel::Result<NoContent> {
     let store = Arc::clone(&history.0);
     laravel::task::spawn_blocking(move || store.clear()).await??;
 

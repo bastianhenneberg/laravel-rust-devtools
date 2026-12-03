@@ -58,13 +58,7 @@ impl Access {
 
     /// Whether `request` may see the developer tools. A gate that fails says no.
     pub(crate) async fn allows(&self, request: &Request) -> bool {
-        let admitted = (self.local && on_this_machine(request))
-            || request.cookie(COOKIE).is_some_and(|cookie| {
-                request
-                    .encrypter()
-                    .is_ok_and(|encrypter| self.signed_and_fresh(&cookie, encrypter.key()))
-            });
-        if !admitted {
+        if !self.this_machine_or_key(request, Some) {
             return false;
         }
 
@@ -81,19 +75,29 @@ impl Access {
     /// has decrypted its cookies: what [`allows`](Self::allows) asks short of the gate, which may
     /// need the session.
     pub(crate) fn admits(&self, request: &Request) -> bool {
+        self.this_machine_or_key(request, |cookie| {
+            // `EncryptCookies` puts a MAC of the cookie's name before the value. A value that
+            // doesn't decrypt is taken as it came, as from an application that leaves the cookie
+            // unencrypted: either way, its own signature proves it.
+            let encrypter = request.encrypter().ok()?;
+            Some(
+                encrypter
+                    .decrypt_string(&cookie)
+                    .ok()
+                    .and_then(|plain| plain.split_once('|').map(|(_, value)| value.to_owned()))
+                    .unwrap_or(cookie),
+            )
+        })
+    }
+
+    /// Whether `request` comes from this machine, or with a cookie whose value, as `value` reads it
+    /// from what the browser sent, carries the key's signature.
+    fn this_machine_or_key(&self, request: &Request, value: impl FnOnce(String) -> Option<String>) -> bool {
         (self.local && on_this_machine(request))
-            || request.cookie(COOKIE).is_some_and(|cookie| {
-                request.encrypter().is_ok_and(|encrypter| {
-                    // `EncryptCookies` puts a MAC of the cookie's name before the value. A value
-                    // that doesn't decrypt is taken as it came, as from an application that
-                    // leaves the cookie unencrypted: either way, its own signature proves it.
-                    let value = encrypter
-                        .decrypt_string(&cookie)
-                        .ok()
-                        .and_then(|plain| plain.split_once('|').map(|(_, value)| value.to_owned()))
-                        .unwrap_or(cookie);
-                    self.signed_and_fresh(&value, encrypter.key())
-                })
+            || request.cookie(COOKIE).and_then(value).is_some_and(|value| {
+                request
+                    .encrypter()
+                    .is_ok_and(|encrypter| self.signed_and_fresh(&value, encrypter.key()))
             })
     }
 

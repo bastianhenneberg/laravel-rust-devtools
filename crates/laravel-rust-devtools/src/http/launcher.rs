@@ -18,10 +18,9 @@ pub(crate) static VERSION: LazyLock<String> = LazyLock::new(|| {
 /// `GET /_devtools/launcher.js`: the script, or `304` for a browser that holds this version.
 pub(crate) async fn show(request: Request) -> Response {
     let tag = format!("\"{}\"", *VERSION);
-    let held = request.header(header::IF_NONE_MATCH).is_some_and(|tags| {
-        tags.split(',')
-            .any(|held| matches!(held.trim(), "*") || held.trim() == tag)
-    });
+    let held = request
+        .header(header::IF_NONE_MATCH)
+        .is_some_and(|tags| tags.split(',').map(str::trim).any(|held| held == "*" || held == tag));
     let response = if held {
         Response::new(StatusCode::NOT_MODIFIED)
     } else {

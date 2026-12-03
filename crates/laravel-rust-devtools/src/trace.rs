@@ -167,7 +167,7 @@ impl<'de> Deserialize<'de> for TraceId {
 ///     }
 /// }
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, laravel::Enum)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum TraceKind {
@@ -277,7 +277,6 @@ pub struct SpanRecord {
     /// work waiting for something, or held by a library after its work was done, as sqlx's SQLite
     /// worker holds a query's span for a moment. Its [`duration`](Self::duration) then runs until
     /// it was last left, which for work still running is only part of it.
-    #[serde(default)]
     pub open: bool,
     /// Whether the span ended in an error.
     pub failed: bool,
@@ -593,11 +592,6 @@ mod tests {
         assert_eq!(json["duration_us"], 4_321);
         assert_eq!(json["spans"][0]["duration_us"], serde_json::Value::Null);
         assert_eq!(json["kind"], "request");
-        assert_eq!(serde_json::from_value::<Trace>(json.clone()).unwrap(), trace);
-
-        // A history written before spans said whether they were open still reads.
-        let mut older = json;
-        older["spans"][0].as_object_mut().unwrap().remove("open");
-        assert_eq!(serde_json::from_value::<Trace>(older).unwrap(), trace);
+        assert_eq!(serde_json::from_value::<Trace>(json).unwrap(), trace);
     }
 }

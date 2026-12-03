@@ -108,7 +108,7 @@ providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `DEVTOOLS_ENABLED` | unset | `false` turns the developer tools off. `true` asks for them: a build with debug assertions that runs with any `APP_ENV` other than `local`, except in its tests, then refuses to start. A build without them has nothing to start, and ignores it. |
-| `DEVTOOLS_ERROR_TEXT` | `false` | Records what errors say, which may quote a value. Everyone who can read the traces sees those texts, through the toolbar and through the MCP server alike. |
+| `DEVTOOLS_ERROR_TEXT` | `false` | Records what errors say, which may quote a value. Everyone who can read the traces sees those texts, as the developer tools' API at `/_devtools/api` gives them. |
 | `DEVTOOLS_KEY` | unset | The key that lets in a browser on another machine, 32 to 72 bytes; `openssl rand -hex 24` makes one. A build with debug assertions doesn't start with a shorter or longer one. Unset, there is no login page. |
 | `DEVTOOLS_LOCAL` | `true` | `false` stops letting in a browser on the application's own machine without the key. |
 

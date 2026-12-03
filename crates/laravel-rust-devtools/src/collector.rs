@@ -183,9 +183,14 @@ impl Collector {
     /// ```
     #[must_use]
     pub fn new(store: impl Store + 'static) -> Self {
+        Self::shared(Arc::new(store))
+    }
+
+    /// A collector that records into `store`, which others hold too, without wrapping it again.
+    pub(crate) fn shared(store: Arc<dyn Store>) -> Self {
         Self {
             id: next_id(),
-            store: Arc::new(store),
+            store,
             limits: Limits::default(),
             crates: Vec::new(),
             error_text: false,
@@ -242,8 +247,8 @@ impl Collector {
     /// `[masked]`: a reported error's message and causes, the text of a job that will be retried,
     /// why a JSON-LD schema was left out of a page's head, and every field named `error`. Where an
     /// error was raised is where it was built, which for an error the framework builds is in the
-    /// framework: the trace's spans lead back to the application's code. Turned on, everyone who can read the traces sees those
-    /// texts, through the toolbar and through the MCP server alike.
+    /// framework: the trace's spans lead back to the application's code. Turned on, everyone who
+    /// can read the traces sees those texts.
     ///
     /// ```
     /// use std::sync::Arc;

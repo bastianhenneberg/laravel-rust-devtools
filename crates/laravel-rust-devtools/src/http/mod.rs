@@ -49,7 +49,7 @@ pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u6
                 route.get("/launcher.js", launcher::show);
                 route.post("/logout", login::destroy);
                 route.get("/api/traces", api::index);
-                route.delete("/api/traces", api::clear);
+                route.delete("/api/traces", api::destroy);
                 route.get("/api/traces/{id}", api::show);
             });
         });

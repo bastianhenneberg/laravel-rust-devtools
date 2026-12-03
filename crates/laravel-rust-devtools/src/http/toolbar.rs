@@ -27,7 +27,7 @@ pub(crate) struct Toolbar {
 impl Middleware for Toolbar {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
         let path = request.path();
-        if path == super::PREFIX || path.starts_with(&format!("{}/", super::PREFIX)) {
+        if super::under(path, super::PREFIX).is_some() {
             return Ok(next.run(request).await);
         }
         if !self.access.allows(&request).await {

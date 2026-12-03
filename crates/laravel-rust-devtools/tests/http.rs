@@ -708,7 +708,7 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
                         let answer = send(&method, path, site, stranger, condition).await;
                         assert_eq!(
                             answer, unknown,
-                            "{method} {path}, {site}, stranger: {stranger}, if-none-match: {condition:?}, fallback: {fallback}"
+                            "{method} {path} {site} stranger={stranger} condition={condition:?} fallback={fallback}"
                         );
                         compared += 1;
                     }

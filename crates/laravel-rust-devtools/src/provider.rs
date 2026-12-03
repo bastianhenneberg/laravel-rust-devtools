@@ -34,8 +34,8 @@ pub struct DevtoolsConfig {
     pub enabled: Option<bool>,
     /// `DEVTOOLS_ERROR_TEXT`: whether traces record what an error says, which may quote a value.
     /// Off by default; see [`Collector::with_error_text`](crate::Collector::with_error_text).
-    /// Everyone who can read the traces sees those texts, through the toolbar and through the MCP
-    /// server alike.
+    /// Everyone who can read the traces sees those texts, as the developer tools' API at
+    /// `/_devtools/api` gives them.
     #[env("DEVTOOLS_ERROR_TEXT", default = false)]
     pub error_text: bool,
     /// `DEVTOOLS_KEY`: the key that opens the developer tools to someone who isn't on the
@@ -175,7 +175,7 @@ mod debug {
     use super::{Arc, DevtoolsConfig};
     use crate::gate::AnyGate;
     use crate::http::Access;
-    use crate::{Collector, FileStore};
+    use crate::{Collector, FileStore, Store};
 
     /// The key's shortest length, and its longest, which is the most a password field takes.
     const KEY_LENGTH: std::ops::RangeInclusive<usize> = 32..=laravel::hash::MAX_PASSWORD_BYTES;
@@ -187,7 +187,7 @@ mod debug {
         }
         let section = config.section::<DevtoolsConfig>();
         let store = Arc::new(FileStore::new(config.app.storage_path("devtools")));
-        let collector = Collector::new(Arc::clone(&store)).with_error_text(section.error_text);
+        let collector = Collector::shared(Arc::clone(&store) as Arc<dyn Store>).with_error_text(section.error_text);
         let access = Access::new(section.key.as_deref(), section.local, gate);
 
         crate::http::register(app, store, collector.key(), access);
@@ -196,11 +196,12 @@ mod debug {
 
     pub(super) fn boot(config: &Config) -> laravel::Result<()> {
         let environment = &config.app.env;
-        let asked = config.section::<DevtoolsConfig>().enabled == Some(true);
+        let section = config.section::<DevtoolsConfig>();
+        let asked = section.enabled == Some(true);
         if asked && !matches!(environment, Environment::Local | Environment::Testing) {
             return Err(EnabledOutsideLocal(environment.as_str().to_owned()).into());
         }
-        let key = config.section::<DevtoolsConfig>().key.as_deref();
+        let key = section.key.as_deref();
         if runs(config) && key.is_some_and(|key| !KEY_LENGTH.contains(&key.len())) {
             return Err(KeyLength.into());
         }

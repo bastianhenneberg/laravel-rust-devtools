@@ -9,10 +9,11 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - `DevtoolsServiceProvider`, which an application registers to turn the developer tools on. They
-  run only in a debug build with `APP_ENV=local`, recording into `storage/devtools`; everywhere
-  else, in the application's tests too, the provider adds nothing, and a release build contains
-  none of it. `DevtoolsConfig` reads `DEVTOOLS_ENABLED` (`false` turns them off; `true` stops an
-  application from starting with any other `APP_ENV`, except in its tests) and
+  run only in a build with debug assertions and `APP_ENV=local`, recording into
+  `storage/devtools`; everywhere else, in the application's tests too, the provider adds nothing,
+  and a build without debug assertions (Cargo's release profile by default) contains none of it.
+  `DevtoolsConfig` reads `DEVTOOLS_ENABLED` (`false` turns them off; `true` stops a build with
+  debug assertions from starting with any other `APP_ENV`, except in the application's tests) and
   `DEVTOOLS_ERROR_TEXT` (records what errors say).
 - `Collector`, a `tracing` layer that records each request, console command, queued job,
   scheduled task, workflow step and tick as a `Trace`: its spans (queries, cache, Redis, outgoing

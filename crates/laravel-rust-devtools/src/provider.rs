@@ -18,9 +18,10 @@ use laravel::foundation::ServiceProvider;
 #[non_exhaustive]
 pub struct DevtoolsConfig {
     /// `DEVTOOLS_ENABLED`: `false` turns the developer tools off where they would run. Unset, they
-    /// run in a debug build with `APP_ENV=local`. `true` asks for them: an application that runs
-    /// anywhere else, except in its tests, then refuses to start rather than run without them
-    /// unnoticed.
+    /// run in a build with debug assertions with `APP_ENV=local`. `true` asks for them: such a
+    /// build that runs anywhere else, except in the application's tests, then refuses to start
+    /// rather than run without them unnoticed. A build without debug assertions has none of the
+    /// developer tools and ignores it.
     #[env("DEVTOOLS_ENABLED")]
     pub enabled: Option<bool>,
     /// `DEVTOOLS_ERROR_TEXT`: whether traces record what an error says, which may quote a value.
@@ -33,11 +34,12 @@ pub struct DevtoolsConfig {
 
 /// Turns the developer tools on in an application that registers it.
 ///
-/// They run only in a debug build, with `APP_ENV=local`, and unless `DEVTOOLS_ENABLED=false`:
-/// there the provider records every request, console command, queued job and scheduled task into
-/// `storage/devtools`, which belongs in the application's `.gitignore`. Everywhere else, in its
-/// tests and in a release build, the provider adds nothing. In a release build, nothing of the
-/// developer tools is compiled into it.
+/// They run only in a build with debug assertions, with `APP_ENV=local`, and unless
+/// `DEVTOOLS_ENABLED=false`: there the provider records every request, console command, queued
+/// job and scheduled task into `storage/devtools`, which belongs in the application's
+/// `.gitignore`. Everywhere else, in its tests too, the provider adds nothing. A build without
+/// debug assertions, as Cargo's release profile is by default, has nothing of the developer tools
+/// compiled in. What decides is `debug-assertions`, not the profile's name.
 ///
 /// ```no_run
 /// use laravel_rust_devtools::DevtoolsServiceProvider;
@@ -65,7 +67,7 @@ impl ServiceProvider for DevtoolsServiceProvider {
     }
 }
 
-/// What the provider does in a debug build; a release build has none of it.
+/// What the provider does in a build with debug assertions; a build without them has none of it.
 #[cfg(debug_assertions)]
 mod debug {
     use std::fmt;
@@ -111,8 +113,13 @@ mod debug {
             write!(
                 f,
                 "DEVTOOLS_ENABLED=true, but the developer tools only run with APP_ENV=local, and \
-                 this application runs with APP_ENV={}. Remove DEVTOOLS_ENABLED or set it to false.",
-                self.0
+                 this application runs with APP_ENV={}{}. Remove DEVTOOLS_ENABLED or set it to false.",
+                self.0,
+                if self.0 == "production" {
+                    " (also what an unset APP_ENV means)"
+                } else {
+                    ""
+                }
             )
         }
     }

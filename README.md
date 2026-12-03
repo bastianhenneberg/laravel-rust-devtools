@@ -27,8 +27,8 @@ Application::configure()
     })
 ```
 
-The developer tools run only in a debug build, with `APP_ENV=local`, and unless
-`DEVTOOLS_ENABLED=false`. There they record each request, console command, queued job and
+The developer tools run only in a build with debug assertions, such as `cargo run` and
+`cargo build` by default, with `APP_ENV=local`, and unless `DEVTOOLS_ENABLED=false`. There they record each request, console command, queued job and
 scheduled task into `storage/devtools`, which every process of the application shares. Add it to
 the application's `.gitignore`:
 
@@ -36,12 +36,15 @@ the application's `.gitignore`:
 /storage/devtools
 ```
 
-Everywhere else the provider adds nothing: not in the application's tests, and not in a release
-build, which contains none of the developer tools.
+Everywhere else the provider adds nothing: not in the application's tests, and not in a build
+without debug assertions, such as `cargo build --release` by default, which contains none of the
+developer tools. What decides is `debug-assertions`, not the profile's name: a profile that turns
+them on, release or not, compiles the developer tools in, and then only `APP_ENV=local` keeps them
+off.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `DEVTOOLS_ENABLED` | unset | `false` turns the developer tools off. `true` asks for them: an application that runs with any `APP_ENV` other than `local`, except in its tests, then refuses to start. |
+| `DEVTOOLS_ENABLED` | unset | `false` turns the developer tools off. `true` asks for them: a build with debug assertions that runs with any `APP_ENV` other than `local`, except in its tests, then refuses to start. A build without them has nothing to start, and ignores it. |
 | `DEVTOOLS_ERROR_TEXT` | `false` | Records what errors say, which may quote a value. Everyone who can read the traces sees those texts, through the toolbar and through the MCP server alike. |
 
 A server stopped with Ctrl+C loses the traces of requests that weren't written yet.

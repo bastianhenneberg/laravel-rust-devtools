@@ -237,6 +237,12 @@ async fn an_application_that_asks_for_them_outside_local_doesn_t_start() {
         assert!(message.contains("DevtoolsServiceProvider"), "{message}");
         assert!(message.contains("DEVTOOLS_ENABLED=true"), "{message}");
         assert!(message.contains(&format!("APP_ENV={environment}")), "{message}");
+        // Production is also what an unset `APP_ENV` means, which the message says.
+        assert_eq!(
+            message.contains("unset APP_ENV"),
+            environment == "production",
+            "{message}"
+        );
     }
 }
 

@@ -236,14 +236,11 @@ impl FileStore {
                 let (ending, ended) = mpsc::channel::<()>();
                 let settings = self.settings.clone();
                 let waiting = Arc::clone(&self.waiting);
-                let dispatch = tracing::dispatcher::get_default(tracing::Dispatch::clone);
                 let thread = std::thread::Builder::new()
                     .name("devtools-store".to_owned())
                     .spawn(move || {
                         let _ending = ending;
-                        // Its warnings go where the store's user would look: to the subscriber the
-                        // store was first used under, also when that isn't the global one.
-                        tracing::dispatcher::with_default(&dispatch, || write_all(&settings, &receiver, &waiting));
+                        write_all(&settings, &receiver, &waiting);
                     });
                 match thread {
                     Ok(thread) => {
@@ -1000,45 +997,6 @@ mod tests {
         assert!(store.clear().is_err());
         assert_eq!(file_names(&directory), stuck);
         drop(store);
-    }
-
-    #[test]
-    fn a_warning_says_why() {
-        #[derive(Clone, Default)]
-        struct Captured(Arc<Mutex<Vec<u8>>>);
-
-        impl io::Write for Captured {
-            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-                self.0.lock().unwrap().extend_from_slice(buf);
-                Ok(buf.len())
-            }
-
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
-
-        let directory = directory("why");
-        fs::create_dir_all(directory.join(format!("{}.json", id(Duration::from_secs(60), 1)))).unwrap();
-        let captured = Captured::default();
-        let writer = captured.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_ansi(false)
-            .with_writer(move || writer.clone())
-            .finish();
-        let _subscriber = tracing::subscriber::set_default(subscriber);
-
-        let store = FileStore::new(&*directory).with_capacity(1);
-        store.put(trace(id(Duration::ZERO, 2), "job"));
-        drop(store);
-
-        let output = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
-        assert!(output.contains("old traces couldn't be removed"), "{output}");
-        // The cause, as the operating system words it.
-        assert!(
-            output.to_lowercase().contains("error.sources=[is a directory"),
-            "{output}"
-        );
     }
 
     /// A small xorshift generator: the same seed gives the same traces on every run.

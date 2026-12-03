@@ -121,16 +121,42 @@ providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
 | `DEVTOOLS_KEY` | nicht gesetzt | Der Schlüssel, der einen Browser auf einem anderen Rechner hineinlässt, 32 bis 72 Bytes; `openssl rand -hex 24` erzeugt einen. Ein Build mit Debug-Assertions startet mit einem kürzeren oder längeren nicht. Ohne ihn gibt es keine Login-Seite. |
 | `DEVTOOLS_LOCAL` | `true` | `false` lässt auch einen Browser auf dem Rechner der Anwendung nur noch mit dem Schlüssel hinein. |
 
-Die DevTools zeichnen das Framework auf, die eigenen Crates der Anwendung und die Pakete, die sie
-aus einem Pfad baut. Soll auch ein Crate dazukommen, das Cargo heruntergeladen hat, etwa ein Paket
-von crates.io, wird es genannt:
+### Was ein Trace aufzeichnet
+
+Jede Anfrage, jeder Konsolenbefehl, jeder Job, jede geplante Aufgabe, jeder Workflow-Schritt und
+jeder Tick wird zu einem Trace: die Spans und Log-Zeilen darin ab `DEBUG`, vom Framework, von den
+eigenen Crates der Anwendung und von den Paketen, die sie aus einem Pfad baut. Ein Trace behält
+höchstens 1 000 Spans und 500 Log-Zeilen und zählt die, die er weglässt; ein längerer Wert wird
+nach 4 KiB abgeschnitten.
+
+Werte werden aufgezeichnet, wie sie geschrieben wurden, mit diesen Ausnahmen:
+
+- Ein Feld, dessen Name nach einem Geheimnis klingt, wird als `[masked]` aufgezeichnet: ein Name,
+  der `password`, `passwd`, `secret`, `token`, `authorization`, `cookie`, `session`, `signature`,
+  `api_key`, `apikey`, `private_key` oder `credential` enthält, etwa `x-api-key` oder `session_id`.
+  Maskiert wird nur nach dem Namen: Ein Geheimnis im Text einer Log-Zeile oder in einem Feld mit
+  gewöhnlichem Namen wird aufgezeichnet, wie es geschrieben wurde.
+- Was die Fehler des Frameworks sagen, und jedes Feld namens `error`, wird als `[masked]`
+  aufgezeichnet, bis `DEVTOOLS_ERROR_TEXT=true` gesetzt ist: Ein Trace behält die Art des Fehlers,
+  wo er entstand und wann.
+- Was eine Mail, SMS oder ein Broadcast sagt, bleibt draußen: Ein Trace behält, welche Nachricht es
+  war, nicht Empfänger, Betreff, Text oder Inhalt.
+- Bibliotheken, deren Zeilen Werte tragen, werden nie aufgezeichnet: `sqlx` und jedes Crate namens
+  `sqlx_*` (das SQL einer Abfrage mit seinen Werten), `lettre` (das SMTP-Gespräch) und
+  `aws_smithy_runtime` (der Schlüssel eines S3-Objekts). Erkannt werden heruntergeladene Crates
+  daran, wo Cargo ihre Quellen ablegt; ein Build, der sie anderswo hat, etwa mit `cargo vendor`, Nix
+  oder `--remap-path-prefix`, zeichnet auch die Zeilen anderer heruntergeladener Crates auf.
+
+Soll ein Crate dazukommen, das Cargo heruntergeladen hat, etwa ein Paket von crates.io, wird es
+genannt:
 
 ```rust
 providers.add(DevtoolsServiceProvider::new().with_crates(["laravel-rust-permissions"]));
 ```
 
-Bibliotheken, deren Zeilen Werte tragen, bleiben auch dann draußen: `sqlx` und jedes Crate namens
-`sqlx_*`, `lettre` und `aws_smithy_runtime`.
+Seine Zeilen gelten dann nach denselben Regeln: maskiert nach Feldnamen, sonst wie geschrieben.
+Nur Crates nennen, deren Zeilen keine Werte tragen, die nicht jeder sehen soll, der die Traces lesen
+kann. Die Bibliotheken oben bleiben auch benannt draußen.
 
 Wird der Server mit Strg+C beendet, gehen die Traces der Anfragen verloren, die noch nicht
 geschrieben waren. Ein Konsolenbefehl oder ein Job in einem Prozess, der direkt danach endet,

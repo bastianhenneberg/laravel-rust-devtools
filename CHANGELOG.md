@@ -42,7 +42,8 @@ All notable changes to this project are documented here. The format follows
 - The recording: each request, console command, queued job, scheduled task, workflow step and
   tick becomes a trace of its spans (queries, cache, Redis, outgoing HTTP, mail, the
   application's own) and log lines, within 1 000 spans, 500 lines and 4 KiB per value, with
-  secret-looking fields masked. It records the framework, the application's own crates and the
+  fields whose name suggests a secret masked (by name only: a message or an ordinary field is
+  recorded as written). It records the framework, the application's own crates and the
   packages it builds from a path, and a crate Cargo downloaded only when it is named with
   `DevtoolsServiceProvider::new().with_crates(..)`. Libraries whose lines carry values (`sqlx`,
   `sqlx_*`, `lettre`, `aws_smithy_runtime`) stay out in any build, also when vendored or named. A

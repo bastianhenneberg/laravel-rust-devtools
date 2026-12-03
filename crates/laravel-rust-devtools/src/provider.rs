@@ -147,15 +147,20 @@ impl DevtoolsServiceProvider {
     /// may be written with `-` or `_`.
     ///
     /// A line belongs to a crate by its target's first part, which is the crate's name unless the
-    /// crate sets targets of its own: name those instead. Libraries whose lines carry values stay
-    /// out even when named: `sqlx` and every crate named `sqlx_*`, `lettre` and
-    /// `aws_smithy_runtime`. A build without debug assertions has no developer tools, and drops the
-    /// names.
+    /// crate sets targets of its own: name those instead.
+    ///
+    /// A named crate's lines are recorded by the same rules as the application's: a field whose
+    /// name suggests a secret, such as `password`, `token` or `session_id`, as `[masked]`, and
+    /// everything else as it was written, the line's message and every field with an ordinary
+    /// name. Name only crates whose lines don't carry values that everyone who can read the traces
+    /// may not see. Libraries whose lines carry values stay out even when named: `sqlx` and every
+    /// crate named `sqlx_*`, `lettre` and `aws_smithy_runtime`. A build without debug assertions has
+    /// no developer tools, and drops the names.
     ///
     /// ```
     /// use laravel_rust_devtools::DevtoolsServiceProvider;
     ///
-    /// let provider = DevtoolsServiceProvider::new().with_crates(["laravel-rust-permissions", "reqwest"]);
+    /// let provider = DevtoolsServiceProvider::new().with_crates(["laravel-rust-permissions"]);
     /// # let _ = provider;
     /// ```
     pub fn with_crates<I>(self, crates: I) -> Self

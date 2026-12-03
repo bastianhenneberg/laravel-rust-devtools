@@ -112,15 +112,39 @@ providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
 | `DEVTOOLS_KEY` | unset | The key that lets in a browser on another machine, 32 to 72 bytes; `openssl rand -hex 24` makes one. A build with debug assertions doesn't start with a shorter or longer one. Unset, there is no login page. |
 | `DEVTOOLS_LOCAL` | `true` | `false` stops letting in a browser on the application's own machine without the key. |
 
-The developer tools record the framework, the application's own crates and the packages it builds
-from a path. To record a crate Cargo downloaded too, such as a package from crates.io, name it:
+### What a trace records
+
+Each request, console command, queued job, scheduled task, workflow step and tick becomes a trace:
+the spans and log lines inside it, at `DEBUG` and above, of the framework, the application's own
+crates and the packages it builds from a path. A trace keeps at most 1 000 spans and 500 log
+lines, and counts those it leaves out; a longer value is cut after 4 KiB.
+
+Values are recorded as they were written, with these exceptions:
+
+- A field whose name suggests a secret is recorded as `[masked]`: a name that contains
+  `password`, `passwd`, `secret`, `token`, `authorization`, `cookie`, `session`, `signature`,
+  `api_key`, `apikey`, `private_key` or `credential`, such as `x-api-key` or `session_id`.
+  Masking goes by name only: a secret in a log line's message, or in a field with an ordinary
+  name, is recorded as written.
+- What the framework's errors say, and every field named `error`, is recorded as `[masked]` until
+  `DEVTOOLS_ERROR_TEXT=true`: a trace keeps an error's kind, where it was raised and when.
+- What a mail, SMS or broadcast says stays out: a trace keeps which message it was, not its
+  recipients, subject, text or payload.
+- Libraries whose lines carry values are never recorded: `sqlx` and every crate named `sqlx_*`
+  (a query's SQL with its literals), `lettre` (the SMTP conversation) and `aws_smithy_runtime`
+  (an S3 object's key). They are told apart by where Cargo keeps their sources; a build that keeps
+  them elsewhere, such as `cargo vendor`, Nix or `--remap-path-prefix`, records the lines of other
+  downloaded crates too.
+
+To record a crate Cargo downloaded, such as a package from crates.io, name it:
 
 ```rust
 providers.add(DevtoolsServiceProvider::new().with_crates(["laravel-rust-permissions"]));
 ```
 
-Libraries whose lines carry values stay out even when named: `sqlx` and every crate named
-`sqlx_*`, `lettre` and `aws_smithy_runtime`.
+Its lines are then recorded by the same rules: masked by field name, and written as they are
+otherwise. Name only crates whose lines don't carry values you wouldn't show everyone who can read
+the traces. The libraries above stay out even when named.
 
 A server stopped with Ctrl+C loses the traces of requests that weren't written yet. A console
 command or a job in a process that ends right after it may, rarely, lose its trace: the trace is

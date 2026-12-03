@@ -48,8 +48,12 @@ Whoever may see the developer tools gets, on each response of the `web` routes, 
 `x-devtools-trace` header with the trace's ID and a `Server-Timing` header with its queries and
 duration; an HTML page also gets the toolbar's script before `</body>`. Downloads, streamed
 responses, partial responses, compressed pages and pages over 5 MB stay as they are. Everyone else gets none of it,
-and the developer tools' own routes under `/_devtools` answer them exactly as a path that doesn't
-exist: the same `404`, with the same headers and no session cookie.
+and to them the developer tools' own routes under `/_devtools` don't exist: before routing, the
+session and the CSRF check, the developer tools decide by the rules below whether a request reaches
+them, and any other request goes on as it came. The application answers it as it answers every
+path no route takes, with its own fallback, cookies, CSRF check and `Allow` header. The routes
+really live under `/_devtools-routes`, and a request for that path is sent on as unknown too: what
+keeps strangers out is this decision, not a secret path.
 
 - **A browser on the application's own machine** gets in: a request whose connection comes from a
   loopback address, with a `Host` header that names `localhost`, a name under it or a loopback
@@ -59,7 +63,8 @@ exist: the same `404`, with the same headers and no session cookie.
 
   A proxy or tunnel **on the same machine** that forwards to `127.0.0.1` or `localhost` can't be
   told from a local browser, though: nginx with `proxy_pass http://127.0.0.1:8000;`, which sends
-  `Host: 127.0.0.1:8000`, a Vite or Node dev proxy, `ssh -L`, `socat`, `kubectl port-forward`.
+  `Host: 127.0.0.1:8000` (and with `proxy_set_header Host $host;` lets the client from outside
+  name the host itself, `localhost` included), a Vite or Node dev proxy, `ssh -L`, `socat`, `kubectl port-forward`.
   Its requests come from a loopback address, and the framework removes the `Forwarded` and
   `X-Forwarded-*` headers of a proxy the application doesn't trust before any middleware runs.
   Wherever such a proxy runs, set `DEVTOOLS_LOCAL=false`, so that only the key lets anyone in. Or
@@ -76,7 +81,9 @@ exist: the same `404`, with the same headers and no session cookie.
   for that minute. It answers in German or English, whichever the browser lists first.
 - **A gate**, if the application sets one, has the last word, for example to let in only its
   administrators. It sees the request after the session has started, so it may ask who is logged
-  in; a gate that fails counts as no:
+  in; a gate that fails counts as no. Whom it turns away gets `404`, or the CSRF check's `419`
+  before it, and nothing the developer tools hold. The gate keeps their contents from someone the
+  rules let in, on this machine or with the key, not the fact that they are there:
 
 ```rust
 use laravel::http::Request;

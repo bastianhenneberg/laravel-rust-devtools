@@ -49,8 +49,13 @@ Wer die DevTools sehen darf, bekommt auf jede Antwort der `web`-Routen einen Hea
 `x-devtools-trace` mit der ID der Trace und einen Header `Server-Timing` mit ihren Abfragen und
 ihrer Dauer. Eine HTML-Seite bekommt außerdem das Skript der Leiste vor `</body>`. Downloads,
 gestreamte Antworten, Teilantworten, komprimierte Seiten und Seiten über 5 MB bleiben, wie sie sind. Alle anderen
-bekommen nichts davon, und die Routen der DevTools unter `/_devtools` antworten ihnen genau wie ein
-Pfad, den es nicht gibt: dieselbe `404`, mit denselben Headern und ohne Session-Cookie.
+bekommen nichts davon, und für sie gibt es die Routen der DevTools unter `/_devtools` nicht: Vor dem
+Routing, der Sitzung und der CSRF-Prüfung entscheiden die DevTools nach den Regeln unten, ob eine
+Anfrage sie erreicht, und jede andere geht unverändert weiter. Die Anwendung beantwortet sie wie
+jeden Pfad, den keine Route nimmt, mit ihrer eigenen Fallback, ihren Cookies, ihrer CSRF-Prüfung
+und ihrem `Allow`-Header. Die Routen liegen in Wahrheit unter `/_devtools-routes`, und eine Anfrage
+für diesen Pfad geht ebenfalls als unbekannte weiter: Fremde hält diese Entscheidung draußen, kein
+geheimer Pfad.
 
 - **Ein Browser auf dem Rechner der Anwendung** kommt hinein: eine Anfrage, deren Verbindung von
   einer Loopback-Adresse kommt, mit einem `Host`-Header, der `localhost`, einen Namen darunter oder
@@ -61,7 +66,9 @@ Pfad, den es nicht gibt: dieselbe `404`, mit denselben Headern und ohne Session-
 
   Ein Proxy oder Tunnel **auf demselben Rechner**, der an `127.0.0.1` oder `localhost` weiterleitet,
   ist von einem lokalen Browser allerdings nicht zu unterscheiden: nginx mit
-  `proxy_pass http://127.0.0.1:8000;`, das `Host: 127.0.0.1:8000` schickt, ein Vite- oder
+  `proxy_pass http://127.0.0.1:8000;`, das `Host: 127.0.0.1:8000` schickt (und mit
+  `proxy_set_header Host $host;` den Client von außen den Host selbst wählen lässt, `localhost`
+  eingeschlossen), ein Vite- oder
   Node-Proxy, `ssh -L`, `socat`, `kubectl port-forward`. Seine Anfragen kommen von einer
   Loopback-Adresse, und die Header `Forwarded` und `X-Forwarded-*` eines Proxys, dem die Anwendung
   nicht vertraut, entfernt das Framework, bevor eine Middleware läuft. Wo ein solcher Proxy läuft,
@@ -81,7 +88,10 @@ Pfad, den es nicht gibt: dieselbe `404`, mit denselben Headern und ohne Session-
   nennt.
 - **Ein Gate**, falls die Anwendung eines setzt, hat das letzte Wort, etwa damit nur ihre
   Administratoren hineinkommen. Es sieht die Anfrage, nachdem die Sitzung begonnen hat, kann also
-  fragen, wer angemeldet ist. Ein Gate, das scheitert, zählt als Nein:
+  fragen, wer angemeldet ist. Ein Gate, das scheitert, zählt als Nein. Wen es abweist, der bekommt
+  `404`, oder davor die `419` der CSRF-Prüfung, und nichts von dem, was die DevTools halten. Das
+  Gate verbirgt ihren Inhalt vor jemandem, den die Regeln hineinlassen, auf dem Rechner oder mit
+  dem Schlüssel, nicht, dass es sie gibt:
 
 ```rust
 use laravel::http::Request;

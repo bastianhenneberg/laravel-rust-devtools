@@ -20,10 +20,12 @@ All notable changes to this project are documented here. The format follows
   off), or anyone who entered `DEVTOOLS_KEY` (32 to 72 bytes) at `/_devtools/login`, which a
   cookie signed with `APP_KEY` remembers for 12 hours, with wrong keys limited for each address a
   connection comes from; and of those, whom a `DevtoolsGate` allows, if the application sets one
-  with `DevtoolsServiceProvider::new().with_gate(..)`. Everyone else gets for anything under
-  `/_devtools`, whatever the method, exactly the `404` of a path that doesn't exist, headers
-  included. A request with two `Host` headers, or whose target names another host than its
-  `Host` header, isn't one from the application's machine.
+  with `DevtoolsServiceProvider::new().with_gate(..)`. For anyone the rules keep out, the paths
+  under `/_devtools` don't exist: the rules are checked before routing, the session and the CSRF
+  check, and the application answers such a request as it answers any path no route takes. Whom
+  the gate turns away gets `404` (or `419` from the CSRF check) and nothing the developer tools
+  hold. A request with two `Host` headers, or whose target names another host than its `Host`
+  header, isn't one from the application's machine.
 - For whoever sees them, each response of the `web` routes names its trace in `x-devtools-trace`
   and its queries and duration in `Server-Timing`, and an HTML page gets the toolbar's script
   before `</body>`; downloads, streams, partial responses, compressed pages and pages over 5 MB stay as they

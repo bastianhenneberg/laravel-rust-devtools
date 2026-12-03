@@ -62,7 +62,7 @@ impl Access {
             || request.cookie(COOKIE).is_some_and(|cookie| {
                 request
                     .encrypter()
-                    .is_ok_and(|encrypter| self.admits(&cookie, encrypter.key()))
+                    .is_ok_and(|encrypter| self.signed_and_fresh(&cookie, encrypter.key()))
             });
         if !admitted {
             return false;
@@ -77,6 +77,26 @@ impl Access {
         }
     }
 
+    /// Whether `request` comes from this machine or with the key's cookie, before the `web` group
+    /// has decrypted its cookies: what [`allows`](Self::allows) asks short of the gate, which may
+    /// need the session.
+    pub(crate) fn admits(&self, request: &Request) -> bool {
+        (self.local && on_this_machine(request))
+            || request.cookie(COOKIE).is_some_and(|cookie| {
+                request.encrypter().is_ok_and(|encrypter| {
+                    // `EncryptCookies` puts a MAC of the cookie's name before the value. A value
+                    // that doesn't decrypt is taken as it came, as from an application that
+                    // leaves the cookie unencrypted: either way, its own signature proves it.
+                    let value = encrypter
+                        .decrypt_string(&cookie)
+                        .ok()
+                        .and_then(|plain| plain.split_once('|').map(|(_, value)| value.to_owned()))
+                        .unwrap_or(cookie);
+                    self.signed_and_fresh(&value, encrypter.key())
+                })
+            })
+    }
+
     /// The cookie's content for someone who entered the key: when, and the signature under
     /// `app_key` of that time and the key. It holds nothing that gives the key away, and a new key
     /// shuts out every cookie made with the old one.
@@ -88,7 +108,7 @@ impl Access {
 
     /// Whether the cookie's content was made with the current key and `app_key` less than
     /// [`COOKIE_HOURS`] ago, whatever the browser does with its `Max-Age`.
-    fn admits(&self, cookie: &str, app_key: &[u8]) -> bool {
+    fn signed_and_fresh(&self, cookie: &str, app_key: &[u8]) -> bool {
         let Some((issued, signature)) = cookie.split_once('.') else {
             return false;
         };

@@ -79,6 +79,11 @@ fn root(test: &str) -> Root {
 
 /// A local application with the developer tools, as `provider` sets them up.
 fn create(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProvider) -> Application {
+    create_with(root, envs, provider, false)
+}
+
+/// The same, and with `fallback`, its own answer for a path no route takes, in the `web` group.
+fn create_with(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProvider, fallback: bool) -> Application {
     common::configure()
         .with_envs([
             ("APP_BASE_PATH", root.to_string_lossy().as_ref()),
@@ -90,8 +95,8 @@ fn create(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProvider)
         .with_providers(move |providers| {
             providers.add(provider.clone());
         })
-        .with_routing(|routing, _| {
-            routing.web(|route| {
+        .with_routing(move |routing, _| {
+            routing.web(move |route| {
                 route.get("/page", async || -> laravel::Result<laravel::view::Html> {
                     laravel::db::query!("SELECT 1").statement().await?;
                     Ok(laravel::view::Html::raw("<html><body><h1>Orders</h1></body></html>"))
@@ -117,6 +122,9 @@ fn create(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProvider)
                     })
                     .content_type("text/html; charset=utf-8")
                 });
+                if fallback {
+                    route.fallback(async || laravel::abort(404));
+                }
             });
         })
         .create()
@@ -207,7 +215,7 @@ impl DevtoolsGate for Broken {
     clippy::unwrap_used,
     reason = "a test helper: a logger or runtime that fails fails the test"
 )]
-fn recording(app: &Application, cases: impl AsyncFnOnce(&Application)) {
+fn recording(root: &Path, app: &Application, cases: impl AsyncFnOnce(&Application)) {
     let _logger = app.init_logging().unwrap();
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -216,8 +224,21 @@ fn recording(app: &Application, cases: impl AsyncFnOnce(&Application)) {
         .block_on(async {
             app.boot().await.unwrap();
             cases(app).await;
-            // Everything is written before the test removes the application's root.
+            // Everything is written before the test removes the application's root: the history is
+            // written in order, and a last job is in it once all before it are. Its trace is
+            // handed over when its span closes, which SQLite's worker thread may delay past the job.
             app.scope(async || Flush.dispatch_sync().await).await.unwrap();
+            let history = FileStore::new(root.join("storage/devtools"));
+            let started = std::time::Instant::now();
+            while !history
+                .list()
+                .unwrap()
+                .iter()
+                .any(|summary| summary.kind == TraceKind::Job)
+                && started.elapsed() < std::time::Duration::from_secs(2)
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
         });
 }
 
@@ -229,7 +250,7 @@ fn a_page_on_this_machine_gets_the_toolbar() {
         return;
     }
     let root = root("toolbar");
-    recording(&local(&root), async |app| {
+    recording(&root, &local(&root), async |app| {
         let page = app.get("/page").await;
         page.assert_ok();
         let trace = page.header("x-devtools-trace").unwrap_or_default().to_owned();
@@ -241,11 +262,18 @@ fn a_page_on_this_machine_gets_the_toolbar() {
         page.assert_header_contains("server-timing", "desc=\"1 query\"");
         page.assert_header_contains("server-timing", "app;dur=");
 
-        // The trace the header names is the one the history keeps for the page.
-        // A job waits until everything before it is written.
-        app.scope(async || Flush.dispatch_sync().await).await.unwrap();
+        // The trace the header names is the one the history keeps for the page. It is handed over
+        // when the request's span closes, which SQLite's worker thread may delay past the response.
         let history = FileStore::new(root.join("storage/devtools"));
-        let kept = history.get(trace.parse().unwrap()).unwrap();
+        let id = trace.parse().unwrap();
+        let started = std::time::Instant::now();
+        let kept = loop {
+            let kept = history.get(id).unwrap();
+            if kept.is_some() || started.elapsed() > std::time::Duration::from_secs(2) {
+                break kept;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        };
         assert_eq!(kept.map(|trace| trace.name), Some("GET /page".to_owned()));
 
         // Other responses carry the header, and keep their body.
@@ -274,7 +302,7 @@ fn a_page_for_anyone_else_is_untouched() {
         return;
     }
     let root = root("strangers");
-    recording(&local(&root), async |app| {
+    recording(&root, &local(&root), async |app| {
         let untouched = [
             ("another machine", app.get("/page").with_ip(STRANGER).await),
             ("a proxy", app.get("/page").with_ip(PROXY).await),
@@ -307,6 +335,7 @@ fn a_gate_that_says_no_hides_the_toolbar() {
     }
     let root = root("gate");
     recording(
+        &root,
         &create(&root, &[], DevtoolsServiceProvider::new().with_gate(No)),
         async |app| {
             let page = app.get("/page").await;
@@ -526,14 +555,21 @@ async fn without_a_key_there_is_no_login() {
     }
 }
 
-/// A response's status, headers and body, with the headers that differ from one response to the
-/// next by nature, such as `date`, present but without their values.
+/// A response's status, headers and body, with what differs from one response to the next by
+/// nature left out: the values of `date` and `x-request-id`, and the values of the cookies set, which
+/// are encrypted anew each time. The cookies' names and attributes stay.
 fn seen(status: u16, headers: &axum::http::HeaderMap, body: &[u8]) -> (u16, Vec<(String, String)>, String) {
     let mut headers: Vec<(String, String)> = headers
         .iter()
         .map(|(name, value)| {
             let value = match name.as_str() {
                 "date" | "x-request-id" => String::new(),
+                "set-cookie" => {
+                    let cookie = String::from_utf8_lossy(value.as_bytes());
+                    let (pair, attributes) = cookie.split_once(';').unwrap_or((&cookie, ""));
+                    let name = pair.split_once('=').map_or(pair, |(name, _)| name);
+                    format!("{name}=;{attributes}")
+                }
                 _ => String::from_utf8_lossy(value.as_bytes()).into_owned(),
             };
             (name.as_str().to_owned(), value)
@@ -551,48 +587,112 @@ fn seen_in(response: &TestResponse) -> (u16, Vec<(String, String)>, String) {
     )
 }
 
-/// Whoever may not see the developer tools gets for each of their paths exactly what a path that
-/// doesn't exist gets: no session cookie, no other header, nothing that says they are there.
+/// Whoever may not see the developer tools gets for each of their paths what the application gives
+/// the same request for a path that doesn't exist: the same status, body and headers, its fallback,
+/// session cookie, CSRF check and `Allow` header included. So does a request for the path where the
+/// routes really are.
 #[tokio::test]
 async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
+    const PATHS: [&str; 9] = [
+        "/_devtools",
+        "/_devtools/",
+        "/_devtools/api/traces",
+        "/_devtools/api/traces/0123456789abcdef0123456789abcdef",
+        "/_devtools/logout",
+        "/_devtools/nothing",
+        "/_devtools-routes/api/traces",
+        "/_devtools-routes/logout",
+        "/_devtools-routes/login",
+    ];
     let root = root("unknown");
-    let app = create(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new());
-    let nowhere = app.get("/nothing").with_ip(STRANGER).await;
-    nowhere.assert_not_found();
-    nowhere.assert_header_missing("set-cookie");
-    let unknown = seen_in(&nowhere);
+    let mut compared = 0;
+    // What the application's own answers for an unknown path were like.
+    let mut kinds = std::collections::BTreeSet::new();
+    for fallback in [false, true] {
+        let app = create_with(
+            &root,
+            &[("DEVTOOLS_KEY", KEY)],
+            DevtoolsServiceProvider::new(),
+            fallback,
+        );
+        let send = async |method: &Method, path: &str, site: &str, stranger: bool| {
+            let request = app.request(method.clone(), path).header("sec-fetch-site", site);
+            let request = if stranger {
+                request.with_ip(STRANGER)
+            } else {
+                // On this machine, for another host.
+                request.header("host", "evil.example.com")
+            };
+            seen_in(&request.await)
+        };
+        for method in [
+            Method::GET,
+            Method::HEAD,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ] {
+            for site in ["same-origin", "cross-site"] {
+                for stranger in [true, false] {
+                    let unknown = send(&method, "/nothing", site, stranger).await;
+                    kinds.insert((
+                        unknown.0,
+                        unknown.1.iter().any(|(name, _)| name == "set-cookie"),
+                        unknown.1.iter().any(|(name, _)| name == "allow"),
+                    ));
+                    // The login page is everyone's when there is a key, but only for its methods.
+                    let login =
+                        (![Method::GET, Method::HEAD, Method::POST].contains(&method)).then_some("/_devtools/login");
+                    for path in PATHS.into_iter().chain(login) {
+                        let answer = send(&method, path, site, stranger).await;
+                        assert_eq!(
+                            answer, unknown,
+                            "{method} {path}, {site}, stranger: {stranger}, fallback: {fallback}"
+                        );
+                        compared += 1;
+                    }
+                }
+            }
+        }
 
-    for (method, path) in [
-        (Method::GET, "/_devtools/api/traces"),
-        (Method::GET, "/_devtools/api/traces/"),
-        (Method::GET, "/_devtools/api/traces/0123456789abcdef0123456789abcdef"),
-        (Method::DELETE, "/_devtools/api/traces"),
-        (Method::POST, "/_devtools/logout"),
-        (Method::GET, "/_devtools/nothing"),
-        (Method::PUT, "/_devtools/api/traces"),
-        (Method::OPTIONS, "/_devtools/api/traces"),
-    ] {
-        // Someone on another machine, and someone on this one who asks for another host.
-        let stranger = app.request(method.clone(), path).with_ip(STRANGER).await;
-        assert_eq!(seen_in(&stranger), unknown, "stranger: {method} {path}");
-        let elsewhere = app
-            .request(method.clone(), path)
-            .header("host", "evil.example.com")
-            .await;
-        assert_eq!(seen_in(&elsewhere), unknown, "other host: {method} {path}");
+        // The application's own routes answer as before.
+        app.put("/page").with_ip(STRANGER).await.assert_status(405);
     }
+    assert_eq!(compared, 2 * 2 * 2 * (6 * PATHS.len() + 3));
+    // Among them a session cookie, the CSRF check's `419` and an `Allow` header.
+    assert!(kinds.contains(&(404, true, false)), "{kinds:?}");
+    assert!(kinds.iter().any(|kind| kind.0 == 419 && kind.1), "{kinds:?}");
+    assert!(kinds.contains(&(404, false, true)), "{kinds:?}");
+}
 
-    // A guest on this machine whom the gate turns away.
-    let guarded = create(&root, &[], DevtoolsServiceProvider::new().with_gate(No));
-    let nowhere = seen_in(&guarded.get("/nothing").await);
-    for (method, path) in [
-        (Method::GET, "/_devtools/api/traces"),
-        (Method::DELETE, "/_devtools/api/traces"),
-        (Method::POST, "/_devtools/logout"),
-    ] {
-        let guest = guarded.request(method.clone(), path).await;
-        assert_eq!(seen_in(&guest), nowhere, "guest: {method} {path}");
+/// Whom the gate turns away is on this machine or has the key: they get `404`, or the CSRF check's
+/// `419` before it, and nothing the developer tools hold.
+#[test]
+fn whom_the_gate_turns_away_gets_nothing() {
+    if !alone("whom_the_gate_turns_away_gets_nothing") {
+        return;
     }
+    let root = root("gate-no");
+    recording(
+        &root,
+        &create(&root, &[], DevtoolsServiceProvider::new().with_gate(No)),
+        async |app| {
+            app.get("/page").await.assert_ok();
+            for method in [Method::GET, Method::HEAD, Method::DELETE] {
+                let answer = app.request(method.clone(), "/_devtools/api/traces").await;
+                answer.assert_not_found();
+                answer.assert_dont_see("/page");
+            }
+            app.post("/_devtools/logout").await.assert_not_found();
+            let cross_site = app
+                .delete("/_devtools/api/traces")
+                .header("sec-fetch-site", "cross-site")
+                .await;
+            cross_site.assert_status(419);
+            cross_site.assert_dont_see("/page");
+        },
+    );
 }
 
 /// A request on this machine counts as someone else's when its host is in doubt: two `Host`
@@ -639,35 +739,6 @@ async fn a_host_in_doubt_is_someone_else_s() {
         send("http://localhost/_devtools/api/traces", &["localhost"]).await.0,
         200
     );
-}
-
-/// Answers that would tell a stranger the developer tools are there are `404` too.
-#[tokio::test]
-async fn a_stranger_learns_nothing_from_other_methods() {
-    let root = root("methods");
-    let app = create(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new());
-    let unknown = app.get("/_devtools/nothing").with_ip(STRANGER).await;
-    unknown.assert_not_found();
-
-    let logout = app.post("/_devtools/logout").with_ip(STRANGER).await;
-    logout.assert_not_found();
-    logout.assert_cookie_missing("devtools_key");
-    for (method, path) in [
-        (Method::PUT, "/_devtools/api/traces"),
-        (Method::PATCH, "/_devtools/api/traces/0123456789abcdef0123456789abcdef"),
-        (Method::GET, "/_devtools/logout"),
-        (Method::PUT, "/_devtools/login"),
-        (Method::OPTIONS, "/_devtools/api/traces"),
-        (Method::OPTIONS, "/_devtools/login"),
-    ] {
-        let answer = app.request(method.clone(), path).with_ip(STRANGER).await;
-        answer.assert_not_found();
-        answer.assert_header_missing("allow");
-        assert_eq!(answer.text(), unknown.text(), "{method} {path}");
-    }
-
-    // The application's own routes answer as before.
-    app.put("/page").with_ip(STRANGER).await.assert_status(405);
 }
 
 #[tokio::test]

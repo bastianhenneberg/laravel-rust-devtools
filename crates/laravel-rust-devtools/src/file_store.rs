@@ -5,7 +5,7 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -70,6 +70,8 @@ pub struct FileStore {
     /// The writer thread, and what tells it ended.
     thread: Mutex<Option<(JoinHandle<()>, Receiver<()>)>>,
     discarded: AtomicUsize,
+    /// Traces handed to the writer and not yet written.
+    waiting: Arc<AtomicUsize>,
 }
 
 #[derive(Debug, Clone)]
@@ -113,6 +115,7 @@ impl FileStore {
             writer: OnceLock::new(),
             thread: Mutex::new(None),
             discarded: AtomicUsize::new(0),
+            waiting: Arc::default(),
         }
     }
 
@@ -232,11 +235,12 @@ impl FileStore {
                 let (sender, receiver) = mpsc::sync_channel(BACKLOG);
                 let (ending, ended) = mpsc::channel::<()>();
                 let settings = self.settings.clone();
+                let waiting = Arc::clone(&self.waiting);
                 let thread = std::thread::Builder::new()
                     .name("devtools-store".to_owned())
                     .spawn(move || {
                         let _ending = ending;
-                        write_all(&settings, &receiver);
+                        write_all(&settings, &receiver, &waiting);
                     });
                 match thread {
                     Ok(thread) => {
@@ -286,10 +290,13 @@ impl Store for FileStore {
             self.discarded.fetch_add(1, Ordering::Relaxed);
             return;
         };
+        // Counted before it is sent, so the writer never counts it down first.
+        self.waiting.fetch_add(1, Ordering::Relaxed);
         match writer.try_send(Message::Write(Box::new(trace))) {
             Ok(()) if wait => self.flush(),
             Ok(()) => {}
             Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {
+                self.waiting.fetch_sub(1, Ordering::Relaxed);
                 self.discarded.fetch_add(1, Ordering::Relaxed);
             }
         }
@@ -339,35 +346,53 @@ impl Store for FileStore {
 
 impl Drop for FileStore {
     /// Writes what is still waiting before the store goes, for up to two seconds; the writer
-    /// finishes the rest on its own while the process runs.
+    /// finishes the rest on its own while the process runs, and says how many it had left.
     fn drop(&mut self) {
         drop(self.writer.take());
-        if let Some((thread, ended)) = self.thread.get_mut().unwrap_or_else(PoisonError::into_inner).take()
-            && ended.recv_timeout(WAIT) == Err(RecvTimeoutError::Disconnected)
-        {
+        let Some((thread, ended)) = self.thread.get_mut().unwrap_or_else(PoisonError::into_inner).take() else {
+            return;
+        };
+        if ended.recv_timeout(WAIT) == Err(RecvTimeoutError::Disconnected) {
             let _ = thread.join();
+        } else {
+            let waiting = self.waiting.load(Ordering::Relaxed);
+            tracing::warn!(
+                waiting,
+                "the devtools history is still being written; traces still waiting are lost if the process ends now"
+            );
         }
     }
 }
 
 /// The writer thread: writes each trace and then removes what the store no longer keeps.
-fn write_all(settings: &Settings, receiver: &Receiver<Message>) {
+fn write_all(settings: &Settings, receiver: &Receiver<Message>, waiting: &AtomicUsize) {
+    let directory = settings.directory.display();
     loop {
         match receiver.recv_timeout(Duration::from_hours(1)) {
             Ok(Message::Write(trace)) => {
-                if let Err(error) = write(settings, *trace).and_then(|()| prune(settings)) {
-                    tracing::warn!(%error, directory = %settings.directory.display(), "a trace couldn't be written to the devtools history");
+                let written = write(settings, *trace);
+                waiting.fetch_sub(1, Ordering::Relaxed);
+                match written {
+                    Ok(()) => prune_or_warn(settings),
+                    Err(error) => {
+                        tracing::warn!(%error, %directory, "a trace couldn't be written to the devtools history");
+                    }
                 }
             }
             Ok(Message::Flush(done)) => {
                 let _ = done.try_send(());
             }
             // A quiet hour: traces still age out of the history.
-            Err(RecvTimeoutError::Timeout) => {
-                let _ = prune(settings);
-            }
+            Err(RecvTimeoutError::Timeout) => prune_or_warn(settings),
             Err(RecvTimeoutError::Disconnected) => return,
         }
+    }
+}
+
+fn prune_or_warn(settings: &Settings) {
+    if let Err(error) = prune(settings) {
+        let directory = settings.directory.display();
+        tracing::warn!(%error, %directory, "old traces couldn't be removed from the devtools history");
     }
 }
 
@@ -465,7 +490,8 @@ fn move_lines_to_kept_spans(trace: &mut Trace, parents: &[Option<usize>]) {
 }
 
 /// How many bytes `value` takes as JSON, if no more than `max`, without writing it anywhere. It
-/// stops counting past `max`, so a large value costs no more than `max` bytes of work.
+/// stops counting past `max`, so a large value costs about `max` bytes of work, plus its longest
+/// string: `serde_json` reads a string whole before it writes any of it.
 fn size(value: &impl serde::Serialize, max: usize) -> Result<Option<usize>, serde_json::Error> {
     struct Counted {
         bytes: usize,
@@ -539,13 +565,17 @@ fn prune(settings: &Settings) -> Result<(), StoreError> {
 }
 
 /// Remove `files`, each summary before its trace, so a reader never lists a trace that's gone.
+/// One that can't be removed doesn't keep the others: the first error is returned at the end.
 fn remove_all(directory: &Path, files: &mut [&File]) -> Result<(), StoreError> {
-    files.sort_by_key(|file| !matches!(file, File::Summary(_)));
+    files.sort_by_key(|file| (!matches!(file, File::Summary(_)), file.name()));
+    let mut first_error = None;
     for file in files {
-        remove(&directory.join(file.name()))?;
+        if let Err(error) = remove(&directory.join(file.name())) {
+            first_error.get_or_insert(error);
+        }
     }
 
-    Ok(())
+    first_error.map_or(Ok(()), Err)
 }
 
 /// Whether the temporary file at `path` was left half-written by a process that ended while
@@ -950,6 +980,32 @@ mod tests {
 
         assert_eq!(names(&store), Vec::<String>::new());
         assert_eq!(file_names(&directory), ["README.md"]);
+        drop(store);
+    }
+
+    #[test]
+    fn what_can_t_be_removed_doesn_t_keep_the_rest() {
+        let directory = directory("stuck");
+        fs::create_dir_all(&*directory).unwrap();
+        // Directories under the names of the oldest traces, which no file removal takes away.
+        let stuck: Vec<String> = (1..=3)
+            .map(|n| format!("{}.json", id(Duration::from_secs(60), n)))
+            .collect();
+        for name in &stuck {
+            fs::create_dir(directory.join(name)).unwrap();
+        }
+
+        let store = FileStore::new(&*directory).with_capacity(1);
+        let ids: Vec<TraceId> = (4..=6).map(|n| id(Duration::ZERO, n)).collect();
+        for id in &ids {
+            store.put(trace(*id, "job"));
+        }
+        let mut kept = stuck.clone();
+        kept.extend([format!("{}.json", ids[2]), format!("{}.summary.json", ids[2])]);
+        assert_eq!(file_names(&directory), kept);
+
+        assert!(store.clear().is_err());
+        assert_eq!(file_names(&directory), stuck);
         drop(store);
     }
 

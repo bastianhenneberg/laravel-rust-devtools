@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `dist/THIRD-PARTY-LICENSES.txt` in the crate: the licences of the packages whose code the built
+  files hold (React, Radix, Tailwind and others), written by the build from what it bundles; the
+  panel's script names it in its first line.
 - The pill's logo opens the panel, docked to the bottom of the window above the pill, or filling a
   window narrower than 768 pixels; its upper edge can be dragged or moved with the arrow keys, and
   the browser keeps its height. `Escape`, the panel's close button, the logo and `Shift+Alt+D` close

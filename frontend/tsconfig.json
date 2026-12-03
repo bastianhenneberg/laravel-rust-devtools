@@ -19,5 +19,5 @@
             "@/*": ["./src/panel/*"]
         }
     },
-    "include": ["src", "tests", "vite.config.ts", "playwright.config.ts"]
+    "include": ["src", "tests", "vite.config.ts", "licenses.ts", "playwright.config.ts"]
 }

@@ -70,9 +70,13 @@ jobs:
             - run: npm audit
             # Types, formatting (oxfmt, as connect-manager-rust's `vp fmt`) and lints.
             - run: npm run check
-            # The launcher and the panel in the crate are the ones the lockfile builds.
+            # The launcher, the panel and their licence notices in the crate are the ones the lockfile
+            # builds; a file the build adds or drops counts as a change, too.
             - name: Build
-              run: npm run build && git diff --exit-code -- ../crates/laravel-rust-devtools/dist
+              run: |
+                  npm run build
+                  git status --porcelain -- ../crates/laravel-rust-devtools/dist
+                  test -z "$(git status --porcelain -- ../crates/laravel-rust-devtools/dist)"
             - run: npx playwright install --with-deps chromium
             - run: npx playwright test
 

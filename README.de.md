@@ -6,7 +6,7 @@ Entwicklerwerkzeuge für Anwendungen mit [Laravel for Rust](https://laravel.com/
 > Befehle auf und zeigt die letzte Anfrage jeder Seite in einer Pille; das Panel für den Rest kommt
 > als Nächstes.
 >
-> English: [README.md](README.md)
+> English: [crates/laravel-rust-devtools/README.md](crates/laravel-rust-devtools/README.md)
 
 Geplant ist eine schwebende Leiste für Anwendungen in der Entwicklung. Sie bringt einen Inspektor
 für die Anwendung (Routen, Seiten, Schema, Migrationen, Queues, Feature-Flags, Übersetzungen) und

@@ -1,20 +1,15 @@
 #!/usr/bin/env bash
-# Runs the steps of CI's Rust and Release build jobs with the Rust they use: RUST_VERSION in
-# .github/workflows/ci.yml, in the official rust image. The local toolchain may be another one, and a
+# Runs the steps of CI's Rust and Release build jobs with the Rust they use: .github/rust-version, in
+# the official rust image. The local toolchain may be another one, and a
 # newer clippy finds what an older one doesn't. `scripts/rust-like-ci.sh 1.101.0` tries another version,
-# as before raising RUST_VERSION.
+# as before raising .github/rust-version.
 #
 # Downloads and builds are kept in ~/.cache/laravel-rust-devtools-ci/<version>, owned by you; delete the
 # folder to free the space.
 set -euo pipefail
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
-workflow="$root/.github/workflows/ci.yml"
-version=${1:-$(sed -n "s/^ *RUST_VERSION: *'\{0,1\}\([0-9.]*\)'\{0,1\}$/\1/p" "$workflow")}
-if [ -z "$version" ]; then
-    echo "RUST_VERSION not found in $workflow" >&2
-    exit 1
-fi
+version=${1:-$(cat "$root/.github/rust-version")}
 image="laravel-rust-devtools-ci:$version"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/laravel-rust-devtools-ci/$version"
 mkdir -p "$cache/cargo" "$cache/target"

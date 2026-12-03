@@ -4,6 +4,8 @@ on:
     push:
         branches: [main]
     pull_request:
+    # rust-version.yml starts it on the branch it proposes.
+    workflow_dispatch:
 
 permissions:
     contents: read
@@ -17,18 +19,21 @@ env:
     CARGO_INCREMENTAL: 0
     # .cargo/config.toml points the build dir at a shared local cache; CI keeps it in the workspace.
     CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
-    # The Rust the Rust and Release build jobs check with. Held still, so a new clippy can't turn main red
-    # overnight; raising it is a commit of its own after the full run. scripts/rust-like-ci.sh runs these
-    # jobs' steps locally with this version. The MSRV job checks rust-version from Cargo.toml.
-    RUST_VERSION: '1.100.1'
 
 # Actions are pinned to commit SHAs; Dependabot (.github/dependabot.yml) proposes updates.
+#
+# The Rust and Release build jobs check with the Rust in .github/rust-version, held still so a new clippy
+# can't turn main red overnight. rust-version.yml proposes the newest stable each week, the Rust (stable)
+# job shows beforehand what it would find, and scripts/rust-like-ci.sh runs these jobs' steps locally with
+# the same version. The MSRV job checks rust-version from Cargo.toml.
 jobs:
     rust:
         name: Rust
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Rust version
+              run: echo "RUST_VERSION=$(cat .github/rust-version)" >> "$GITHUB_ENV"
             - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
               with:
                   toolchain: ${{ env.RUST_VERSION }}
@@ -76,6 +81,8 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Rust version
+              run: echo "RUST_VERSION=$(cat .github/rust-version)" >> "$GITHUB_ENV"
             - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
               with:
                   toolchain: ${{ env.RUST_VERSION }}
@@ -87,7 +94,7 @@ jobs:
             - name: Test
               run: cargo test --workspace --locked --release
 
-    # The newest stable, which RUST_VERSION will be raised to: a new clippy lint or a changed test shows up
+    # The newest stable, which .github/rust-version will be raised to: a new clippy lint or a changed test shows up
     # here as a warning before it matters, without turning main red.
     rust-stable:
         name: Rust (stable)
@@ -113,7 +120,7 @@ jobs:
                   LINT: ${{ steps.lint.outcome }}
                   TEST: ${{ steps.test.outcome }}
               run: |
-                  echo "::warning title=Rust (stable)::$(rustc --version): lint $LINT, test $TEST. Raising RUST_VERSION needs a fix first."
+                  echo "::warning title=Rust (stable)::$(rustc --version): lint $LINT, test $TEST. Raising .github/rust-version needs a fix first."
 
     msrv:
         name: MSRV (1.99)

@@ -1,4 +1,6 @@
-@import 'tailwindcss';
+@import 'tailwindcss' source('.');
+/* A word of the SQL keywords in Sql.tsx, not a class. */
+@source not inline('table');
 
 /* shadcn/ui's neutral theme. The panel follows the system unless its own setting says otherwise. */
 @custom-variant dark (&:is(.dark *));

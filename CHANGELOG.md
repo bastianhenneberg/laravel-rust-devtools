@@ -79,7 +79,7 @@ All notable changes to this project are documented here. The format follows
 - What the framework's errors say, and every field named `error`, is recorded as `[masked]` by
   default, since it can quote a response body or a recipient: a trace keeps the error's kind,
   where it was raised and when. The places an error's text is masked are those of Laravel for
-  Rust 0.1.4. `DEVTOOLS_ERROR_TEXT=true` records the text while looking for a bug. In the
+  Rust 0.1.4 and 0.1.5. `DEVTOOLS_ERROR_TEXT=true` records the text while looking for a bug. In the
   application's own lines, an error's text outside a field named `error` is recorded as written.
 - The history in `storage/devtools` keeps the most recent traces of all the application's
   processes, so a queue worker's jobs show next to the requests and the history outlives a

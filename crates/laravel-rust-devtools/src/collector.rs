@@ -306,8 +306,8 @@ const TICK: &str = "laravel::tick";
 const UNTRACED: &str = "laravel::untraced";
 
 // The targets and the one message whose error text a trace masks: the framework writes every other
-// error's text in a field named `error`. Read from laravel-rust 0.1.4's sources: a later version
-// may write an error's text elsewhere, and its tests in `error_text.rs` are the check.
+// error's text in a field named `error`. Read from laravel-rust 0.1.4's and 0.1.5's sources: a later
+// version may write an error's text elsewhere, and its tests in `error_text.rs` are the check.
 const ERRORS: &str = "laravel::errors";
 const COOKIE: &str = "laravel::cookie";
 const HEAD: &str = "laravel::head";

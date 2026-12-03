@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
@@ -147,6 +147,11 @@ impl Collector {
         }
     }
 
+    /// What tells this collector's traces from another's, for [`running`].
+    pub(crate) const fn key(&self) -> u64 {
+        self.id
+    }
+
     /// Record within `limits` instead of the default ones.
     #[must_use]
     #[cfg(test)]
@@ -237,27 +242,17 @@ impl Collector {
 
 /// What a trace that is still being built shows so far: what a response carries in its headers
 /// before its work ends.
-#[cfg(debug_assertions)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Running {
     pub(crate) id: TraceId,
     pub(crate) queries: usize,
-    pub(crate) query_time: std::time::Duration,
-    pub(crate) elapsed: std::time::Duration,
-}
-
-#[cfg(debug_assertions)]
-impl Collector {
-    /// What tells this collector's traces from another's, for [`running`].
-    pub(crate) const fn key(&self) -> u64 {
-        self.id
-    }
+    pub(crate) query_time: Duration,
+    pub(crate) elapsed: Duration,
 }
 
 /// The trace the collector with `key` builds around the current span, if it builds one.
 ///
 /// The span's subscriber must be built on `tracing_subscriber`'s registry, as an application's is.
-#[cfg(debug_assertions)]
 pub(crate) fn running(key: u64) -> Option<Running> {
     tracing::Span::current()
         .with_subscriber(|(id, dispatch)| {

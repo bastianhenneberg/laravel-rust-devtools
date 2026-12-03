@@ -22,3 +22,8 @@ All notable changes to this project are documented here. The format follows
   application's own lines, an error's text outside a field named `error` is recorded as written.
 - `Store`, where finished traces are kept, and `MemoryStore`, which keeps the most recent ones in
   memory.
+- `FileStore`, which keeps the most recent traces of all the application's processes in a
+  directory, so a queue worker's jobs show next to the requests and the history outlives a
+  restart: a file per trace and one per summary, written atomically and readable only by their
+  owner, on a thread of its own. It keeps 100 traces, none older than 24 hours, and no trace file
+  larger than 2 MiB by default. `StoreError::Json` reports a trace that isn't valid JSON.

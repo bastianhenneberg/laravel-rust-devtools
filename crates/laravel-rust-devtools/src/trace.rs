@@ -60,6 +60,11 @@ impl TraceId {
 
         Self(((millis & 0xFFFF_FFFF_FFFF) << 80) | (u128::from(std::process::id()) << 48) | u128::from(sequence))
     }
+
+    /// When the trace started, in milliseconds since the Unix epoch.
+    pub(crate) fn millis(self) -> u64 {
+        u64::try_from(self.0 >> 80).unwrap_or(u64::MAX)
+    }
 }
 
 impl fmt::Debug for TraceId {

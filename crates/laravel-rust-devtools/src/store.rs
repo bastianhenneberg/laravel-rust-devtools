@@ -113,12 +113,15 @@ impl<S: Store + ?Sized> Store for std::sync::Arc<S> {
 pub enum StoreError {
     /// Reading or writing the store's files failed.
     Io(std::io::Error),
+    /// A trace couldn't be written as JSON, or a kept trace couldn't be read back from it.
+    Json(serde_json::Error),
 }
 
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(_) => f.write_str("the devtools history couldn't be read or written"),
+            Self::Json(_) => f.write_str("a trace in the devtools history isn't valid JSON"),
         }
     }
 }
@@ -127,6 +130,7 @@ impl std::error::Error for StoreError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(error) => Some(error),
+            Self::Json(error) => Some(error),
         }
     }
 }
@@ -134,6 +138,12 @@ impl std::error::Error for StoreError {
 impl From<std::io::Error> for StoreError {
     fn from(error: std::io::Error) -> Self {
         Self::Io(error)
+    }
+}
+
+impl From<serde_json::Error> for StoreError {
+    fn from(error: serde_json::Error) -> Self {
+        Self::Json(error)
     }
 }
 

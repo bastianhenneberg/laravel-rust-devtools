@@ -1270,8 +1270,8 @@ async fn the_built_files_are_served() {
         tags.push(tag);
     }
     // Each file has a version of its own.
-    tags.dedup();
-    assert_eq!(tags.len(), BUILT.len(), "{tags:?}");
+    let distinct: std::collections::BTreeSet<&String> = tags.iter().collect();
+    assert_eq!(distinct.len(), BUILT.len(), "{tags:?}");
 }
 
 #[tokio::test]

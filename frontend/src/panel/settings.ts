@@ -4,7 +4,7 @@ import type { Lang } from './texts';
 export type Theme = 'system' | 'light' | 'dark';
 
 /** What the panel keeps in the browser between openings. */
-export interface Settings {
+interface Settings {
     lang: Lang;
     theme: Theme;
 }
@@ -18,7 +18,7 @@ function defaultLang(): Lang {
     return asked.toLowerCase().startsWith('de') ? 'de' : 'en';
 }
 
-export function load(): Settings {
+function load(): Settings {
     const settings: Settings = { lang: defaultLang(), theme: 'system' };
     try {
         const kept = JSON.parse(localStorage.getItem(STORAGE) ?? '{}') as Partial<Settings>;

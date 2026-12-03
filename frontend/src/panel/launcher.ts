@@ -27,7 +27,7 @@ function send(message: ToLauncher): void {
 }
 
 /** What the launcher tells the panel, when the panel runs in its frame. */
-export interface Launcher {
+interface Launcher {
     /** Whether the panel runs in the launcher's frame, which it can ask to close. */
     framed: boolean;
     /** Whether the panel is shown: always, when it runs on its own. */

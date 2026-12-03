@@ -15,15 +15,17 @@ All notable changes to this project are documented here. The format follows
   `DevtoolsConfig` reads `DEVTOOLS_ENABLED` (`false` turns them off; `true` stops a build with
   debug assertions from starting with any other `APP_ENV`, except in the application's tests) and
   `DEVTOOLS_ERROR_TEXT` (records what errors say).
-- Who sees the developer tools: a browser on the application's own machine (a loopback peer, for
-  a loopback host, with no proxy header; `DEVTOOLS_LOCAL=false` turns this off), or anyone who
-  entered `DEVTOOLS_KEY` (32 to 72 characters) at `/_devtools/login`, kept for 12 hours in an
-  encrypted cookie that a new key invalidates, with wrong keys limited; and of those, whom a
-  `DevtoolsGate` allows, if the application sets one with
-  `DevtoolsServiceProvider::new().with_gate(..)`. Everyone else gets `404`.
+- Who sees the developer tools: a browser on the application's own machine (a loopback peer, with
+  a `Host` header naming a loopback host, and no proxy header; `DEVTOOLS_LOCAL=false` turns this
+  off), or anyone who entered `DEVTOOLS_KEY` (32 to 72 bytes) at `/_devtools/login`, which a
+  cookie signed with `APP_KEY` remembers for 12 hours, with wrong keys limited for each address a
+  connection comes from; and of those, whom a `DevtoolsGate` allows, if the application sets one
+  with `DevtoolsServiceProvider::new().with_gate(..)`. Everyone else gets `404` for anything under
+  `/_devtools`, whatever the method.
 - For whoever sees them, each response of the `web` routes names its trace in `x-devtools-trace`
   and its queries and duration in `Server-Timing`, and an HTML page gets the toolbar's script
-  before `</body>`; downloads, streams, compressed pages and pages over 5 MB stay as they are.
+  before `</body>`; downloads, streams, partial responses, compressed pages and pages over 5 MB stay as they
+  are.
 - `/_devtools/api/traces` lists the newest traces (filtered by `kind`, at most `limit`),
   `/_devtools/api/traces/{id}` shows one, and `DELETE /_devtools/api/traces` forgets them all.
 - `Collector`, a `tracing` layer that records each request, console command, queued job,

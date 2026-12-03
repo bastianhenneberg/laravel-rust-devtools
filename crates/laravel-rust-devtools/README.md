@@ -47,20 +47,32 @@ off.
 Whoever may see the developer tools gets, on each response of the `web` routes, an
 `x-devtools-trace` header with the trace's ID and a `Server-Timing` header with its queries and
 duration; an HTML page also gets the toolbar's script before `</body>`. Downloads, streamed
-responses, compressed pages and pages over 5 MB stay as they are. Everyone else gets none of it,
+responses, partial responses, compressed pages and pages over 5 MB stay as they are. Everyone else gets none of it,
 and the developer tools' own routes under `/_devtools` answer them `404`.
 
-- **A browser on the application's own machine** gets in: a request from a loopback address, for
-  `localhost`, a name under it or a loopback address, with no header a proxy adds. Requests through
-  a proxy, such as in a Docker setup, don't. A proxy on the same machine that rewrites the host to
-  `localhost` and adds none of those headers can't be told from a local browser: set
-  `DEVTOOLS_LOCAL=false` there, so that only the key lets anyone in.
+- **A browser on the application's own machine** gets in: a request whose connection comes from a
+  loopback address, with a `Host` header that names `localhost`, a name under it or a loopback
+  address, and with none of the headers a proxy adds. A request without a valid `Host` header
+  doesn't, and neither does one through a proxy on another machine or in another container, such
+  as in a Docker setup.
+
+  A proxy or tunnel **on the same machine** that forwards to `127.0.0.1` or `localhost` can't be
+  told from a local browser, though: nginx with `proxy_pass http://127.0.0.1:8000;`, which sends
+  `Host: 127.0.0.1:8000`, a Vite or Node dev proxy, `ssh -L`, `socat`, `kubectl port-forward`.
+  Its requests come from a loopback address, and the framework removes the `Forwarded` and
+  `X-Forwarded-*` headers of a proxy the application doesn't trust before any middleware runs.
+  Wherever such a proxy runs, set `DEVTOOLS_LOCAL=false`, so that only the key lets anyone in. Or
+  trust the proxy, `trust_proxies(["127.0.0.1"])`, and have it send `X-Forwarded-For` (in nginx,
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`): that header then stays and
+  shuts its requests out.
 - **Anyone else enters the key**, `DEVTOOLS_KEY`, once at `/_devtools/login`. The key never goes
-  in a URL. An encrypted, `HttpOnly` cookie keeps it for 12 hours, which the application checks
-  itself, sent only to the same site and, over HTTPS, only over HTTPS; changing the key logs
-  everyone out. Five wrong keys a minute from
-  one address are the most it takes, and the page answers in German or English, as the browser
-  prefers.
+  in a URL, and the cookie the browser keeps doesn't hold it: it holds when it was issued and an
+  HMAC-SHA256 of that time and the key under `APP_KEY`, encrypted as well. It lets in for 12
+  hours, which the application checks itself, is `HttpOnly`, sent only to the same site and, over
+  HTTPS, only over HTTPS; a new key, or a new `APP_KEY`, logs everyone out. The page takes five
+  wrong keys a minute from one address, the one the connection comes from: behind a proxy, every
+  client has the proxy's address, so wrong keys from anyone behind it hold everyone behind it off
+  for that minute. It answers in German or English, whichever the browser lists first.
 - **A gate**, if the application sets one, has the last word, for example to let in only its
   administrators. It sees the request after the session has started, so it may ask who is logged
   in; a gate that fails counts as no:
@@ -85,7 +97,7 @@ providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
 | --- | --- | --- |
 | `DEVTOOLS_ENABLED` | unset | `false` turns the developer tools off. `true` asks for them: a build with debug assertions that runs with any `APP_ENV` other than `local`, except in its tests, then refuses to start. A build without them has nothing to start, and ignores it. |
 | `DEVTOOLS_ERROR_TEXT` | `false` | Records what errors say, which may quote a value. Everyone who can read the traces sees those texts, through the toolbar and through the MCP server alike. |
-| `DEVTOOLS_KEY` | unset | The key that lets in a browser on another machine, 32 to 72 characters; `openssl rand -hex 24` makes one. A build with debug assertions doesn't start with a shorter or longer one. Unset, there is no login page. |
+| `DEVTOOLS_KEY` | unset | The key that lets in a browser on another machine, 32 to 72 bytes; `openssl rand -hex 24` makes one. A build with debug assertions doesn't start with a shorter or longer one. Unset, there is no login page. |
 | `DEVTOOLS_LOCAL` | `true` | `false` stops letting in a browser on the application's own machine without the key. |
 
 A server stopped with Ctrl+C loses the traces of requests that weren't written yet.

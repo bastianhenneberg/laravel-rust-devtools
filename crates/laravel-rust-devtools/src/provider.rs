@@ -40,15 +40,16 @@ pub struct DevtoolsConfig {
     pub error_text: bool,
     /// `DEVTOOLS_KEY`: the key that opens the developer tools to someone who isn't on the
     /// application's own machine, such as a browser behind a proxy. They enter it once at
-    /// `/_devtools/login`, and an encrypted cookie keeps it for 12 hours, which the application
-    /// checks itself; a new key shuts out every cookie made with the old one. Between 32 and 72
-    /// characters: the application doesn't start with a shorter or longer one. Unset, only the
+    /// `/_devtools/login`, and a cookie signed with `APP_KEY` lets them in for 12 hours, which the
+    /// application checks itself; a new key shuts out every cookie made with the old one. Between
+    /// 32 and 72 bytes: the application doesn't start with a shorter or longer one. Unset, only the
     /// machine itself gets in.
     #[env("DEVTOOLS_KEY")]
     pub key: Option<String>,
     /// `DEVTOOLS_LOCAL`: whether a browser on the application's own machine gets in without the
-    /// key. On by default; turn it off when a proxy on the same machine could make a stranger's
-    /// request look local.
+    /// key. On by default; turn it off where a proxy or tunnel on the same machine forwards to the
+    /// application, such as nginx with `proxy_pass http://127.0.0.1:8000`: its requests look
+    /// local.
     #[env("DEVTOOLS_LOCAL", default = true)]
     pub local: bool,
 }
@@ -241,7 +242,7 @@ mod debug {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             write!(
                 f,
-                "DEVTOOLS_KEY must be between {} and {} characters long. Generate one with \
+                "DEVTOOLS_KEY must be between {} and {} bytes long. Generate one with \
                  `openssl rand -hex 24`.",
                 KEY_LENGTH.start(),
                 KEY_LENGTH.end()

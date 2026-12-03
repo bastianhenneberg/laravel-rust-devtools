@@ -1,15 +1,16 @@
 //! `/_devtools/login`: the page where someone who isn't on the application's machine enters the
 //! key, which a cookie then carries.
 
+use axum::http::HeaderValue;
 use laravel::container::Inject;
 use laravel::cookie::{Cookie, SameSite};
 use laravel::hash::Password;
-use laravel::http::{Redirect, Request, Response, StatusCode};
+use laravel::http::{Redirect, Request, Response, StatusCode, header};
 use laravel::rate_limit::{self, Limit};
 use laravel::time::ToSpan;
 use laravel::validation::ValidRequest;
 
-use super::access::{Access, COOKIE, COOKIE_HOURS};
+use super::access::{self, Access, COOKIE, COOKIE_HOURS};
 
 /// How many wrong keys a client may enter a minute.
 const ATTEMPTS: u32 = 5;
@@ -22,22 +23,17 @@ pub(crate) struct Login {
     key: Password,
 }
 
-/// `GET /_devtools/login`: the form, when the application has a key.
-pub(crate) async fn show(access: Inject<Access>, request: Request) -> laravel::Result<Response> {
-    if access.key.is_none() {
-        laravel::abort!(404);
-    }
-
+/// `GET /_devtools/login`: the form. The route exists only when the application has a key.
+pub(crate) async fn show(request: Request) -> laravel::Result<Response> {
     page(&request, StatusCode::OK, None)
 }
 
-/// `POST /_devtools/login`: a cookie with the key, if it is the key; wrong keys are limited.
+/// `POST /_devtools/login`: a cookie that lets in, if it is the key; wrong keys are limited for each
+/// address a connection comes from, whatever client a proxy names.
 pub(crate) async fn store(access: Inject<Access>, login: ValidRequest<Login>) -> laravel::Result<Response> {
-    if access.key.is_none() {
-        laravel::abort!(404);
-    }
     let request = login.request();
-    let attempts = format!("devtools-login:{}", request.ip());
+    let peer = access::peer(request).map_or_else(String::new, |peer| peer.to_string());
+    let attempts = format!("devtools-login:{peer}");
     let limit = Limit::per_minute(ATTEMPTS);
 
     if rate_limit::check(&attempts, limit).await?.is_err() {
@@ -49,7 +45,10 @@ pub(crate) async fn store(access: Inject<Access>, login: ValidRequest<Login>) ->
     }
     rate_limit::clear(&attempts).await?;
 
-    let cookie = Cookie::new(COOKIE, access.cookie())
+    let Some(value) = access.cookie(request.encrypter()?.key()) else {
+        laravel::abort!(500);
+    };
+    let cookie = Cookie::new(COOKIE, value)
         .path("/")
         .same_site(SameSite::Strict)
         .secure(request.is_secure())
@@ -98,7 +97,7 @@ const GERMAN: Texts = Texts {
     too_many: "Zu viele falsche Schlüssel. Versuch es in einer Minute noch einmal.",
 };
 
-/// The texts in the language the browser prefers, of the two.
+/// The texts in the language the browser lists first, of the two; quality values aren't weighed.
 fn texts(request: &Request) -> &'static Texts {
     let german = request
         .header("accept-language")
@@ -132,7 +131,12 @@ fn page(request: &Request, status: StatusCode, notice: Option<Notice>) -> larave
         token = escape(&token),
     );
 
-    Ok(Response::new(laravel::view::Html::raw(html)).with_status(status))
+    // The page holds the session's CSRF token.
+    let mut response = Response::new(laravel::view::Html::raw(html)).with_status(status);
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
 }
 
 /// `value` as HTML attribute text.

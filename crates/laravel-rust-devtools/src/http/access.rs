@@ -1,17 +1,20 @@
 //! Who may see the developer tools: someone on the application's own machine, or with the key,
 //! and in either case whom the application's gate lets in.
 
-use std::net::{IpAddr, SocketAddr};
+use std::fmt::Write as _;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 
 use axum::extract::ConnectInfo;
+use hmac::{Hmac, KeyInit, Mac};
 use laravel::http::Request;
+use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
 use crate::gate::AnyGate;
 
-/// The cookie that carries the key and when it was issued, encrypted by the `web` group's
-/// `EncryptCookies`.
+/// The cookie that says someone entered the key: when, and a signature over that time and the key
+/// with the application's `APP_KEY`. The `web` group's `EncryptCookies` encrypts it as well.
 pub(crate) const COOKIE: &str = "devtools_key";
 
 /// How long the cookie lets someone in. The application checks it, not only the browser.
@@ -56,7 +59,11 @@ impl Access {
     /// Whether `request` may see the developer tools. A gate that fails says no.
     pub(crate) async fn allows(&self, request: &Request) -> bool {
         let admitted = (self.local && on_this_machine(request))
-            || request.cookie(COOKIE).is_some_and(|cookie| self.admits(&cookie));
+            || request.cookie(COOKIE).is_some_and(|cookie| {
+                request
+                    .encrypter()
+                    .is_ok_and(|encrypter| self.admits(&cookie, encrypter.key()))
+            });
         if !admitted {
             return false;
         }
@@ -70,24 +77,48 @@ impl Access {
         }
     }
 
-    /// The cookie's content for someone who entered the key: when it was issued, and the key, so
-    /// that a new key shuts out every cookie made with the old one.
-    pub(crate) fn cookie(&self) -> String {
-        let issued = laravel::now().timestamp().as_second();
-        format!("{issued}.{}", self.key.as_deref().unwrap_or_default())
+    /// The cookie's content for someone who entered the key: when, and the signature under
+    /// `app_key` of that time and the key. It holds nothing that gives the key away, and a new key
+    /// shuts out every cookie made with the old one.
+    pub(crate) fn cookie(&self, app_key: &[u8]) -> Option<String> {
+        let issued = laravel::now().timestamp().as_second().to_string();
+        let signature = self.signature(app_key, &issued)?;
+        Some(format!("{issued}.{signature}"))
     }
 
-    /// Whether the cookie's content holds the current key and was issued less than
+    /// Whether the cookie's content was made with the current key and `app_key` less than
     /// [`COOKIE_HOURS`] ago, whatever the browser does with its `Max-Age`.
-    fn admits(&self, cookie: &str) -> bool {
-        let Some((issued, key)) = cookie.split_once('.') else {
+    fn admits(&self, cookie: &str, app_key: &[u8]) -> bool {
+        let Some((issued, signature)) = cookie.split_once('.') else {
             return false;
         };
         let now = laravel::now().timestamp().as_second();
         let fresh = issued
             .parse::<i64>()
             .is_ok_and(|issued| issued <= now && now - issued < COOKIE_HOURS * 60 * 60);
-        fresh && self.is_key(key)
+        let signed = self.key.is_some()
+            && self
+                .signature(app_key, issued)
+                .is_some_and(|expected| bool::from(expected.as_bytes().ct_eq(signature.as_bytes())));
+        fresh && signed
+    }
+
+    /// HMAC-SHA256 under `app_key` of the time a cookie was issued and the key, in hex. `None`
+    /// only if the HMAC refused the key, which it does for no length.
+    fn signature(&self, app_key: &[u8], issued: &str) -> Option<String> {
+        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(app_key).ok()?;
+        mac.update(issued.as_bytes());
+        mac.update(b".");
+        mac.update(self.key.as_deref().unwrap_or_default().as_bytes());
+        Some(
+            mac.finalize()
+                .into_bytes()
+                .iter()
+                .fold(String::with_capacity(64), |mut hex, byte| {
+                    let _ = write!(hex, "{byte:02x}");
+                    hex
+                }),
+        )
     }
 
     /// Whether `given` is the key, compared in constant time. Without a key, nothing is.
@@ -98,24 +129,60 @@ impl Access {
     }
 }
 
+/// The address the connection comes from, as the server saw it: not a client a proxy names.
+pub(crate) fn peer(request: &Request) -> Option<IpAddr> {
+    request
+        .extension::<ConnectInfo<SocketAddr>>()
+        .map(|info| info.0.ip().to_canonical())
+}
+
 /// Whether the request comes from the machine the application runs on, with nothing between: a
 /// loopback peer, for a loopback host name, with no sign of a proxy.
+///
+/// The host is the `Host` header as it came, not `request.host()`, which stands in `localhost` for
+/// a missing or invalid one. A request without the header, such as over HTTP/2, which a browser
+/// speaks only over TLS and so through a proxy, counts as someone else's.
 fn on_this_machine(request: &Request) -> bool {
-    let peer = request
-        .extension::<ConnectInfo<SocketAddr>>()
-        .map(|info| info.0.ip().to_canonical());
     // A trusted proxy's client comes with the proxy's `X-Forwarded-For`, which counts as a proxy.
-    peer.is_some_and(|peer| peer.is_loopback())
-        && loopback_host(&request.host())
+    peer(request).is_some_and(|peer| peer.is_loopback())
+        && request.header("host").is_some_and(loopback_host)
         && PROXY_HEADERS.iter().all(|name| request.header(*name).is_none())
 }
 
-/// Whether `host` names the machine itself: `localhost`, a name under it, or a loopback address.
+/// Whether a `Host` header names the machine itself: `localhost`, a name under it, or a loopback
+/// address, with a port or without. Anything not a valid host is no one's.
 fn loopback_host(host: &str) -> bool {
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    host.eq_ignore_ascii_case("localhost")
-        || host.to_ascii_lowercase().ends_with(".localhost")
-        || host.parse::<IpAddr>().is_ok_and(|address| address.is_loopback())
+    if let Some(rest) = host.strip_prefix('[') {
+        return rest.split_once(']').is_some_and(|(address, port)| {
+            address.parse::<Ipv6Addr>().is_ok_and(|address| address.is_loopback()) && valid_port(port)
+        });
+    }
+    let (name, port) = host.find(':').map_or((host, ""), |colon| host.split_at(colon));
+    let under_localhost = name
+        .len()
+        .checked_sub(".localhost".len())
+        .and_then(|end| {
+            name.get(..end)
+                .filter(|_| name[end..].eq_ignore_ascii_case(".localhost"))
+        })
+        .is_some_and(|labels| {
+            labels.split('.').all(|label| {
+                !label.is_empty() && label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+            })
+        });
+
+    valid_port(port)
+        && (name.eq_ignore_ascii_case("localhost")
+            || under_localhost
+            || name.parse::<Ipv4Addr>().is_ok_and(|address| address.is_loopback()))
+}
+
+/// Whether what follows a host is nothing, or `:` and a port number.
+fn valid_port(rest: &str) -> bool {
+    rest.is_empty()
+        || rest
+            .strip_prefix(':')
+            .is_some_and(|port| port.bytes().all(|byte| byte.is_ascii_digit()) && port.parse::<u16>().is_ok())
 }
 
 #[cfg(test)]
@@ -126,25 +193,58 @@ mod tests {
     fn only_the_machine_s_own_names_are_loopback_hosts() {
         for host in [
             "localhost",
-            "LOCALHOST",
+            "LOCALHOST:8000",
             "app.localhost",
+            "my-app.dev.localhost:3000",
             "127.0.0.1",
-            "127.8.0.1",
-            "::1",
+            "127.8.0.1:8000",
             "[::1]",
+            "[::1]:8000",
         ] {
             assert!(loopback_host(host), "{host}");
         }
         for host in [
+            "",
+            "::1",
             "example.com",
             "localhost.example.com",
+            "evil example.com",
+            "evil example.localhost",
+            ".localhost",
+            "a..localhost",
+            "localhost.",
+            "localhost:",
+            "localhost:abc",
+            "localhost:+80",
+            "localhost:99999",
+            "x:abc",
             "10.0.0.1",
             "0.0.0.0",
-            "",
+            "127.1",
+            "0x7f.0.0.1",
+            "[::1",
+            "[::1]x",
+            "[::ffff:127.0.0.1]",
             "evil-localhost",
         ] {
             assert!(!loopback_host(host), "{host}");
         }
+    }
+
+    #[test]
+    fn a_cookie_holds_a_signature_not_the_key() {
+        let key = "k".repeat(32);
+        let access = Access::new(Some(key.as_str()), true, None);
+        let app_key = [7; 32];
+        let signature = |access: &Access, app_key: &[u8], issued: &str| access.signature(app_key, issued).unwrap();
+        let cookie = signature(&access, &app_key, "1700000000");
+
+        assert_eq!(cookie.len(), 64);
+        assert!(!cookie.contains(&key));
+        assert_ne!(cookie, signature(&access, &[8; 32], "1700000000"));
+        assert_ne!(cookie, signature(&access, &app_key, "1700000001"));
+        let other = Access::new(Some("j".repeat(32).as_str()), true, None);
+        assert_ne!(cookie, signature(&other, &app_key, "1700000000"));
     }
 
     #[test]

@@ -48,21 +48,35 @@ einschaltet, ob Release oder nicht, kompiliert die DevTools ein. Dann hält sie 
 Wer die DevTools sehen darf, bekommt auf jede Antwort der `web`-Routen einen Header
 `x-devtools-trace` mit der ID der Trace und einen Header `Server-Timing` mit ihren Abfragen und
 ihrer Dauer. Eine HTML-Seite bekommt außerdem das Skript der Leiste vor `</body>`. Downloads,
-gestreamte Antworten, komprimierte Seiten und Seiten über 5 MB bleiben, wie sie sind. Alle anderen
+gestreamte Antworten, Teilantworten, komprimierte Seiten und Seiten über 5 MB bleiben, wie sie sind. Alle anderen
 bekommen nichts davon, und die Routen der DevTools unter `/_devtools` antworten ihnen mit `404`.
 
-- **Ein Browser auf dem Rechner der Anwendung** kommt hinein: eine Anfrage von einer
-  Loopback-Adresse, an `localhost`, einen Namen darunter oder eine Loopback-Adresse, ohne einen
-  Header, den ein Proxy hinzufügt. Anfragen über einen Proxy, etwa in einem Docker-Aufbau, kommen
-  nicht hinein. Ein Proxy auf demselben Rechner, der den Host auf `localhost` umschreibt und keinen
-  dieser Header hinzufügt, ist von einem lokalen Browser nicht zu unterscheiden: Setze dort
-  `DEVTOOLS_LOCAL=false`, dann lässt nur noch der Schlüssel jemanden hinein.
+- **Ein Browser auf dem Rechner der Anwendung** kommt hinein: eine Anfrage, deren Verbindung von
+  einer Loopback-Adresse kommt, mit einem `Host`-Header, der `localhost`, einen Namen darunter oder
+  eine Loopback-Adresse nennt, und ohne einen der Header, die ein Proxy hinzufügt. Eine Anfrage
+  ohne gültigen `Host`-Header kommt nicht hinein, ebenso wenig eine über einen Proxy auf einem
+  anderen Rechner oder in einem anderen Container, etwa in einem Docker-Aufbau.
+
+  Ein Proxy oder Tunnel **auf demselben Rechner**, der an `127.0.0.1` oder `localhost` weiterleitet,
+  ist von einem lokalen Browser allerdings nicht zu unterscheiden: nginx mit
+  `proxy_pass http://127.0.0.1:8000;`, das `Host: 127.0.0.1:8000` schickt, ein Vite- oder
+  Node-Proxy, `ssh -L`, `socat`, `kubectl port-forward`. Seine Anfragen kommen von einer
+  Loopback-Adresse, und die Header `Forwarded` und `X-Forwarded-*` eines Proxys, dem die Anwendung
+  nicht vertraut, entfernt das Framework, bevor eine Middleware läuft. Wo ein solcher Proxy läuft,
+  setze `DEVTOOLS_LOCAL=false`, dann lässt nur noch der Schlüssel jemanden hinein. Oder vertraue
+  dem Proxy, `trust_proxies(["127.0.0.1"])`, und lass ihn `X-Forwarded-For` schicken (in nginx
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`): Dieser Header bleibt dann
+  erhalten und schließt seine Anfragen aus.
 - **Alle anderen geben den Schlüssel** `DEVTOOLS_KEY` einmal unter `/_devtools/login` ein. Der
-  Schlüssel steht nie in einer URL. Ein verschlüsseltes `HttpOnly`-Cookie hält ihn 12 Stunden; die
-  Anwendung prüft das selbst. Es geht nur an dieselbe Website und bei HTTPS nur über HTTPS; ein
-  neuer Schlüssel meldet alle ab. Mehr als fünf falsche Schlüssel in der Minute nimmt die Seite
-  von einer Adresse nicht an. Sie antwortet auf Deutsch oder Englisch, wie der Browser es
-  bevorzugt.
+  Schlüssel steht nie in einer URL, und das Cookie, das der Browser behält, enthält ihn nicht: Es
+  enthält, wann es ausgestellt wurde, und einen HMAC-SHA256 dieser Zeit und des Schlüssels unter
+  `APP_KEY`, zusätzlich verschlüsselt. Es lässt 12 Stunden lang hinein, was die Anwendung selbst
+  prüft, ist `HttpOnly`, geht nur an dieselbe Website und bei HTTPS nur über HTTPS; ein neuer
+  Schlüssel oder ein neuer `APP_KEY` meldet alle ab. Die Seite nimmt in der Minute fünf falsche
+  Schlüssel von einer Adresse an, der, von der die Verbindung kommt: Hinter einem Proxy haben alle
+  die Adresse des Proxys, falsche Schlüssel von irgendwem dahinter halten also alle dahinter für
+  diese Minute ab. Sie antwortet auf Deutsch oder Englisch, je nachdem, was der Browser zuerst
+  nennt.
 - **Ein Gate**, falls die Anwendung eines setzt, hat das letzte Wort, etwa damit nur ihre
   Administratoren hineinkommen. Es sieht die Anfrage, nachdem die Sitzung begonnen hat, kann also
   fragen, wer angemeldet ist. Ein Gate, das scheitert, zählt als Nein:
@@ -87,7 +101,7 @@ providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
 | --- | --- | --- |
 | `DEVTOOLS_ENABLED` | nicht gesetzt | `false` schaltet die DevTools ab. `true` verlangt sie: Läuft ein Build mit Debug-Assertions dann mit einem anderen `APP_ENV` als `local`, startet er nicht; die Tests der Anwendung sind ausgenommen. Ein Build ohne sie enthält nichts, das starten könnte, und übergeht die Variable. |
 | `DEVTOOLS_ERROR_TEXT` | `false` | Zeichnet auf, was Fehler sagen; das kann Werte zitieren. Diese Texte sieht jeder, der die Traces lesen kann, in der Leiste wie über den MCP-Server. |
-| `DEVTOOLS_KEY` | nicht gesetzt | Der Schlüssel, der einen Browser auf einem anderen Rechner hineinlässt, 32 bis 72 Zeichen; `openssl rand -hex 24` erzeugt einen. Ein Build mit Debug-Assertions startet mit einem kürzeren oder längeren nicht. Ohne ihn gibt es keine Login-Seite. |
+| `DEVTOOLS_KEY` | nicht gesetzt | Der Schlüssel, der einen Browser auf einem anderen Rechner hineinlässt, 32 bis 72 Bytes; `openssl rand -hex 24` erzeugt einen. Ein Build mit Debug-Assertions startet mit einem kürzeren oder längeren nicht. Ohne ihn gibt es keine Login-Seite. |
 | `DEVTOOLS_LOCAL` | `true` | `false` lässt auch einen Browser auf dem Rechner der Anwendung nur noch mit dem Schlüssel hinein. |
 
 Wird der Server mit Strg+C beendet, gehen die Traces der Anfragen verloren, die noch nicht

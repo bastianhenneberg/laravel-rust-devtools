@@ -77,19 +77,22 @@ async fn with_toolbar(response: Response, running: Running) -> Response {
         return response;
     }
     let (mut parts, body) = response.into_http().into_parts();
+    // The body is gone once it couldn't be read; there is no page left to send.
     let Ok(page) = axum::body::to_bytes(body, usize::MAX).await else {
-        return Response::new((StatusCode::INTERNAL_SERVER_ERROR, "The page couldn't be read."));
+        return Response::new(StatusCode::INTERNAL_SERVER_ERROR);
+    };
+    let Some(at) = closing_body(&page) else {
+        return Response::new(axum::http::Response::from_parts(parts, Body::from(page)));
     };
 
     let script = format!(
         "<script type=\"module\" src=\"/vendor/devtools/launcher.js\" data-trace=\"{}\"></script>",
         running.id
     );
-    let page = match closing_body(&page) {
-        Some(at) => [&page[..at], script.as_bytes(), &page[at..]].concat(),
-        None => page.to_vec(),
-    };
+    let page = [&page[..at], script.as_bytes(), &page[at..]].concat();
+    // The page is no longer the one its length and entity tag describe.
     parts.headers.remove(header::CONTENT_LENGTH);
+    parts.headers.remove(header::ETAG);
 
     Response::new(axum::http::Response::from_parts(parts, Body::from(page)))
 }
@@ -110,7 +113,7 @@ fn takes_toolbar(response: &Response) -> bool {
     html && !download
         && sized
         && !headers.contains_key(header::CONTENT_ENCODING)
-        && !matches!(response.status().as_u16(), 100..=199 | 204 | 304)
+        && !matches!(response.status().as_u16(), 100..=199 | 204 | 206 | 304)
 }
 
 /// Where the page's last `</body>` starts, in any case.

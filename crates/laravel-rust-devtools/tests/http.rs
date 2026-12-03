@@ -9,15 +9,19 @@
 
 mod common;
 
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use axum::extract::ConnectInfo;
+use axum::http::{HeaderValue, Method, header};
 use laravel::http::{Download, Streamed};
 use laravel::queue::{Queueable, job};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use laravel_rust_devtools::{DevtoolsGate, DevtoolsServiceProvider, FileStore, Store, Trace, TraceKind};
+use tower::ServiceExt;
 
 /// The test a process runs on its own, in that process's environment.
 const ALONE: &str = "LARAVEL_RUST_DEVTOOLS_TEST_ALONE";
@@ -93,6 +97,16 @@ fn create(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProvider)
                     Ok(laravel::view::Html::raw("<html><body><h1>Orders</h1></body></html>"))
                 });
                 route.get("/json", async || Json(serde_json::json!({ "orders": [] })));
+                route.get("/tagged", async || {
+                    let mut page =
+                        laravel::http::Response::new(laravel::view::Html::raw("<html><body>orders</body></html>"));
+                    page.headers_mut()
+                        .insert(header::ETAG, HeaderValue::from_static("\"orders\""));
+                    page
+                });
+                route.get("/partial", async || {
+                    laravel::http::Response::new(laravel::view::Html::raw("ers</p></body></html>")).with_status(206)
+                });
                 route.get("/download", async || {
                     Download::new("orders.html", "<html><body>orders</body></html>")
                 });
@@ -243,6 +257,14 @@ fn a_page_on_this_machine_gets_the_toolbar() {
             response.assert_header_present("x-devtools-trace");
             assert_eq!(response.text(), "<html><body>orders</body></html>", "{path}");
         }
+        let partial = app.get("/partial").await;
+        partial.assert_header_present("x-devtools-trace");
+        assert_eq!(partial.text(), "ers</p></body></html>");
+
+        // A page that gets the script isn't the one its entity tag names.
+        let tagged = app.get("/tagged").await;
+        tagged.assert_see_html("launcher.js");
+        tagged.assert_header_missing("etag");
     });
 }
 
@@ -342,8 +364,18 @@ async fn each_rule_for_this_machine_shuts_out_on_its_own() {
     for peer in [STRANGER, PROXY, [10, 0, 0, 1], [192, 168, 1, 2]] {
         app.get("/_devtools/api/traces").with_ip(peer).await.assert_not_found();
     }
-    // The host isn't this machine.
-    for host in ["devstack.example.com", "10.0.0.1:8000", "localhost.example.com"] {
+    // The host isn't this machine, or isn't a host: the framework would read such a one as
+    // `localhost`.
+    for host in [
+        "devstack.example.com",
+        "10.0.0.1:8000",
+        "localhost.example.com",
+        "",
+        "evil example.com",
+        "x:abc",
+        "evil.example.com:abc",
+        "localhost:abc",
+    ] {
         app.get("/_devtools/api/traces")
             .header("host", host)
             .await
@@ -383,6 +415,32 @@ async fn each_rule_for_this_machine_shuts_out_on_its_own() {
             .await
             .assert_not_found();
     }
+}
+
+/// A request without a `Host` header, sent straight to the router: the framework's test client
+/// always adds one.
+#[tokio::test]
+async fn a_request_without_a_host_is_someone_else_s() {
+    let root = root("no-host");
+    let app = local(&root);
+    app.boot().await.unwrap();
+    let router = app.into_router();
+    let request = |host: Option<&str>| {
+        let mut request = axum::http::Request::get("/_devtools/api/traces");
+        if let Some(host) = host {
+            request = request.header(header::HOST, host);
+        }
+        let mut request = request.body(axum::body::Body::empty()).unwrap();
+        request
+            .extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 50_000))));
+        request
+    };
+
+    let with_host = router.clone().oneshot(request(Some("localhost:8000"))).await.unwrap();
+    assert_eq!(with_host.status(), 200);
+    let without = router.oneshot(request(None)).await.unwrap();
+    assert_eq!(without.status(), 404);
 }
 
 #[tokio::test]
@@ -445,11 +503,56 @@ async fn without_a_key_there_is_no_login() {
     let root = root("no-login");
     let app = local(&root);
 
-    app.get("/_devtools/login").await.assert_not_found();
-    app.post("/_devtools/login")
-        .form([("key", KEY)])
-        .await
-        .assert_not_found();
+    for ip in [[127, 0, 0, 1], STRANGER] {
+        app.get("/_devtools/login").with_ip(ip).await.assert_not_found();
+        let answers = [
+            app.post("/_devtools/login").with_ip(ip).form([("key", KEY)]).await,
+            app.post("/_devtools/login").with_ip(ip).form([("key", "")]).await,
+            app.post("/_devtools/login")
+                .with_ip(ip)
+                .header("accept", "application/json")
+                .form([("key", "")])
+                .await,
+            app.post("/_devtools/login")
+                .with_ip(ip)
+                .header("sec-fetch-site", "cross-site")
+                .form([("key", KEY)])
+                .await,
+        ];
+        for answer in answers {
+            answer.assert_not_found();
+            answer.assert_cookie_missing("devtools_key");
+        }
+    }
+}
+
+/// Answers that would tell a stranger the developer tools are there are `404` too.
+#[tokio::test]
+async fn a_stranger_learns_nothing_from_other_methods() {
+    let root = root("methods");
+    let app = create(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new());
+    let unknown = app.get("/_devtools/nothing").with_ip(STRANGER).await;
+    unknown.assert_not_found();
+
+    let logout = app.post("/_devtools/logout").with_ip(STRANGER).await;
+    logout.assert_not_found();
+    logout.assert_cookie_missing("devtools_key");
+    for (method, path) in [
+        (Method::PUT, "/_devtools/api/traces"),
+        (Method::PATCH, "/_devtools/api/traces/0123456789abcdef0123456789abcdef"),
+        (Method::GET, "/_devtools/logout"),
+        (Method::PUT, "/_devtools/login"),
+        (Method::OPTIONS, "/_devtools/api/traces"),
+        (Method::OPTIONS, "/_devtools/login"),
+    ] {
+        let answer = app.request(method.clone(), path).with_ip(STRANGER).await;
+        answer.assert_not_found();
+        answer.assert_header_missing("allow");
+        assert_eq!(answer.text(), unknown.text(), "{method} {path}");
+    }
+
+    // The application's own routes answer as before.
+    app.put("/page").with_ip(STRANGER).await.assert_status(405);
 }
 
 #[tokio::test]
@@ -463,6 +566,7 @@ async fn the_login_page_asks_for_the_key_in_the_browser_s_language() {
     english.assert_see_html("<input type=\"hidden\" name=\"_token\"");
     english.assert_see_html("<input id=\"key\" name=\"key\" type=\"password\"");
     english.assert_see("Developer tools");
+    english.assert_header("cache-control", "no-store");
 
     let german = app
         .get("/_devtools/login")
@@ -506,18 +610,47 @@ async fn the_key_lets_someone_else_in_until_it_changes() {
     for attribute in ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=43200"] {
         assert!(cookie.contains(attribute), "{cookie}");
     }
-    assert!(
-        login
-            .cookie("devtools_key")
-            .is_some_and(|cookie| cookie.ends_with(&format!(".{KEY}"))),
-        "{:?}",
-        login.cookie("devtools_key")
-    );
+    // Decrypted, it holds when it was issued and a signature: nothing that gives the key away.
+    let content = login.cookie("devtools_key").unwrap_or_default();
+    let (issued, signature) = content.split_once('.').unwrap_or_default();
+    assert!(issued.parse::<i64>().is_ok(), "{content}");
+    assert_eq!(signature.len(), 64, "{content}");
+    assert!(signature.bytes().all(|byte| byte.is_ascii_hexdigit()), "{content}");
+    assert!(!content.contains(KEY), "{content}");
     app.get("/_devtools/api/traces")
         .with_ip(STRANGER)
         .with_cookies_from(&login)
         .await
         .assert_ok();
+
+    // A signature made for another key, or under another APP_KEY, doesn't let in.
+    for forged in [format!("{issued}.{}", "0".repeat(64)), format!("{issued}.{KEY}")] {
+        app.get("/_devtools/api/traces")
+            .with_ip(STRANGER)
+            .cookie("devtools_key", &forged)
+            .await
+            .assert_not_found();
+    }
+    let other_app_key = "base64:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+    let elsewhere = create(
+        &root,
+        &[("DEVTOOLS_KEY", KEY), ("APP_KEY", other_app_key)],
+        DevtoolsServiceProvider::new(),
+    );
+    elsewhere
+        .get("/_devtools/api/traces")
+        .with_ip(STRANGER)
+        .cookie("devtools_key", &content)
+        .await
+        .assert_not_found();
+
+    let logout = app
+        .post("/_devtools/logout")
+        .with_ip(STRANGER)
+        .with_cookies_from(&login)
+        .await;
+    logout.assert_redirect_to("/");
+    logout.assert_cookie_expired("devtools_key");
 
     let changed = format!("{KEY}-changed");
     let app = create(&root, &[("DEVTOOLS_KEY", &changed)], DevtoolsServiceProvider::new());
@@ -526,10 +659,6 @@ async fn the_key_lets_someone_else_in_until_it_changes() {
         .with_cookies_from(&login)
         .await
         .assert_not_found();
-
-    let logout = app.post("/_devtools/logout").with_ip(STRANGER).await;
-    logout.assert_redirect_to("/");
-    logout.assert_cookie_expired("devtools_key");
 }
 
 #[tokio::test]
@@ -623,6 +752,43 @@ async fn wrong_keys_are_limited() {
         .assert_redirect_to("/");
 }
 
+/// The count goes by the address the connection comes from: a client a trusted proxy names can
+/// be any.
+#[tokio::test]
+async fn wrong_keys_are_limited_whatever_client_a_proxy_names() {
+    let root = root("wrong-proxied");
+    let app = common::configure()
+        .with_envs([
+            ("APP_BASE_PATH", root.to_string_lossy().as_ref()),
+            ("APP_ENV", "local"),
+            ("APP_URL", "http://localhost:8000"),
+            ("APP_KEY", APP_KEY),
+            ("DEVTOOLS_KEY", KEY),
+        ])
+        .with_providers(|providers| {
+            providers.add(DevtoolsServiceProvider::new());
+        })
+        .with_middleware(|middleware, _| {
+            middleware.trust_proxies(["*"]);
+        })
+        .create();
+
+    for attempt in 1..=5 {
+        app.post("/_devtools/login")
+            .with_ip(PROXY)
+            .header("x-forwarded-for", format!("198.51.100.{attempt}"))
+            .form([("key", "guess")])
+            .await
+            .assert_status(422);
+    }
+    app.post("/_devtools/login")
+        .with_ip(PROXY)
+        .header("x-forwarded-for", "198.51.100.99")
+        .form([("key", KEY)])
+        .await
+        .assert_status(429);
+}
+
 #[tokio::test]
 async fn a_login_from_another_site_is_refused() {
     let root = root("forgery");
@@ -664,12 +830,12 @@ async fn a_key_too_short_or_too_long_stops_the_application() {
     ] {
         let app = create(&root, &[("DEVTOOLS_KEY", &key)], DevtoolsServiceProvider::new());
         match app.boot().await {
-            Ok(()) => assert!(starts, "{} characters", key.len()),
+            Ok(()) => assert!(starts, "{} bytes", key.len()),
             Err(error) => {
-                assert!(!starts, "{} characters: {error:#}", key.len());
+                assert!(!starts, "{} bytes: {error:#}", key.len());
                 let message = format!("{error:#}");
                 assert!(
-                    message.contains("DEVTOOLS_KEY must be between 32 and 72 characters"),
+                    message.contains("DEVTOOLS_KEY must be between 32 and 72 bytes"),
                     "{message}"
                 );
                 assert!(!message.contains(&key), "{message}");

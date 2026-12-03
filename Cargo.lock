@@ -1841,12 +1841,15 @@ name = "laravel-rust-devtools"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "hmac",
  "laravel-rust",
  "log",
  "serde",
  "serde_json",
+ "sha2",
  "subtle",
  "tokio",
+ "tower",
  "tracing",
  "tracing-subscriber",
 ]

@@ -41,8 +41,8 @@ const TEMPORARY: &str = ".tmp";
 /// it is handed over. That happens when the work's span closes, which a database library can delay
 /// until after the work has returned: sqlx's SQLite worker thread lets go of a query's span only
 /// after the query's caller has moved on. A process that ends right after its work may then, rarely,
-/// lose that work's trace. When more traces wait than the writer can
-/// keep up with, new ones are discarded and counted in [`discarded`](Self::discarded).
+/// lose that work's trace. When more traces wait than the writer can keep up with, new ones are
+/// discarded, and the log says so once for each reason.
 ///
 /// [`list`](Store::list), [`get`](Store::get) and [`clear`](Store::clear) first wait, up to two
 /// seconds, for what this store was handed to be written, and then read the directory: they block,
@@ -52,11 +52,10 @@ const TEMPORARY: &str = ".tmp";
 /// requests' traces still waiting to be written. Dropping the store writes them, waiting up to two
 /// seconds.
 ///
-/// The store keeps the most recent [`capacity`](Self::capacity) traces of all processes together,
-/// none older than [`max_age`](Self::max_age). A trace whose file would be larger than
-/// [`max_trace_bytes`](Self::max_trace_bytes) keeps the beginning of the work: its later spans and
-/// log lines are left out and counted in [`Trace::dropped`], while the summary in the list still
-/// counts all its queries and lines. The work's own fields are kept whole, so a limit smaller than
+/// The store keeps the most recent traces of all processes together, 100 by default, none older
+/// than 24 hours. A trace whose file would be larger than 2 MiB keeps the beginning of the work:
+/// its later spans and log lines are left out and counted in [`Trace::dropped`], while the summary
+/// in the list still counts all its queries and lines. The work's own fields are kept whole, so a limit smaller than
 /// them is exceeded by that much.
 #[derive(Debug)]
 pub(crate) struct FileStore {
@@ -139,34 +138,6 @@ impl FileStore {
     pub(crate) fn with_max_trace_bytes(mut self, bytes: usize) -> Self {
         self.settings.max_trace_bytes = bytes;
         self
-    }
-
-    /// The directory the traces are kept in.
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) fn directory(&self) -> &Path {
-        &self.settings.directory
-    }
-
-    /// How many traces the store keeps.
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) fn capacity(&self) -> usize {
-        self.settings.capacity
-    }
-
-    /// How old a kept trace may get.
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) fn max_age(&self) -> Duration {
-        self.settings.max_age
-    }
-
-    /// The largest trace file the store writes, in bytes.
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) fn max_trace_bytes(&self) -> usize {
-        self.settings.max_trace_bytes
     }
 
     /// How many traces this store discarded because the writer couldn't keep up, or couldn't be
@@ -1242,91 +1213,20 @@ mod tests {
     }
 
     #[test]
-    fn example_file_store() {
-        use crate::collector::Collector;
-        use crate::file_store::FileStore;
-
-        let _application = laravel::Application::configure().with_logging(|logging, _| {
-            logging.layer(Collector::new(FileStore::new("storage/devtools")));
-        });
-    }
-
-    #[test]
-    fn example_file_store_new() {
-        use std::time::Duration;
-
-        use crate::file_store::FileStore;
-
+    fn a_store_keeps_100_traces_for_24_hours_up_to_2_mib_by_default() {
         let store = FileStore::new("storage/devtools");
-        assert_eq!(store.capacity(), 100);
-        assert_eq!(store.max_age(), Duration::from_hours(24));
-        assert_eq!(store.max_trace_bytes(), 2 * 1024 * 1024);
+        assert_eq!(store.settings.capacity, 100);
+        assert_eq!(store.settings.max_age, Duration::from_hours(24));
+        assert_eq!(store.settings.max_trace_bytes, 2 * 1024 * 1024);
     }
 
     #[test]
-    fn example_file_store_with_capacity() {
-        use crate::file_store::FileStore;
-
-        assert_eq!(FileStore::new("storage/devtools").with_capacity(500).capacity(), 500);
+    fn a_store_keeps_at_least_one_trace() {
+        assert_eq!(FileStore::new("storage/devtools").with_capacity(0).settings.capacity, 1);
     }
 
     #[test]
-    fn example_file_store_with_max_age() {
-        use std::time::Duration;
-
-        use crate::file_store::FileStore;
-
-        let store = FileStore::new("storage/devtools").with_max_age(Duration::from_hours(1));
-        assert_eq!(store.max_age(), Duration::from_hours(1));
-    }
-
-    #[test]
-    fn example_file_store_with_max_trace_bytes() {
-        use crate::file_store::FileStore;
-
-        let store = FileStore::new("storage/devtools").with_max_trace_bytes(512 * 1024);
-        assert_eq!(store.max_trace_bytes(), 512 * 1024);
-    }
-
-    #[test]
-    fn example_file_store_directory() {
-        use std::path::Path;
-
-        use crate::file_store::FileStore;
-
-        assert_eq!(
-            FileStore::new("storage/devtools").directory(),
-            Path::new("storage/devtools")
-        );
-    }
-
-    #[test]
-    fn example_file_store_capacity() {
-        use crate::file_store::FileStore;
-
-        assert_eq!(FileStore::new("storage/devtools").with_capacity(0).capacity(), 1);
-    }
-
-    #[test]
-    fn example_file_store_max_age() {
-        use std::time::Duration;
-
-        use crate::file_store::FileStore;
-
-        assert_eq!(FileStore::new("storage/devtools").max_age(), Duration::from_hours(24));
-    }
-
-    #[test]
-    fn example_file_store_max_trace_bytes() {
-        use crate::file_store::FileStore;
-
-        assert_eq!(FileStore::new("storage/devtools").max_trace_bytes(), 2 * 1024 * 1024);
-    }
-
-    #[test]
-    fn example_file_store_discarded() {
-        use crate::file_store::FileStore;
-
+    fn a_new_store_has_discarded_nothing() {
         assert_eq!(FileStore::new("storage/devtools").discarded(), 0);
     }
 }

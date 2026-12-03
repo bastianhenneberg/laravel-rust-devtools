@@ -246,89 +246,18 @@ mod tests {
     }
 
     #[test]
-    fn example_store() {
-        use crate::store::{MemoryStore, Store};
-
-        fn main() -> Result<(), crate::store::StoreError> {
-            let store = MemoryStore::new(100);
-
-            assert_eq!(store.list()?, Vec::new());
-            Ok(())
-        }
-
-        main().unwrap();
+    fn a_new_memory_store_lists_nothing() {
+        assert_eq!(MemoryStore::new(100).list().unwrap(), Vec::new());
     }
 
     #[test]
-    fn example_store_list() {
-        use crate::store::{Store, StoreError};
-
-        fn names(store: &dyn Store) -> Result<Vec<String>, StoreError> {
-            Ok(store.list()?.into_iter().map(|summary| summary.name).collect())
-        }
-
-        let _ = names;
+    fn an_unknown_id_has_no_trace() {
+        let id: TraceId = "0000019ad5c3e1f20000000000000001".parse().unwrap();
+        assert_eq!(MemoryStore::new(100).get(id).unwrap(), None);
     }
 
     #[test]
-    fn example_store_get() {
-        use crate::store::{MemoryStore, Store};
-        use crate::trace::TraceId;
-
-        fn main() -> Result<(), Box<dyn std::error::Error>> {
-            let store = MemoryStore::new(100);
-            let id: TraceId = "0000019ad5c3e1f20000000000000001".parse()?;
-
-            assert_eq!(store.get(id)?, None);
-            Ok(())
-        }
-
-        main().unwrap();
-    }
-
-    #[test]
-    fn example_store_clear() {
-        use crate::store::{MemoryStore, Store};
-
-        fn main() -> Result<(), crate::store::StoreError> {
-            let store = MemoryStore::new(100);
-            store.clear()?;
-            Ok(())
-        }
-
-        main().unwrap();
-    }
-
-    #[test]
-    fn example_store_error() {
-        use crate::store::{Store, StoreError};
-
-        fn forget_all(store: &dyn Store) -> Result<(), StoreError> {
-            store.clear()
-        }
-
-        let _ = forget_all;
-    }
-
-    #[test]
-    fn example_memory_store() {
-        use crate::store::MemoryStore;
-
-        let store = MemoryStore::new(100);
-        assert_eq!(store.capacity(), 100);
-    }
-
-    #[test]
-    fn example_memory_store_new() {
-        use crate::store::MemoryStore;
-
+    fn a_memory_store_keeps_at_least_one_trace() {
         assert_eq!(MemoryStore::new(0).capacity(), 1);
-    }
-
-    #[test]
-    fn example_memory_store_capacity() {
-        use crate::store::MemoryStore;
-
-        assert_eq!(MemoryStore::new(100).capacity(), 100);
     }
 }

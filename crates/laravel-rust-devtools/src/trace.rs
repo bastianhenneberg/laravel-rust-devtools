@@ -460,20 +460,7 @@ mod tests {
     }
 
     #[test]
-    fn example_fields() {
-        use crate::trace::Trace;
-
-        fn route(trace: &Trace) -> Option<&str> {
-            trace.fields.get("route")?.as_str()
-        }
-
-        let _ = route;
-    }
-
-    #[test]
-    fn example_trace_id() {
-        use crate::trace::TraceId;
-
+    fn an_id_is_32_characters_and_reads_back() {
         let id = TraceId::generate();
         let text = id.to_string();
 
@@ -482,131 +469,12 @@ mod tests {
     }
 
     #[test]
-    fn example_trace_id_generate() {
-        use crate::trace::TraceId;
-
+    fn a_later_id_sorts_after_an_earlier_one() {
         assert!(TraceId::generate() < TraceId::generate());
     }
 
     #[test]
-    fn example_parse_trace_id_error() {
-        use crate::trace::{ParseTraceIdError, TraceId};
-
+    fn text_that_isn_t_an_id_is_refused() {
         assert_eq!("not an id".parse::<TraceId>(), Err(ParseTraceIdError));
-    }
-
-    #[test]
-    fn example_trace_kind() {
-        use crate::trace::TraceKind;
-
-        fn label(kind: TraceKind) -> &'static str {
-            match kind {
-                TraceKind::Request => "request",
-                TraceKind::Job => "job",
-                _ => "other work",
-            }
-        }
-
-        let _ = label;
-    }
-
-    #[test]
-    fn example_span_kind() {
-        use crate::trace::{SpanKind, Trace};
-
-        fn queries(trace: &Trace) -> usize {
-            trace.spans.iter().filter(|span| span.kind == SpanKind::Query).count()
-        }
-
-        let _ = queries;
-    }
-
-    #[test]
-    fn example_level() {
-        use crate::trace::{Level, LogRecord, Trace};
-
-        fn warnings(trace: &Trace) -> Vec<&LogRecord> {
-            trace.logs.iter().filter(|log| log.level >= Level::Warn).collect()
-        }
-
-        let _ = warnings;
-    }
-
-    #[test]
-    fn example_span_record() {
-        use crate::trace::{SpanKind, SpanRecord, Trace};
-
-        fn slowest_query(trace: &Trace) -> Option<&SpanRecord> {
-            trace
-                .spans
-                .iter()
-                .filter(|span| span.kind == SpanKind::Query)
-                .max_by_key(|span| span.duration)
-        }
-
-        let _ = slowest_query;
-    }
-
-    #[test]
-    fn example_log_record() {
-        use crate::trace::Trace;
-
-        fn messages(trace: &Trace) -> Vec<&str> {
-            trace.logs.iter().map(|log| log.message.as_str()).collect()
-        }
-
-        let _ = messages;
-    }
-
-    #[test]
-    fn example_dropped() {
-        use crate::trace::Trace;
-
-        fn is_complete(trace: &Trace) -> bool {
-            trace.dropped.spans == 0 && trace.dropped.logs == 0
-        }
-
-        let _ = is_complete;
-    }
-
-    #[test]
-    fn example_trace() {
-        use crate::store::{MemoryStore, Store, StoreError};
-
-        fn latest_queries(store: &MemoryStore) -> Result<Vec<String>, StoreError> {
-            let Some(latest) = store.list()?.into_iter().next() else {
-                return Ok(Vec::new());
-            };
-            let Some(trace) = store.get(latest.id)? else {
-                return Ok(Vec::new());
-            };
-
-            Ok(trace.spans.into_iter().map(|span| span.name).collect())
-        }
-
-        let _ = latest_queries;
-    }
-
-    #[test]
-    fn example_trace_summary_of_a_trace() {
-        use crate::trace::Trace;
-
-        fn line(trace: &Trace) -> String {
-            let summary = trace.summary();
-            format!("{} ({} queries)", summary.name, summary.queries)
-        }
-
-        let _ = line;
-    }
-
-    #[test]
-    fn example_trace_summary() {
-        use crate::store::{MemoryStore, Store, StoreError};
-
-        fn failed(store: &MemoryStore) -> Result<usize, StoreError> {
-            Ok(store.list()?.iter().filter(|summary| summary.failed).count())
-        }
-
-        let _ = failed;
     }
 }

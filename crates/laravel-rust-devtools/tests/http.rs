@@ -545,7 +545,15 @@ async fn the_key_lets_someone_in_for_twelve_hours() {
     // What the browser holds, sent back as it is: a browser may keep a cookie past its `Max-Age`.
     let kept = login.cookie("devtools_key").unwrap_or_default();
 
-    app.travel(719.minutes());
+    // A cookie issued after now, as for a clock set back, isn't one the application issued.
+    app.travel((-1).minutes());
+    app.get("/_devtools/api/traces")
+        .with_ip(STRANGER)
+        .cookie("devtools_key", &kept)
+        .await
+        .assert_not_found();
+
+    app.travel(720.minutes());
     app.get("/_devtools/api/traces")
         .with_ip(STRANGER)
         .cookie("devtools_key", &kept)

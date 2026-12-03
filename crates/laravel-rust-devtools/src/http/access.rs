@@ -10,7 +10,7 @@ use subtle::ConstantTimeEq;
 
 use crate::gate::AnyGate;
 
-/// The cookie that carries the key and when it expires, encrypted by the `web` group's
+/// The cookie that carries the key and when it was issued, encrypted by the `web` group's
 /// `EncryptCookies`.
 pub(crate) const COOKIE: &str = "devtools_key";
 
@@ -70,22 +70,24 @@ impl Access {
         }
     }
 
-    /// The cookie's content for someone who entered the key: when it expires, and the key, so that
-    /// a new key shuts out every cookie made with the old one.
+    /// The cookie's content for someone who entered the key: when it was issued, and the key, so
+    /// that a new key shuts out every cookie made with the old one.
     pub(crate) fn cookie(&self) -> String {
-        let expires = laravel::now().timestamp().as_second() + COOKIE_HOURS * 60 * 60;
-        format!("{expires}.{}", self.key.as_deref().unwrap_or_default())
+        let issued = laravel::now().timestamp().as_second();
+        format!("{issued}.{}", self.key.as_deref().unwrap_or_default())
     }
 
-    /// Whether the cookie's content holds the current key and hasn't expired.
+    /// Whether the cookie's content holds the current key and was issued less than
+    /// [`COOKIE_HOURS`] ago, whatever the browser does with its `Max-Age`.
     fn admits(&self, cookie: &str) -> bool {
-        let Some((expires, key)) = cookie.split_once('.') else {
+        let Some((issued, key)) = cookie.split_once('.') else {
             return false;
         };
-        let unexpired = expires
+        let now = laravel::now().timestamp().as_second();
+        let fresh = issued
             .parse::<i64>()
-            .is_ok_and(|expires| laravel::now().timestamp().as_second() < expires);
-        unexpired && self.is_key(key)
+            .is_ok_and(|issued| issued <= now && now - issued < COOKIE_HOURS * 60 * 60);
+        fresh && self.is_key(key)
     }
 
     /// Whether `given` is the key, compared in constant time. Without a key, nothing is.

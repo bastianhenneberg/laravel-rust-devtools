@@ -1349,6 +1349,10 @@ fn the_developer_tools_own_requests_are_not_recorded() {
             app.get(path).with_ip(STRANGER).await;
         }
         app.get("/page").await.assert_ok();
+        // Only the developer tools' paths: the application's, however alike, are recorded.
+        for path in ["/_devtoolsx", "/_devtools-routesx", "/page/_devtools"] {
+            app.get(path).await;
+        }
     });
 
     let kept: Vec<(TraceKind, String)> = FileStore::new(root.join("storage/devtools"))
@@ -1357,11 +1361,14 @@ fn the_developer_tools_own_requests_are_not_recorded() {
         .into_iter()
         .map(|summary| (summary.kind, summary.name))
         .collect();
-    // The page, and the job `recording` ends with.
+    // The application's requests, and the job `recording` ends with.
     assert_eq!(
         kept,
         [
             (TraceKind::Job, "laravel_rust_devtools::tests::http::Flush".to_owned()),
+            (TraceKind::Request, "GET /page/_devtools".to_owned()),
+            (TraceKind::Request, "GET /_devtools-routesx".to_owned()),
+            (TraceKind::Request, "GET /_devtoolsx".to_owned()),
             (TraceKind::Request, "GET /page".to_owned()),
         ],
     );

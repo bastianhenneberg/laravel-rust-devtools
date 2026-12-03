@@ -153,6 +153,25 @@ test('a narrow panel shows the timeline or one span, and goes back to its row', 
     await expect(rows(page).nth(4)).toBeFocused();
 });
 
+test('beside a span, the axis keeps its ticks on one line and a value breaks only where it must', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page);
+    await page.getByRole('tab', { name: /Timeline/ }).click();
+    await rows(page).nth(1).click();
+
+    const ticks = page.getByText('0 ms', { exact: true }).locator('..').locator('span').filter({ visible: true });
+    await expect(ticks).toHaveCount(3);
+    for (const tick of await ticks.all()) {
+        expect((await tick.boundingBox())?.height).toBeLessThan(20);
+    }
+    const query = page.getByText('select * from orders where customer_id = ?');
+    expect(await query.evaluate((element) => getComputedStyle(element).overflowWrap)).toBe('anywhere');
+    expect(await query.evaluate((element) => getComputedStyle(element).wordBreak)).toBe('normal');
+
+    await page.getByRole('button', { name: 'Close the span' }).click();
+    await expect(ticks).toHaveCount(5);
+});
+
 test('indices that point nowhere they may are counted and read as the work’s own', async ({ page }) => {
     const deep: Record<string, unknown> = {};
     let level = deep;

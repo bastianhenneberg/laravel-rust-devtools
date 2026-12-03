@@ -35,7 +35,7 @@ export function FieldValue({ value, texts }: { value: unknown; texts: Texts }) {
     const cut = whole.length - LONGEST;
 
     return (
-        <pre className="font-mono text-xs break-all whitespace-pre-wrap">
+        <pre className="font-mono text-xs whitespace-pre-wrap wrap-anywhere">
             {cut > 0 ? whole.slice(0, LONGEST) : whole}
             {cut > 0 && <span className="text-muted-foreground"> {texts.shortened(cut)}</span>}
         </pre>

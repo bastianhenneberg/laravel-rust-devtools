@@ -112,9 +112,11 @@ export function Timeline({ trace, selected, texts, lang, select }: Props) {
                 className="grid grid-cols-[minmax(0,40%)_minmax(0,1fr)] gap-2 px-3 pb-1 md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]"
             >
                 <span />
-                <span className="flex justify-between text-[0.625rem] text-muted-foreground tabular-nums">
+                <span className="@container flex justify-between text-[0.625rem] whitespace-nowrap text-muted-foreground tabular-nums">
                     {ticks.map((tick, index) => (
-                        <span key={index}>{tick}</span>
+                        <span key={index} className={cn(index % 2 === 1 && 'hidden @3xs:inline')}>
+                            {tick}
+                        </span>
                     ))}
                 </span>
             </div>

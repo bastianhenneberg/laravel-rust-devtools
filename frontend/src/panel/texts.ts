@@ -68,7 +68,6 @@ export interface Texts {
     startedAfter: string;
     parent: string;
     workItself: string;
-    open: string;
     openHint: string;
     failedSpan: string;
     linesHere: string;
@@ -220,7 +219,6 @@ export const TEXTS: Record<Lang, Texts> = {
         startedAfter: 'Started after',
         parent: 'Inside',
         workItself: 'The work itself',
-        open: 'Still open',
         openHint: 'The span was still open when the work ended; its duration runs only until it was last left.',
         failedSpan: 'Ended in an error',
         linesHere: 'Log lines in this span',
@@ -378,7 +376,6 @@ export const TEXTS: Record<Lang, Texts> = {
         startedAfter: 'Gestartet nach',
         parent: 'Innerhalb von',
         workItself: 'Der Arbeit selbst',
-        open: 'Noch offen',
         openHint: 'Der Span war noch offen, als die Arbeit endete; seine Dauer reicht nur bis zum letzten Verlassen.',
         failedSpan: 'Endete mit einem Fehler',
         linesHere: 'Log-Zeilen in diesem Span',

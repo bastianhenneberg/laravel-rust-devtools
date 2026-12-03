@@ -1297,7 +1297,8 @@ async fn the_panel_is_a_page_of_its_own() {
     page.assert_header(
         "content-security-policy",
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; \
-         font-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'",
+         font-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; \
+         require-trusted-types-for 'script'",
     );
     page.assert_header("x-frame-options", "SAMEORIGIN");
     page.assert_header("x-content-type-options", "nosniff");

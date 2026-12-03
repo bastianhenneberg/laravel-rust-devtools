@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 
 export const ORIGIN = 'http://app.test';
 /** A file `npm run build` put into the crate. */
@@ -179,17 +180,14 @@ export async function serve(page: Page, site: Site): Promise<{ asked: string[] }
 /** The pill, inside its element's shadow root. */
 export const pill = (page: Page) => page.locator('laravel-rust-devtools .pill');
 
-/** The panel's page and policy, as `src/http/panel.rs` serves them. */
-const PANEL_POLICY =
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
-    "font-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'";
-const PANEL_PAGE =
-    '<!DOCTYPE html><html><head><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<meta name="color-scheme" content="light dark"><title>DevTools</title>' +
-    '<link rel="stylesheet" href="/_devtools/panel.css?v=1">' +
-    '<script type="module" src="/_devtools/panel.js?v=1"></script>' +
-    '</head><body><div id="root"></div></body></html>';
+/** The panel's page and policy, from the files `src/http/panel.rs` serves them from. */
+const panelFile = (name: string) =>
+    readFileSync(
+        decodeURIComponent(new URL(`../../crates/laravel-rust-devtools/src/http/${name}`, import.meta.url).pathname),
+        'utf8',
+    );
+const PANEL_POLICY = panelFile('panel.csp').trim();
+const PANEL_PAGE = panelFile('panel.html').replace('{styles}', '1').replace('{script}', '1');
 
 /** Answers `route` if it is the panel's page, one of its files or its history API. */
 async function panel(route: Route, path: string, api: History): Promise<boolean> {

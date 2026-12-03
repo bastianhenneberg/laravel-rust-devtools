@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 // Whatever a trace holds is someone else's text: the panel only ever sets it as text. oxlint has
 // no rule for these (react/no-danger, no-restricted-properties), so this test reads the sources.
 const MARKUP =
-    /dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML|document\.write|srcdoc|createContextualFragment/;
+    /dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML|setHTMLUnsafe|parseHTMLUnsafe|DOMParser|parseFromString|document\.write|srcdoc|createContextualFragment/;
 const ROOT = decodeURIComponent(new URL('../src/panel', import.meta.url).pathname);
 
 function sources(directory: string): string[] {

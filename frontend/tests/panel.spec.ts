@@ -80,3 +80,31 @@ test('settings the browser can’t keep fall back to the defaults', async ({ pag
     await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('Developer tools');
     await expect(page.getByRole('radio', { name: 'As the system' })).toHaveAttribute('aria-checked', 'true');
 });
+
+test('the policy refuses markup from text, as a second wall behind the panel’s own code', async ({ page }) => {
+    await page.goto(`${ORIGIN}/_devtools`);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+
+    const refused = await page.evaluate(() =>
+        [
+            () => {
+                document.body.insertAdjacentHTML('beforeend', '<img src=x>');
+            },
+            () => {
+                new DOMParser().parseFromString('<img src=x>', 'text/html');
+            },
+            () => {
+                document.createElement('div').innerHTML = '<img src=x>';
+            },
+        ].map((sink) => {
+            try {
+                sink();
+                return 'allowed';
+            } catch (error) {
+                return error instanceof TypeError ? 'refused' : String(error);
+            }
+        }),
+    );
+
+    expect(refused).toEqual(['refused', 'refused', 'refused']);
+});

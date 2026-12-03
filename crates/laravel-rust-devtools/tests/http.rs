@@ -202,6 +202,8 @@ fn recording(app: &Application, cases: impl AsyncFnOnce(&Application)) {
         .block_on(async {
             app.boot().await.unwrap();
             cases(app).await;
+            // Everything is written before the test removes the application's root.
+            app.scope(async || Flush.dispatch_sync().await).await.unwrap();
         });
 }
 

@@ -2,6 +2,11 @@
 //!
 //! The test starts its own binary a second time as the worker: with `WORKER` set, the test runs a
 //! job and ends, as a worker process would.
+//!
+//! The second process runs a real job with `dispatch_sync`, which opens the same framework span as
+//! `queue:work` does (`Payload::run_once`). What the store sees is a job's trace from another
+//! process, so polling a database queue would add nothing to the test but a jobs table. A real
+//! worker's path is checked when connect-manager-rust installs the toolbar.
 
 mod common;
 

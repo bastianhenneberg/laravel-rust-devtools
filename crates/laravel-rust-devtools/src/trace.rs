@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::str::FromStr;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -27,7 +29,8 @@ pub type Fields = BTreeMap<String, serde_json::Value>;
 /// started, so sorting IDs sorts traces by time.
 ///
 /// The order holds to the millisecond. Within one millisecond, the traces of one process are in
-/// order, and those of different processes are ordered by process ID.
+/// order; those of different processes are in an order of their own, by bits each process picks at
+/// random when it starts.
 ///
 /// It reads and writes as 32 lowercase hexadecimal digits.
 ///
@@ -44,8 +47,9 @@ pub type Fields = BTreeMap<String, serde_json::Value>;
 pub struct TraceId(u128);
 
 impl TraceId {
-    /// A new ID: the current time in milliseconds, then the process ID, then a counter, so two
-    /// processes writing to the same history never collide.
+    /// A new ID: the current time in milliseconds, then 48 bits this process picked at random,
+    /// then a counter. Two processes that write to the same history don't collide, even with the
+    /// same process ID, as the services of a Docker setup each have in their container.
     ///
     /// ```
     /// use laravel_rust_devtools::TraceId;
@@ -55,19 +59,36 @@ impl TraceId {
     #[must_use]
     pub fn generate() -> Self {
         static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+        static PROCESS: OnceLock<u64> = OnceLock::new();
 
-        let millis = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_millis());
-        let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed) & 0xFFFF_FFFF_FFFF;
+        let millis = now_millis();
+        let process = *PROCESS.get_or_init(|| process_bits(std::process::id(), millis));
+        let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed) & 0xFFFF_FFFF;
 
-        Self(((millis & 0xFFFF_FFFF_FFFF) << 80) | (u128::from(std::process::id()) << 48) | u128::from(sequence))
+        Self(((millis & 0xFFFF_FFFF_FFFF) << 80) | (u128::from(process) << 32) | u128::from(sequence))
     }
 
     /// When the trace started, in milliseconds since the Unix epoch.
     pub(crate) fn millis(self) -> u64 {
         u64::try_from(self.0 >> 80).unwrap_or(u64::MAX)
     }
+}
+
+fn now_millis() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis())
+}
+
+/// 48 bits for the process with `pid`, started at `millis`. The hasher's keys come from the
+/// system's randomness anew in each process, so two processes with the same ID, started in the same
+/// millisecond, still get different bits.
+fn process_bits(pid: u32, millis: u128) -> u64 {
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u32(pid);
+    hasher.write_u128(millis);
+
+    hasher.finish() & 0xFFFF_FFFF_FFFF
 }
 
 impl fmt::Debug for TraceId {
@@ -479,6 +500,37 @@ mod tests {
         let second = TraceId::generate();
 
         assert!(first < second);
+        assert_ne!(first, second);
+    }
+
+    /// What `process_bits` gave the process the test started, with a fixed process ID and time.
+    const CHILD: &str = "LARAVEL_RUST_DEVTOOLS_PROCESS_BITS";
+
+    #[test]
+    fn processes_with_the_same_id_get_different_bits() {
+        if std::env::var_os(CHILD).is_some() {
+            let bits = format!("<{:012x}>", process_bits(30, 1_796_287_027_151));
+            std::io::Write::write_all(&mut std::io::stdout(), bits.as_bytes()).unwrap();
+            return;
+        }
+        // Two processes, as the services of a Docker setup are: same process ID, same millisecond.
+        let bits = || {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "trace::tests::processes_with_the_same_id_get_different_bits",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&output.stdout).into_owned();
+            let start = text.find('<').unwrap() + 1;
+            text[start..start + 12].to_owned()
+        };
+        let (first, second) = (bits(), bits());
+
+        assert_eq!(first.len(), 12, "{first:?}");
         assert_ne!(first, second);
     }
 

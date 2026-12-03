@@ -25,6 +25,9 @@ so it is held to library standards, not application standards.
   CI pins (`.github/rust-version`), in Docker; the local toolchain may be older,
   and a newer clippy finds more. Part of every full run, next to the local toolchain. Run it on a
   clean checkout: `cargo package` refuses uncommitted changes.
+- Oldest framework: CI's `laravel-rust minimum` job lints and tests with the oldest laravel-rust
+  `Cargo.toml` allows (`cargo update -p laravel-rust --precise <minimum>`). Locally in a clone of its own,
+  with `CARGO_BUILD_BUILD_DIR` set, since it changes `Cargo.lock`.
 - Docs: `RUSTDOCFLAGS="-D warnings" cargo doc -p laravel-rust-devtools --no-deps --locked`
 - Package: `cargo package -p laravel-rust-devtools --locked` (builds the crate on its own, as
   crates.io will; it must never need a database driver to compile).

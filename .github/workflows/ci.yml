@@ -98,6 +98,32 @@ jobs:
             - name: Test
               run: cargo test --workspace --locked --release
 
+    # The lockfile holds the newest laravel-rust; Cargo.toml promises the crate works with the oldest it allows,
+    # too. The minimum is read from Cargo.toml, so raising it there moves this job along.
+    framework-minimum:
+        name: laravel-rust minimum
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - name: Rust version
+              run: echo "RUST_VERSION=$(cat .github/rust-version)" >> "$GITHUB_ENV"
+            - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+              with:
+                  toolchain: ${{ env.RUST_VERSION }}
+                  components: clippy
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+            - name: Use the oldest laravel-rust Cargo.toml allows
+              run: |
+                  minimum=$(cargo metadata --format-version 1 --no-deps --locked |
+                      jq -r '[.packages[] | select(.name == "laravel-rust-devtools") | .dependencies[]
+                          | select(.name == "laravel-rust") | .req] | unique | if length == 1 then .[0] else error("requirements differ: \(.)") end')
+                  echo "laravel-rust $minimum"
+                  cargo update -p laravel-rust --precise "${minimum#^}"
+            - name: Lint
+              run: cargo clippy --workspace --all-targets -- -D warnings
+            - name: Test
+              run: cargo test --workspace
+
     # The newest stable, which .github/rust-version will be raised to: a new clippy lint or a changed test shows up
     # here as a warning before it matters, without turning main red.
     rust-stable:

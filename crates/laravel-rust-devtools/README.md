@@ -81,8 +81,9 @@ keeps strangers out is this decision, not a secret path.
   for that minute. It answers in German or English, whichever the browser lists first.
 - **A gate**, if the application sets one, has the last word, for example to let in only its
   administrators. It sees the request after the session has started, so it may ask who is logged
-  in; a gate that fails counts as no. Whom it turns away gets `404`, or the CSRF check's `419`
-  before it, and nothing the developer tools hold. The gate keeps their contents from someone the
+  in; a gate that fails counts as no. Whom it turns away gets an answer without anything the
+  developer tools hold: `404`, the CSRF check's `419` before it, or, for a method a route doesn't
+  have, `405` and for `OPTIONS` `200`, each with `Allow`. The gate keeps their contents from someone the
   rules let in, on this machine or with the key, not the fact that they are there:
 
 ```rust

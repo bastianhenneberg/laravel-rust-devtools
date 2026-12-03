@@ -666,8 +666,8 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
     assert!(kinds.contains(&(404, false, true)), "{kinds:?}");
 }
 
-/// Whom the gate turns away is on this machine or has the key: they get `404`, or the CSRF check's
-/// `419` before it, and nothing the developer tools hold.
+/// Whom the gate turns away is on this machine or has the key: they get nothing the developer tools
+/// hold, whether `404`, the CSRF check's `419` before it, or the router's `405` and `OPTIONS` answer.
 #[test]
 fn whom_the_gate_turns_away_gets_nothing() {
     if !alone("whom_the_gate_turns_away_gets_nothing") {
@@ -691,6 +691,15 @@ fn whom_the_gate_turns_away_gets_nothing() {
                 .await;
             cross_site.assert_status(419);
             cross_site.assert_dont_see("/page");
+            // A method a route doesn't have is the router's to answer, before the gate.
+            let other = app.put("/_devtools/api/traces").await;
+            other.assert_status(405);
+            other.assert_header_present("allow");
+            other.assert_dont_see("/page");
+            let options = app.request(Method::OPTIONS, "/_devtools/api/traces").await;
+            options.assert_ok();
+            options.assert_header_present("allow");
+            assert_eq!(options.text(), "");
         },
     );
 }

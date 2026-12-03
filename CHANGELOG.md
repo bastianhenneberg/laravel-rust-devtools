@@ -23,8 +23,8 @@ All notable changes to this project are documented here. The format follows
   with `DevtoolsServiceProvider::new().with_gate(..)`. For anyone the rules keep out, the paths
   under `/_devtools` don't exist: the rules are checked before routing, the session and the CSRF
   check, and the application answers such a request as it answers any path no route takes. Whom
-  the gate turns away gets `404` (or `419` from the CSRF check) and nothing the developer tools
-  hold. A request with two `Host` headers, or whose target names another host than its `Host`
+  the gate turns away gets nothing the developer tools hold: `404`, `419` from the CSRF check, or
+  for a method a route doesn't have `405` (`200` for `OPTIONS`) with `Allow`. A request with two `Host` headers, or whose target names another host than its `Host`
   header, isn't one from the application's machine.
 - For whoever sees them, each response of the `web` routes names its trace in `x-devtools-trace`
   and its queries and duration in `Server-Timing`, and an HTML page gets the toolbar's script

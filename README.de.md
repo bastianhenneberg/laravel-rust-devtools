@@ -89,7 +89,9 @@ geheimer Pfad.
 - **Ein Gate**, falls die Anwendung eines setzt, hat das letzte Wort, etwa damit nur ihre
   Administratoren hineinkommen. Es sieht die Anfrage, nachdem die Sitzung begonnen hat, kann also
   fragen, wer angemeldet ist. Ein Gate, das scheitert, zählt als Nein. Wen es abweist, der bekommt
-  `404`, oder davor die `419` der CSRF-Prüfung, und nichts von dem, was die DevTools halten. Das
+  eine Antwort ohne etwas von dem, was die DevTools halten: `404`, davor die `419` der
+  CSRF-Prüfung, oder für eine Methode, die eine Route nicht hat, `405` und für `OPTIONS` `200`,
+  jeweils mit `Allow`. Das
   Gate verbirgt ihren Inhalt vor jemandem, den die Regeln hineinlassen, auf dem Rechner oder mit
   dem Schlüssel, nicht, dass es sie gibt:
 

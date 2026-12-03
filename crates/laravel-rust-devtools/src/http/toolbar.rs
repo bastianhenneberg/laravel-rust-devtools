@@ -92,7 +92,7 @@ async fn with_toolbar(response: Response, running: Running) -> Response {
         "<script type=\"module\" src=\"{}/launcher.js?v={}\"{} data-devtools-trace=\"{}\"></script>",
         super::PREFIX,
         *super::launcher::VERSION,
-        nonce.map(|nonce| format!(" nonce=\"{nonce}\"")).unwrap_or_default(),
+        nonce.map_or_else(String::new, |nonce| format!(" nonce=\"{nonce}\"")),
         running.id
     );
     let page = [&page[..at], script.as_bytes(), &page[at..]].concat();

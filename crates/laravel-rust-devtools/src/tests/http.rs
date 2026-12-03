@@ -603,10 +603,12 @@ fn seen_in(response: &TestResponse) -> (u16, Vec<(String, String)>, String) {
 /// routes really are.
 #[tokio::test]
 async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
-    const PATHS: [&str; 11] = [
+    const PATHS: [&str; 15] = [
         "/_devtools",
         "/_devtools/",
         "/_devtools/launcher.js",
+        "/_devtools/panel.js",
+        "/_devtools/panel.css",
         "/_devtools/api/traces",
         "/_devtools/api/traces/0123456789abcdef0123456789abcdef",
         "/_devtools/logout",
@@ -615,6 +617,8 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
         "/_devtools-routes/logout",
         "/_devtools-routes/login",
         "/_devtools-routes/launcher.js",
+        "/_devtools-routes",
+        "/_devtools-routes/panel.js",
     ];
     let root = root("unknown");
     let mut compared = 0;
@@ -720,7 +724,14 @@ fn whom_the_gate_turns_away_gets_nothing() {
                 answer.assert_dont_see("/page");
             }
             app.post("/_devtools/logout").await.assert_not_found();
-            app.get("/_devtools/launcher.js").await.assert_not_found();
+            for path in [
+                "/_devtools",
+                "/_devtools/launcher.js",
+                "/_devtools/panel.js",
+                "/_devtools/panel.css",
+            ] {
+                app.get(path).await.assert_not_found();
+            }
             for condition in ["*", "\"0123456789abcdef\""] {
                 app.get("/_devtools/launcher.js")
                     .header("if-none-match", condition)
@@ -1171,48 +1182,160 @@ async fn the_api_is_closed_to_strangers() {
     assert_eq!(names(&app.get("/_devtools/api/traces").await).len(), 3);
 }
 
-// The launcher.
+// The built files and the panel.
+
+/// The files `frontend/` builds, as `dist/` holds them, with their content type.
+const BUILT: [(&str, &str, &str); 3] = [
+    (
+        "/_devtools/launcher.js",
+        "launcher.js",
+        "text/javascript; charset=utf-8",
+    ),
+    ("/_devtools/panel.js", "panel.js", "text/javascript; charset=utf-8"),
+    ("/_devtools/panel.css", "panel.css", "text/css; charset=utf-8"),
+];
+
+fn built(file: &str) -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("dist").join(file)).unwrap()
+}
 
 #[tokio::test]
-async fn the_launcher_is_the_built_script() {
-    let root = root("launcher");
+async fn the_built_files_are_served() {
+    let root = root("built");
     let app = local(&root);
-    let built = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/dist/launcher.js")).unwrap();
+    let mut tags = Vec::new();
+    for (path, file, content_type) in BUILT {
+        let built = built(file);
+        let served = app.get(path).await;
+        served.assert_ok();
+        served.assert_header("content-type", content_type);
+        served.assert_header("cache-control", "private, no-cache");
+        served.assert_header("x-content-type-options", "nosniff");
+        served.assert_header_missing("x-devtools-trace");
+        assert_eq!(served.text(), built, "{path}");
+        let tag = served.header("etag").unwrap_or_default().to_owned();
+        assert!(
+            tag.starts_with('"') && tag.ends_with('"') && tag.len() == 18,
+            "{path} {tag:?}"
+        );
 
-    let script = app.get("/_devtools/launcher.js").await;
-    script.assert_ok();
-    script.assert_header("content-type", "text/javascript; charset=utf-8");
-    script.assert_header("cache-control", "private, no-cache");
-    script.assert_header("x-content-type-options", "nosniff");
-    script.assert_header_missing("x-devtools-trace");
-    assert_eq!(script.text(), built);
-    let tag = script.header("etag").unwrap_or_default().to_owned();
-    assert!(tag.starts_with('"') && tag.ends_with('"') && tag.len() == 18, "{tag:?}");
+        // A browser that holds this build keeps it; one with another asks anew.
+        let held = app.get(path).header("if-none-match", tag.as_str()).await;
+        held.assert_status(304);
+        assert_eq!(held.text(), "");
+        held.assert_header("etag", tag.as_str());
+        let other = app.get(path).header("if-none-match", "\"0000000000000000\"").await;
+        other.assert_ok();
+        assert_eq!(other.text(), built, "{path}");
+        // A query, such as the page's version, is the same file.
+        let versioned = app.get(format!("{path}?v={}", tag.trim_matches('"'))).await;
+        assert_eq!(versioned.text(), built, "{path}");
 
-    // A browser that holds this build keeps it; one with another asks anew.
-    let held = app
-        .get("/_devtools/launcher.js")
-        .header("if-none-match", tag.as_str())
-        .await;
-    held.assert_status(304);
-    assert_eq!(held.text(), "");
-    held.assert_header("etag", tag.as_str());
-    let other = app
-        .get("/_devtools/launcher.js")
-        .header("if-none-match", "\"0000000000000000\"")
-        .await;
-    other.assert_ok();
-    assert_eq!(other.text(), built);
-    // A query, such as the page's version, is the same script.
-    let versioned = app
-        .get(format!("/_devtools/launcher.js?v={}", tag.trim_matches('"')))
-        .await;
-    assert_eq!(versioned.text(), built);
+        let headers_only = app.request(Method::HEAD, path).await;
+        headers_only.assert_ok();
+        headers_only.assert_header("etag", tag.as_str());
+        assert_eq!(headers_only.text(), "");
 
-    let headers_only = app.request(Method::HEAD, "/_devtools/launcher.js").await;
-    headers_only.assert_ok();
-    headers_only.assert_header("etag", tag.as_str());
-    assert_eq!(headers_only.text(), "");
+        // Nothing lies under a file.
+        app.get(format!("{path}/more")).await.assert_not_found();
+        tags.push(tag);
+    }
+    // Each file has a version of its own.
+    tags.dedup();
+    assert_eq!(tags.len(), BUILT.len(), "{tags:?}");
+}
+
+#[tokio::test]
+async fn the_panel_is_a_page_of_its_own() {
+    let root = root("panel");
+    let app = local(&root);
+    let version = async |path: &str| {
+        app.get(path)
+            .await
+            .header("etag")
+            .unwrap_or_default()
+            .trim_matches('"')
+            .to_owned()
+    };
+    let (script, styles) = (
+        version("/_devtools/panel.js").await,
+        version("/_devtools/panel.css").await,
+    );
+
+    let page = app.get("/_devtools").await;
+    page.assert_ok();
+    page.assert_header("content-type", "text/html; charset=utf-8");
+    page.assert_header(
+        "content-security-policy",
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; \
+         font-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'",
+    );
+    page.assert_header("x-frame-options", "SAMEORIGIN");
+    page.assert_header("x-content-type-options", "nosniff");
+    page.assert_header("referrer-policy", "no-referrer");
+    page.assert_header("cache-control", "private, no-cache");
+    page.assert_see_html(&format!(
+        "<link rel=\"stylesheet\" href=\"/_devtools/panel.css?v={styles}\">"
+    ));
+    page.assert_see_html(&format!(
+        "<script type=\"module\" src=\"/_devtools/panel.js?v={script}\"></script>"
+    ));
+    page.assert_see_html("<div id=\"root\"></div>");
+    // No inline script or style that its policy would have to allow.
+    page.assert_dont_see("<style");
+    page.assert_dont_see("style=");
+    assert_eq!(page.text().matches("<script").count(), 1);
+
+    // It is one page, not a directory.
+    app.get("/_devtools/").await.assert_not_found();
+    app.get("/_devtools/index.html").await.assert_not_found();
+    app.post("/_devtools").await.assert_status(405);
+}
+
+/// The developer tools' own requests stay out of the history, so that the panel, asking every few
+/// seconds, doesn't push the application's work out of it; whether let in or turned away.
+#[test]
+fn the_developer_tools_own_requests_are_not_recorded() {
+    if !alone!(the_developer_tools_own_requests_are_not_recorded) {
+        return;
+    }
+    let root = root("own");
+    recording(&root, &local(&root), async |app| {
+        // While recording, the panel's page is still no page of the application's.
+        let panel = app.get("/_devtools").await;
+        panel.assert_ok();
+        panel.assert_header_missing("x-devtools-trace");
+        panel.assert_header_missing("server-timing");
+        panel.assert_dont_see("launcher.js");
+        for path in [
+            "/_devtools",
+            "/_devtools/launcher.js",
+            "/_devtools/panel.js",
+            "/_devtools/panel.css",
+            "/_devtools/api/traces",
+            "/_devtools/nothing",
+            "/_devtools-routes/api/traces",
+        ] {
+            app.get(path).await;
+            app.get(path).with_ip(STRANGER).await;
+        }
+        app.get("/page").await.assert_ok();
+    });
+
+    let kept: Vec<(TraceKind, String)> = FileStore::new(root.join("storage/devtools"))
+        .list()
+        .unwrap()
+        .into_iter()
+        .map(|summary| (summary.kind, summary.name))
+        .collect();
+    // The page, and the job `recording` ends with.
+    assert_eq!(
+        kept,
+        [
+            (TraceKind::Job, "laravel_rust_devtools::tests::http::Flush".to_owned()),
+            (TraceKind::Request, "GET /page".to_owned()),
+        ],
+    );
 }
 
 // Where the developer tools are off.
@@ -1228,7 +1351,14 @@ async fn where_they_are_off_there_is_nothing() {
         let app = create(&root, &envs, DevtoolsServiceProvider::new());
         app.get("/_devtools/api/traces").await.assert_not_found();
         app.get("/_devtools/login").await.assert_not_found();
-        app.get("/_devtools/launcher.js").await.assert_not_found();
+        for path in [
+            "/_devtools",
+            "/_devtools/launcher.js",
+            "/_devtools/panel.js",
+            "/_devtools/panel.css",
+        ] {
+            app.get(path).await.assert_not_found();
+        }
         app.get("/page").await.assert_header_missing("x-devtools-trace");
     }
 }

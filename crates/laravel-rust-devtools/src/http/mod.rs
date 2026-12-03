@@ -3,8 +3,9 @@
 
 mod access;
 mod api;
-mod launcher;
+mod assets;
 mod login;
+mod panel;
 mod toolbar;
 
 use std::sync::Arc;
@@ -46,7 +47,10 @@ pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u6
                 route.post("/login", login::store);
             }
             route.middleware(Guard(access)).group(|route| {
-                route.get("/launcher.js", launcher::show);
+                route.get("/", panel::show);
+                route.get("/launcher.js", assets::launcher);
+                route.get("/panel.js", assets::panel_script);
+                route.get("/panel.css", assets::panel_styles);
                 route.post("/logout", login::destroy);
                 route.get("/api/traces", api::index);
                 route.delete("/api/traces", api::destroy);
@@ -96,6 +100,11 @@ impl Middleware for Hidden {
         }
         Ok(next.run(Request::from_http(request)).await)
     }
+}
+
+/// Whether `path` is one of the developer tools' own, as a request names it or as `Hidden` sends it on.
+pub(crate) fn is_own(path: &str) -> bool {
+    under(path, PREFIX).is_some() || under(path, INTERNAL).is_some()
 }
 
 /// What follows `prefix` in `path`, if `path` is `prefix` or under it.

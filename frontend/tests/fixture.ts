@@ -1,9 +1,10 @@
 import type { Page } from '@playwright/test';
 
 export const ORIGIN = 'http://app.test';
-const LAUNCHER = decodeURIComponent(
-    new URL('../../crates/laravel-rust-devtools/dist/launcher.js', import.meta.url).pathname,
-);
+/** A file `npm run build` put into the crate. */
+export const built = (file: string) =>
+    decodeURIComponent(new URL(`../../crates/laravel-rust-devtools/dist/${file}`, import.meta.url).pathname);
+const LAUNCHER = built('launcher.js');
 
 /** A trace as the API gives it, with what the pill reads. */
 export interface Trace {
@@ -131,3 +132,50 @@ export async function serve(page: Page, site: Site): Promise<{ asked: string[] }
 
 /** The pill, inside its element's shadow root. */
 export const pill = (page: Page) => page.locator('laravel-rust-devtools .pill');
+
+/** The panel's page and policy, as `src/http/panel.rs` serves them. */
+const PANEL_POLICY =
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
+    "font-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'";
+const PANEL_PAGE =
+    '<!DOCTYPE html><html><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<meta name="color-scheme" content="light dark"><title>DevTools</title>' +
+    '<link rel="stylesheet" href="/_devtools/panel.css?v=1">' +
+    '<script type="module" src="/_devtools/panel.js?v=1"></script>' +
+    '</head><body><div id="root"></div></body></html>';
+
+/**
+ * Serves the panel's page at `ORIGIN/_devtools` under its policy, and collects what the policy
+ * blocked, as `window.violations`.
+ */
+export async function servePanel(page: Page): Promise<void> {
+    await page.addInitScript(() => {
+        const seen: string[] = [];
+        (window as unknown as { violations: string[] }).violations = seen;
+        document.addEventListener('securitypolicyviolation', (event) =>
+            seen.push(`${event.violatedDirective} ${event.blockedURI}`),
+        );
+    });
+    await page.route(`${ORIGIN}/**`, async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/_devtools') {
+            return route.fulfill({
+                body: PANEL_PAGE,
+                contentType: 'text/html; charset=utf-8',
+                headers: { 'content-security-policy': PANEL_POLICY },
+            });
+        }
+        if (path === '/_devtools/panel.js') {
+            return route.fulfill({ path: built('panel.js'), contentType: 'text/javascript' });
+        }
+        if (path === '/_devtools/panel.css') {
+            return route.fulfill({ path: built('panel.css'), contentType: 'text/css' });
+        }
+        return route.fulfill({ status: 404, body: '' });
+    });
+}
+
+/** What the panel's policy blocked so far. */
+export const violations = (page: Page) =>
+    page.evaluate(() => (window as unknown as { violations: string[] }).violations);

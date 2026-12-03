@@ -4,7 +4,7 @@
         "module": "esnext",
         "moduleResolution": "bundler",
         "lib": ["es2022", "dom", "dom.iterable"],
-        "types": ["vite/client"],
+        "types": ["vite/client", "node"],
         "strict": true,
         "noUnusedLocals": true,
         "noUnusedParameters": true,
@@ -13,7 +13,11 @@
         "exactOptionalPropertyTypes": true,
         "isolatedModules": true,
         "verbatimModuleSyntax": true,
-        "skipLibCheck": true
+        "skipLibCheck": true,
+        "jsx": "react-jsx",
+        "paths": {
+            "@/*": ["./src/panel/*"]
+        }
     },
     "include": ["src", "tests", "vite.config.ts", "playwright.config.ts"]
 }

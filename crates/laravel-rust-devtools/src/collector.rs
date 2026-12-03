@@ -445,6 +445,9 @@ where
                     Some(Place::Hidden { trace, parent })
                 }
                 Some(Located::In { trace, parent }) => Some(self.open(attrs, metadata, trace, parent)),
+                // The developer tools' own requests aren't the application's work: the panel asks
+                // every few seconds, and its requests would push the application's out of the history.
+                None if work(metadata) == Some(TraceKind::Request) && devtools_path(attrs) => Some(Place::Untraced),
                 None => work(metadata).map(|kind| Place::Root(Arc::new(Mutex::new(self.start(kind, attrs))))),
             }
         };
@@ -818,6 +821,23 @@ fn normalized(byte: u8) -> u8 {
         b'-' | b'.' => b'_',
         _ => byte.to_ascii_lowercase(),
     }
+}
+
+/// Whether a request's span is for a path under the developer tools' own.
+fn devtools_path(attrs: &Attributes<'_>) -> bool {
+    struct Path(bool);
+
+    impl Visit for Path {
+        fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+            if field.name() == "path" {
+                self.0 = crate::http::is_own(&format!("{value:?}"));
+            }
+        }
+    }
+
+    let mut path = Path(false);
+    attrs.record(&mut path);
+    path.0
 }
 
 /// The target and file a line from the `log` crate was written with.

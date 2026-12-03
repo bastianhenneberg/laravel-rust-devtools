@@ -91,7 +91,7 @@ async fn with_toolbar(response: Response, running: Running) -> Response {
     let script = format!(
         "<script type=\"module\" src=\"{}/launcher.js?v={}\"{} data-devtools-trace=\"{}\"></script>",
         super::PREFIX,
-        *super::launcher::VERSION,
+        super::assets::LAUNCHER.version(),
         nonce.map_or_else(String::new, |nonce| format!(" nonce=\"{nonce}\"")),
         running.id
     );

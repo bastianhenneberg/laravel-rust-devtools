@@ -265,18 +265,21 @@ async fn an_application_that_asks_for_them_outside_local_doesn_t_start() {
     }
 }
 
-/// The launcher's script is compiled into a debug build, and a release build has none of it: the
-/// test's own executable, built either way, holds its bytes or doesn't.
+/// The launcher, the panel's script and its styles are compiled into a debug build, and a release
+/// build has none of them: the test's own executable, built either way, holds their bytes or doesn't.
 #[test]
-fn only_a_debug_build_holds_the_launcher() {
+fn only_a_debug_build_holds_the_built_files() {
     let executable = std::fs::read(std::env::current_exe().unwrap()).unwrap();
-    let script = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/dist/launcher.js")).unwrap();
-    let probe = &script[..256];
+    for file in ["launcher.js", "panel.js", "panel.css"] {
+        let built = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("dist").join(file)).unwrap();
+        let probe = &built[..256];
 
-    assert_eq!(
-        executable.windows(probe.len()).any(|window| window == probe),
-        cfg!(debug_assertions)
-    );
+        assert_eq!(
+            executable.windows(probe.len()).any(|window| window == probe),
+            cfg!(debug_assertions),
+            "{file}"
+        );
+    }
 }
 
 /// A release build has nothing of the developer tools: not with `APP_ENV=local`, and nothing to
@@ -304,6 +307,8 @@ fn a_release_build_has_none_of_them() {
             local.boot().await.unwrap();
             local.get("/_devtools/api/traces").await.assert_not_found();
             local.get("/_devtools/login").await.assert_not_found();
+            local.get("/_devtools").await.assert_not_found();
+            local.get("/_devtools/panel.js").await.assert_not_found();
             local.get("/orders").await.assert_header_missing("x-devtools-trace");
         });
 }

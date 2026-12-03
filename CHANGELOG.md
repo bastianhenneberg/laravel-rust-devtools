@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The panel's page at `/_devtools`, which the pill will open in a frame: so far its header, with
+  German and English and a light, dark or system appearance that the browser keeps. It runs under a
+  `Content-Security-Policy` of its own (only its own script and styles, no inline code, framed only
+  by the application's own pages), with `X-Frame-Options: SAMEORIGIN`, and its script and styles are
+  built from `frontend/` into the crate like the launcher.
+- The developer tools' own requests, under `/_devtools`, are no longer recorded: the history keeps
+  the application's work only.
 - The pill: `/_devtools/launcher.js`, which the toolbar's script tag loads, shows each page's last
   request (method, path, status, duration, queries, hints) and follows `fetch`, `XMLHttpRequest`
   and Inertia's visits. It lives in a shadow root, can be dragged to any edge, collapsed and hidden

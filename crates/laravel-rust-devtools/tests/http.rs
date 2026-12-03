@@ -312,28 +312,76 @@ async fn this_machine_gets_in() {
         .assert_ok();
 }
 
-#[tokio::test]
-async fn no_one_else_gets_in_without_the_key() {
-    let root = root("others");
-    let app = local(&root);
+/// An application that trusts a proxy on its own machine, so the kernel keeps the forwarded
+/// headers it removes from anyone else.
+fn trusting_this_machine(root: &Path) -> Application {
+    common::configure()
+        .with_envs([
+            ("APP_BASE_PATH", root.to_string_lossy().as_ref()),
+            ("APP_ENV", "local"),
+            ("APP_URL", "http://localhost:8000"),
+        ])
+        .with_providers(|providers| {
+            providers.add(DevtoolsServiceProvider::new());
+        })
+        .with_middleware(|middleware, _| {
+            middleware.trust_proxies(["127.0.0.1"]);
+        })
+        .create()
+}
 
-    let others = [
-        app.get("/_devtools/api/traces").with_ip(STRANGER).await,
-        app.get("/_devtools/api/traces").with_ip(PROXY).await,
+/// Each rule for this machine, broken alone, shuts the request out: the same request without it
+/// gets in.
+#[tokio::test]
+async fn each_rule_for_this_machine_shuts_out_on_its_own() {
+    let root = root("rules");
+    let app = local(&root);
+    app.get("/_devtools/api/traces").await.assert_ok();
+
+    // The peer isn't a loopback address.
+    for peer in [STRANGER, PROXY, [10, 0, 0, 1], [192, 168, 1, 2]] {
+        app.get("/_devtools/api/traces").with_ip(peer).await.assert_not_found();
+    }
+    // The host isn't this machine.
+    for host in ["devstack.example.com", "10.0.0.1:8000", "localhost.example.com"] {
         app.get("/_devtools/api/traces")
-            .header("host", "devstack.example.com")
-            .await,
-        app.get("/_devtools/api/traces").header("via", "1.1 proxy").await,
-        app.get("/_devtools/api/traces").header("x-real-ip", "127.0.0.1").await,
+            .header("host", host)
+            .await
+            .assert_not_found();
+    }
+    // A header a proxy adds, which the kernel leaves in place.
+    for header in [
+        "x-forwarded-server",
+        "x-real-ip",
+        "via",
+        "cf-connecting-ip",
+        "true-client-ip",
+        "x-client-ip",
+        "fastly-client-ip",
+    ] {
         app.get("/_devtools/api/traces")
-            .header("x-forwarded-server", "proxy")
-            .await,
-        app.get("/_devtools/api/traces")
-            .header("cf-connecting-ip", "203.0.113.7")
-            .await,
-    ];
-    for response in others {
-        response.assert_not_found();
+            .header(header, "127.0.0.1")
+            .await
+            .assert_not_found();
+    }
+
+    // The forwarded headers the kernel removes unless the proxy is trusted: from a trusted proxy,
+    // each one alone shuts out.
+    let trusting = trusting_this_machine(&root);
+    trusting.get("/_devtools/api/traces").await.assert_ok();
+    for (header, value) in [
+        ("forwarded", "for=127.0.0.1"),
+        ("x-forwarded-for", "127.0.0.1"),
+        ("x-forwarded-host", "localhost"),
+        ("x-forwarded-port", "8000"),
+        ("x-forwarded-prefix", "/"),
+        ("x-forwarded-proto", "http"),
+    ] {
+        trusting
+            .get("/_devtools/api/traces")
+            .header(header, value)
+            .await
+            .assert_not_found();
     }
 }
 
@@ -455,10 +503,16 @@ async fn the_key_lets_someone_else_in_until_it_changes() {
         .find(|cookie| cookie.starts_with("devtools_key="))
         .copied()
         .unwrap_or_default();
-    for attribute in ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=604800"] {
+    for attribute in ["HttpOnly", "SameSite=Strict", "Path=/", "Max-Age=43200"] {
         assert!(cookie.contains(attribute), "{cookie}");
     }
-    assert_eq!(login.cookie("devtools_key").as_deref(), Some(KEY));
+    assert!(
+        login
+            .cookie("devtools_key")
+            .is_some_and(|cookie| cookie.ends_with(&format!(".{KEY}"))),
+        "{:?}",
+        login.cookie("devtools_key")
+    );
     app.get("/_devtools/api/traces")
         .with_ip(STRANGER)
         .with_cookies_from(&login)
@@ -476,6 +530,35 @@ async fn the_key_lets_someone_else_in_until_it_changes() {
     let logout = app.post("/_devtools/logout").with_ip(STRANGER).await;
     logout.assert_redirect_to("/");
     logout.assert_cookie_expired("devtools_key");
+}
+
+#[tokio::test]
+async fn the_key_lets_someone_in_for_twelve_hours() {
+    let root = root("expiry");
+    let app = create(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new());
+    let login = app
+        .post("/_devtools/login")
+        .with_ip(STRANGER)
+        .form([("key", KEY)])
+        .await;
+    login.assert_redirect_to("/");
+    // What the browser holds, sent back as it is: a browser may keep a cookie past its `Max-Age`.
+    let kept = login.cookie("devtools_key").unwrap_or_default();
+
+    app.travel(719.minutes());
+    app.get("/_devtools/api/traces")
+        .with_ip(STRANGER)
+        .cookie("devtools_key", &kept)
+        .await
+        .assert_ok();
+
+    // The application checks the expiry itself: a browser that keeps the cookie longer gets nothing.
+    app.travel(2.minutes());
+    app.get("/_devtools/api/traces")
+        .with_ip(STRANGER)
+        .cookie("devtools_key", &kept)
+        .await
+        .assert_not_found();
 }
 
 #[tokio::test]

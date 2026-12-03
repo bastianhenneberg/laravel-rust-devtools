@@ -9,7 +9,7 @@ use laravel::rate_limit::{self, Limit};
 use laravel::time::ToSpan;
 use laravel::validation::ValidRequest;
 
-use super::access::{Access, COOKIE};
+use super::access::{Access, COOKIE, COOKIE_HOURS};
 
 /// How many wrong keys a client may enter a minute.
 const ATTEMPTS: u32 = 5;
@@ -49,11 +49,11 @@ pub(crate) async fn store(access: Inject<Access>, login: ValidRequest<Login>) ->
     }
     rate_limit::clear(&attempts).await?;
 
-    let cookie = Cookie::new(COOKIE, login.key.as_str().to_owned())
+    let cookie = Cookie::new(COOKIE, access.cookie())
         .path("/")
         .same_site(SameSite::Strict)
         .secure(request.is_secure())
-        .max_age(7.days());
+        .max_age(COOKIE_HOURS.hours());
 
     Ok(Response::new(Redirect::to("/").with_cookie(cookie)))
 }

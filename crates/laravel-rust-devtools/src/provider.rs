@@ -40,9 +40,10 @@ pub struct DevtoolsConfig {
     pub error_text: bool,
     /// `DEVTOOLS_KEY`: the key that opens the developer tools to someone who isn't on the
     /// application's own machine, such as a browser behind a proxy. They enter it once at
-    /// `/_devtools/login`, and an encrypted cookie keeps it. Between 32 and 72 characters: the
-    /// application doesn't start with a shorter or longer one. Unset, only the machine itself
-    /// gets in.
+    /// `/_devtools/login`, and an encrypted cookie keeps it for 12 hours, which the application
+    /// checks itself; a new key shuts out every cookie made with the old one. Between 32 and 72
+    /// characters: the application doesn't start with a shorter or longer one. Unset, only the
+    /// machine itself gets in.
     #[env("DEVTOOLS_KEY")]
     pub key: Option<String>,
     /// `DEVTOOLS_LOCAL`: whether a browser on the application's own machine gets in without the

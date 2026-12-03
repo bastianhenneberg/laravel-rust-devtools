@@ -58,10 +58,11 @@ bekommen nichts davon, und die Routen der DevTools unter `/_devtools` antworten 
   dieser Header hinzufügt, ist von einem lokalen Browser nicht zu unterscheiden: Setze dort
   `DEVTOOLS_LOCAL=false`, dann lässt nur noch der Schlüssel jemanden hinein.
 - **Alle anderen geben den Schlüssel** `DEVTOOLS_KEY` einmal unter `/_devtools/login` ein. Der
-  Schlüssel steht nie in einer URL. Ein verschlüsseltes `HttpOnly`-Cookie hält ihn 7 Tage lang. Es
-  geht nur an dieselbe Website und bei HTTPS nur über HTTPS; ein neuer Schlüssel meldet alle ab.
-  Mehr als fünf falsche Schlüssel in der Minute nimmt die Seite von einer Adresse nicht an. Sie
-  antwortet auf Deutsch oder Englisch, wie der Browser es bevorzugt.
+  Schlüssel steht nie in einer URL. Ein verschlüsseltes `HttpOnly`-Cookie hält ihn 12 Stunden; die
+  Anwendung prüft das selbst. Es geht nur an dieselbe Website und bei HTTPS nur über HTTPS; ein
+  neuer Schlüssel meldet alle ab. Mehr als fünf falsche Schlüssel in der Minute nimmt die Seite
+  von einer Adresse nicht an. Sie antwortet auf Deutsch oder Englisch, wie der Browser es
+  bevorzugt.
 - **Ein Gate**, falls die Anwendung eines setzt, hat das letzte Wort, etwa damit nur ihre
   Administratoren hineinkommen. Es sieht die Anfrage, nachdem die Sitzung begonnen hat, kann also
   fragen, wer angemeldet ist. Ein Gate, das scheitert, zählt als Nein:

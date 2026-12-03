@@ -17,9 +17,10 @@ All notable changes to this project are documented here. The format follows
   `DEVTOOLS_ERROR_TEXT` (records what errors say).
 - Who sees the developer tools: a browser on the application's own machine (a loopback peer, for
   a loopback host, with no proxy header; `DEVTOOLS_LOCAL=false` turns this off), or anyone who
-  entered `DEVTOOLS_KEY` (32 to 72 characters) at `/_devtools/login`, kept in an encrypted cookie,
-  with wrong keys limited; and of those, whom a `DevtoolsGate` allows, if the application sets one
-  with `DevtoolsServiceProvider::new().with_gate(..)`. Everyone else gets `404`.
+  entered `DEVTOOLS_KEY` (32 to 72 characters) at `/_devtools/login`, kept for 12 hours in an
+  encrypted cookie that a new key invalidates, with wrong keys limited; and of those, whom a
+  `DevtoolsGate` allows, if the application sets one with
+  `DevtoolsServiceProvider::new().with_gate(..)`. Everyone else gets `404`.
 - For whoever sees them, each response of the `web` routes names its trace in `x-devtools-trace`
   and its queries and duration in `Server-Timing`, and an HTML page gets the toolbar's script
   before `</body>`; downloads, streams, compressed pages and pages over 5 MB stay as they are.

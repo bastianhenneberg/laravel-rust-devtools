@@ -56,8 +56,9 @@ and the developer tools' own routes under `/_devtools` answer them `404`.
   `localhost` and adds none of those headers can't be told from a local browser: set
   `DEVTOOLS_LOCAL=false` there, so that only the key lets anyone in.
 - **Anyone else enters the key**, `DEVTOOLS_KEY`, once at `/_devtools/login`. The key never goes
-  in a URL. An encrypted, `HttpOnly` cookie keeps it for 7 days, sent only to the same site and,
-  over HTTPS, only over HTTPS; changing the key logs everyone out. Five wrong keys a minute from
+  in a URL. An encrypted, `HttpOnly` cookie keeps it for 12 hours, which the application checks
+  itself, sent only to the same site and, over HTTPS, only over HTTPS; changing the key logs
+  everyone out. Five wrong keys a minute from
   one address are the most it takes, and the page answers in German or English, as the browser
   prefers.
 - **A gate**, if the application sets one, has the last word, for example to let in only its

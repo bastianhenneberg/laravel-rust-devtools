@@ -10,16 +10,22 @@ use subtle::ConstantTimeEq;
 
 use crate::gate::AnyGate;
 
-/// The cookie that carries the key, encrypted by the `web` group's `EncryptCookies`.
+/// The cookie that carries the key and when it expires, encrypted by the `web` group's
+/// `EncryptCookies`.
 pub(crate) const COOKIE: &str = "devtools_key";
+
+/// How long the cookie lets someone in. The application checks it, not only the browser.
+pub(crate) const COOKIE_HOURS: i64 = 12;
 
 /// Headers a proxy adds that the framework's trusted-proxy check leaves in place. The headers it
 /// removes from a proxy it doesn't trust, such as `X-Forwarded-For`, are gone before any middleware
 /// runs, so they can't tell a proxied request from a local one: these sometimes can.
-const PROXY_HEADERS: [&str; 11] = [
+const PROXY_HEADERS: [&str; 13] = [
     "forwarded",
     "x-forwarded-for",
     "x-forwarded-host",
+    "x-forwarded-port",
+    "x-forwarded-prefix",
     "x-forwarded-proto",
     "x-forwarded-server",
     "x-real-ip",
@@ -49,8 +55,8 @@ impl Access {
 
     /// Whether `request` may see the developer tools. A gate that fails says no.
     pub(crate) async fn allows(&self, request: &Request) -> bool {
-        let admitted =
-            (self.local && on_this_machine(request)) || request.cookie(COOKIE).is_some_and(|key| self.is_key(&key));
+        let admitted = (self.local && on_this_machine(request))
+            || request.cookie(COOKIE).is_some_and(|cookie| self.admits(&cookie));
         if !admitted {
             return false;
         }
@@ -62,6 +68,24 @@ impl Access {
                 false
             }),
         }
+    }
+
+    /// The cookie's content for someone who entered the key: when it expires, and the key, so that
+    /// a new key shuts out every cookie made with the old one.
+    pub(crate) fn cookie(&self) -> String {
+        let expires = laravel::now().timestamp().as_second() + COOKIE_HOURS * 60 * 60;
+        format!("{expires}.{}", self.key.as_deref().unwrap_or_default())
+    }
+
+    /// Whether the cookie's content holds the current key and hasn't expired.
+    fn admits(&self, cookie: &str) -> bool {
+        let Some((expires, key)) = cookie.split_once('.') else {
+            return false;
+        };
+        let unexpired = expires
+            .parse::<i64>()
+            .is_ok_and(|expires| laravel::now().timestamp().as_second() < expires);
+        unexpired && self.is_key(key)
     }
 
     /// Whether `given` is the key, compared in constant time. Without a key, nothing is.

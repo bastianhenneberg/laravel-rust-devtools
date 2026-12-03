@@ -804,6 +804,11 @@ mod tests {
         assert_eq!(names(&store), ["job 3", "job 2"]);
         assert_eq!(store.get(ids[0]).unwrap(), None);
         assert!(store.get(ids[1]).unwrap().is_some());
+        assert_eq!(store.summary(ids[0]).unwrap(), None);
+        assert_eq!(
+            store.summary(ids[1]).unwrap().map(|summary| summary.name),
+            Some("job 2".to_owned())
+        );
         assert_eq!(file_names(&directory).len(), 4, "{:?}", file_names(&directory));
         drop(store);
     }
@@ -820,6 +825,7 @@ mod tests {
         let store = FileStore::new(&*directory).with_max_age(Duration::from_hours(1));
         assert_eq!(names(&store), Vec::<String>::new());
         assert_eq!(store.get(old).unwrap(), None);
+        assert_eq!(store.summary(old).unwrap(), None);
         assert_eq!(file_names(&directory).len(), 2, "{:?}", file_names(&directory));
         store.put(trace(id(Duration::ZERO, 2), "new"));
 

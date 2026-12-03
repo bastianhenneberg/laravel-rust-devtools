@@ -4,21 +4,27 @@ Developer tools for [Laravel for Rust](https://laravel.com/rust) applications.
 
 This is a community package. It is not made, maintained or endorsed by Laravel.
 
-> **Under construction.** Nothing is published yet. What exists so far records requests, jobs
-> and commands, and shows each page's last request in a pill; the panel that shows the rest comes
-> next.
->
-> Deutsch: [README.de.md](https://github.com/bastianhenneberg/laravel-rust-devtools/blob/main/README.de.md)
+Deutsch: [README.de.md](https://github.com/bastianhenneberg/laravel-rust-devtools/blob/main/README.de.md)
 
-Planned: a floating toolbar for applications in development, with an inspector for the application
-(routes, pages, schema, migrations, queues, feature flags, translations) and a debugger for each
-request (timeline, queries, cache, outgoing HTTP, logs, Inertia props). It is meant to run only in
-development: release builds are to contain none of it.
+A floating toolbar for applications in development: a pill at the bottom of each page with its
+last request, and a panel with the history of the application's requests, console commands, queued
+jobs and scheduled tasks, each with its timeline, queries, log lines, outgoing HTTP, cache, mail and
+errors. It runs only in development: release builds contain none of it.
+
+![The panel: the history on the left, a request's queries on the right, with a likely N+1 pointed out](https://raw.githubusercontent.com/bastianhenneberg/laravel-rust-devtools/main/docs/images/sql-en.png)
+
+Planned for later versions: an inspector for the application itself (routes, pages, schema,
+migrations, queues, feature flags, translations), Inertia props, and `EXPLAIN` for a query.
 
 ## Installing
 
-Nothing is published yet: add the crate from a checkout, as a path dependency, and register its
-service provider in `src/app.rs`:
+Add the crate:
+
+```shell
+cargo add laravel-rust-devtools
+```
+
+and register its service provider in `src/app.rs`:
 
 ```rust
 use laravel::Application;
@@ -179,6 +185,50 @@ doesn't print.
 A wrapper the page put around `fetch` before the launcher sees the launcher's own requests too:
 up to seven per request of the page, to `/_devtools/api/traces/…`, while that request's trace is
 being written. A logger or error tracker of the page may report them.
+
+### The panel
+
+The pill's logo opens the panel, docked to the bottom of the window, or filling a window narrower
+than 768 pixels. Drag its upper edge, or move it with the arrow keys, to change its height, which
+the browser keeps. `Escape`, its close button, the logo and `Shift+Alt+D` close it.
+
+On the left is the history: every recorded trace of the application's processes, the newest
+first, with its kind, status, duration, queries and what deserves a look, to filter by kind, to
+search, and to narrow to those with hints. While the panel is open it shows the trace of the page's
+newest response, until another one is chosen. Clearing the history asks first.
+
+A trace has six views:
+
+- **Overview**: what ran and what was logged, by kind and level, the work's own fields, and what
+  the trace left out. Time the work spent outside every span, such as hashing a password, is
+  pointed out.
+- **Timeline**: the spans on one time axis, nested in the span around each, with the log lines as
+  marks. A span shows its kind, target, start, duration, fields and the lines written in it.
+- **SQL**: the queries in the order they ran or grouped by statement. It marks a statement that ran
+  more than once, the same `SELECT` three times or more inside the same span (a likely N+1), slow
+  queries (100 ms or more), failed ones, and transactions with where they began, committed or
+  rolled back.
+- **Logs**: the lines, filtered by level and text.
+- **More**: outgoing HTTP, cache, Redis, mail, SMS and nested work, by kind.
+- **Errors**: the failed work, its failed spans and the lines written at `error`.
+
+From every view, a button opens a span in the timeline.
+
+![A request's timeline, in the dark appearance](https://raw.githubusercontent.com/bastianhenneberg/laravel-rust-devtools/main/docs/images/timeline-en-dark.png)
+
+**Copy for AI** puts the trace on the clipboard as Markdown, for a question to an AI: what it was
+and how it ended, its timeline, its queries by statement with what stands out, what failed, the
+lines at `warn` or above, and the work's fields. It holds what the panel shows, masked as it was
+recorded, and no more: a value in a message or in a field with an ordinary name is copied as
+written, so read it before you send it anywhere. Over plain HTTP, other than on `localhost`, the
+browser gives the panel no clipboard; it says so. **Export as JSON** saves the trace as the
+developer tools' API gave it.
+
+The panel is a page of its own, `/_devtools`, in a frame: the application's styles don't reach it,
+and it runs under its own `Content-Security-Policy`, with its own script and styles only, framed by
+the application's own pages only. It speaks German or English and has a light, dark and system
+appearance. Its script and styles are built into the crate; the licences of the packages they hold
+are in `dist/THIRD-PARTY-LICENSES.txt`.
 
 ## License
 

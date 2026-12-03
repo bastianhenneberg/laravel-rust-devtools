@@ -5,21 +5,27 @@ Entwicklerwerkzeuge für Anwendungen mit [Laravel for Rust](https://laravel.com/
 Dies ist ein Community-Paket. Es stammt nicht von Laravel, wird nicht von Laravel gepflegt und
 ist nicht offiziell von Laravel.
 
-> **Im Aufbau.** Noch ist nichts veröffentlicht. Bisher zeichnet das Crate Anfragen, Jobs und
-> Befehle auf und zeigt die letzte Anfrage jeder Seite in einer Pille; das Panel für den Rest kommt
-> als Nächstes.
->
-> English: [crates/laravel-rust-devtools/README.md](crates/laravel-rust-devtools/README.md)
+English: [crates/laravel-rust-devtools/README.md](crates/laravel-rust-devtools/README.md)
 
-Geplant ist eine schwebende Leiste für Anwendungen in der Entwicklung. Sie bringt einen Inspektor
-für die Anwendung (Routen, Seiten, Schema, Migrationen, Queues, Feature-Flags, Übersetzungen) und
-einen Debugger für jede Anfrage (Zeitleiste, Abfragen, Cache, ausgehendes HTTP, Logs,
-Inertia-Props). Sie läuft nur in der Entwicklung, Release-Builds enthalten nichts davon.
+Eine schwebende Leiste für Anwendungen in der Entwicklung: eine Pille unten auf jeder Seite mit
+deren letzter Anfrage und ein Panel mit dem Verlauf der Anfragen, Konsolenbefehle, Jobs und
+geplanten Aufgaben der Anwendung, jeweils mit Zeitleiste, Abfragen, Log-Zeilen, ausgehendem HTTP,
+Cache, Mail und Fehlern. Sie läuft nur in der Entwicklung, Release-Builds enthalten nichts davon.
+
+![Das Panel: links der Verlauf, rechts die Abfragen einer Anfrage, mit dem Hinweis auf ein wahrscheinliches N+1](docs/images/sql-de.png)
+
+Geplant für spätere Versionen: ein Inspektor für die Anwendung selbst (Routen, Seiten, Schema,
+Migrationen, Queues, Feature-Flags, Übersetzungen), Inertia-Props und `EXPLAIN` für eine Abfrage.
 
 ## Installieren
 
-Noch ist nichts veröffentlicht. Das Crate wird aus einem Checkout als Pfad-Abhängigkeit
-eingebunden, und sein Service-Provider in `src/app.rs` registriert:
+Das Crate hinzufügen:
+
+```shell
+cargo add laravel-rust-devtools
+```
+
+und seinen Service-Provider in `src/app.rs` registrieren:
 
 ```rust
 use laravel::Application;
@@ -193,6 +199,53 @@ der Seite tippt, gehört `Shift+Alt+D` der Seite, und gedruckt wird die Pille ni
 Hat die Seite `fetch` vor dem Launcher umhüllt, sieht ihre Hülle auch die Anfragen des Launchers:
 bis zu sieben je Anfrage der Seite an `/_devtools/api/traces/…`, solange deren Trace geschrieben
 wird. Ein Logger oder Fehlertracker der Seite kann sie melden.
+
+### Das Panel
+
+Das Logo der Pille öffnet das Panel, unten am Fenster angedockt oder, in einem Fenster schmaler als
+768 Pixel, über das ganze Fenster. Seine Oberkante ändert die Höhe, mit der Maus oder den
+Pfeiltasten, und der Browser merkt sie sich. `Escape`, sein Schließen-Knopf, das Logo und
+`Shift+Alt+D` schließen es.
+
+Links steht der Verlauf: jeder aufgezeichnete Trace aller Prozesse der Anwendung, die neueste
+zuerst, mit Art, Status, Dauer, Abfragen und dem, was einen Blick lohnt, zu filtern nach Art, zu
+durchsuchen und auf die mit Hinweisen einzugrenzen. Solange das Panel offen ist, zeigt es den Trace
+der neuesten Antwort der Seite, bis eine andere gewählt wird. Vor dem Leeren des Verlaufs fragt es
+nach.
+
+Ein Trace hat sechs Ansichten:
+
+- **Übersicht**: was lief und was geloggt wurde, nach Art und Stufe, die Felder der Arbeit und was
+  der Trace ausgelassen hat. Zeit, die die Arbeit außerhalb jedes Spans verbrachte, etwa beim
+  Hashen eines Passworts, wird genannt.
+- **Zeitleiste**: die Spans auf einer Zeitachse, jeder im Span um ihn eingerückt, die Log-Zeilen als
+  Marken. Ein Span zeigt Art, Target, Beginn, Dauer, Felder und die Zeilen, die in ihm geschrieben
+  wurden.
+- **SQL**: die Abfragen der Reihe nach oder nach Anweisung. Markiert werden eine Anweisung, die
+  mehrfach lief, dasselbe `SELECT` dreimal oder öfter im selben Span (wahrscheinlich ein N+1),
+  langsame Abfragen (ab 100 ms), fehlgeschlagene und Transaktionen mit Beginn, Commit oder Rollback.
+- **Logs**: die Zeilen, gefiltert nach Stufe und Text.
+- **Weitere**: ausgehendes HTTP, Cache, Redis, Mail, SMS und verschachtelte Arbeit, nach Art.
+- **Fehler**: die fehlgeschlagene Arbeit, ihre fehlgeschlagenen Spans und die Zeilen auf `error`.
+
+Aus jeder Ansicht öffnet ein Knopf einen Span in der Zeitleiste.
+
+![Die Zeitleiste einer Anfrage, dunkel](docs/images/timeline-de-dark.png)
+
+**Für KI kopieren** legt den Trace als Markdown in die Zwischenablage, für eine Frage an eine KI:
+was er war und wie er endete, seine Zeitleiste, seine Abfragen nach Anweisung mit dem, was auffällt,
+was fehlschlug, die Zeilen ab `warn` und die Felder der Arbeit. Darin steht, was das Panel zeigt,
+maskiert wie aufgezeichnet, und nicht mehr: Ein Wert in einer Meldung oder in einem Feld mit
+gewöhnlichem Namen wird kopiert, wie er geschrieben wurde. Also lesen, bevor man es irgendwohin
+schickt. Über einfaches HTTP, außer auf `localhost`, gibt der Browser dem Panel keine
+Zwischenablage; es sagt das dann. **Als JSON exportieren** speichert den Trace so, wie die API der
+DevTools sie geliefert hat.
+
+Das Panel ist eine eigene Seite, `/_devtools`, in einem Rahmen: Die Stile der Anwendung erreichen
+es nicht, und es läuft unter einer eigenen `Content-Security-Policy`, nur mit eigenem Skript und
+eigenen Stilen, gerahmt nur von Seiten der Anwendung. Es spricht Deutsch oder Englisch und kennt
+hell, dunkel und die Einstellung des Systems. Skript und Stile sind ins Crate eingebaut; die
+Lizenzen der Pakete darin stehen in `dist/THIRD-PARTY-LICENSES.txt`.
 
 ## Lizenz
 

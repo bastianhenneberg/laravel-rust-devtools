@@ -122,6 +122,8 @@ for (const screen of SCREENS) {
                 await page.screenshot({ path: `test-results/screens/timeline-${shot}.png`, animations: 'disabled' });
                 await timeline.nth(2).click();
                 await page.getByRole('heading', { level: 3 }).waitFor();
+                // The details narrow the timeline, and the rows move under the pointer that chose one.
+                await page.mouse.move(0, 0);
                 await page.screenshot({ path: `test-results/screens/span-${shot}.png`, animations: 'disabled' });
                 for (const [index, view] of ['sql', 'logs', 'more', 'errors'].entries()) {
                     await page

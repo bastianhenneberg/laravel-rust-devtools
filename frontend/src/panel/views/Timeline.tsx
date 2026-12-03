@@ -55,7 +55,7 @@ const Row = memo(function Row({ span, end, selected, texts, lang, select }: RowP
                     name,
                     span.failed ? `${texts.spanKind[span.kind]}, ${texts.failedSpan}` : texts.spanKind[span.kind],
                     elapsed(span.start_us, lang),
-                    span.open ? `${duration}, ${texts.openSpan}` : duration,
+                    span.open && span.duration_us !== null ? `${duration}, ${texts.openSpan}` : duration,
                 )}
                 onClick={() => select(span.index)}
                 className="grid h-7 w-full grid-cols-[minmax(0,40%)_minmax(0,1fr)] items-center gap-2 px-3 text-left hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 aria-pressed:bg-accent md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]"

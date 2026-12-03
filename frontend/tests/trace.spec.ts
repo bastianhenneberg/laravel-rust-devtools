@@ -356,3 +356,20 @@ test('the trace speaks German', async ({ page }) => {
     await page.getByRole('list', { name: 'Zeitleiste' }).getByRole('button').nth(5).click();
     await expect(page.getByText('Der Span war noch offen, als die Arbeit endete')).toBeVisible();
 });
+
+test('a span never left says once that it is still open', async ({ page }) => {
+    await open(
+        page,
+        api({
+            spans: [
+                span('left, then open', { kind: 'other', start_us: 1_000, duration_us: 3_000, open: true }),
+                span('never left', { kind: 'other', start_us: 2_000, duration_us: null, open: true }),
+            ],
+            logs: [],
+        }),
+    );
+    await page.getByRole('tab', { name: /^Timeline/ }).click();
+
+    await expect(rows(page).nth(0)).toHaveAccessibleName('left, then open, Other, after 1 ms, 3 ms, still open');
+    await expect(rows(page).nth(1)).toHaveAccessibleName('never left, Other, after 2 ms, still open');
+});

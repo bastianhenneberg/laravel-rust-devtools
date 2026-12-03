@@ -33,17 +33,28 @@ const TEMPORARY: &str = ".tmp";
 /// file is written under a temporary name and then renamed, so a reader sees it whole or not at
 /// all. The directory belongs to the store, which removes what it no longer keeps. It is created
 /// readable only by its owner, and so is each file: a trace holds the application's paths and the
-/// shape of its queries.
+/// shape of its queries. A directory that already exists keeps its permissions; its files are
+/// still readable only by their owner, but anyone who can list the directory sees the traces' IDs.
 ///
 /// The files are written on a thread of their own. A request hands its trace over and never waits.
 /// Other work, such as a console command, waits up to two seconds for its trace to be written, so
 /// that a process ending right after it doesn't lose it. When more traces wait than the writer can
 /// keep up with, new ones are discarded and counted in [`discarded`](Self::discarded).
 ///
+/// [`list`](Store::list), [`get`](Store::get) and [`clear`](Store::clear) first wait, up to two
+/// seconds, for what this store was handed to be written, and then read the directory: they block,
+/// so an async handler calls them through `tokio::task::spawn_blocking`.
+///
+/// A process that ends without dropping the store, such as a server stopped with Ctrl+C, loses the
+/// requests' traces still waiting to be written. Dropping the store writes them, waiting up to two
+/// seconds.
+///
 /// The store keeps the most recent [`capacity`](Self::capacity) traces of all processes together,
-/// none older than [`max_age`](Self::max_age), and no trace file larger than
-/// [`max_trace_bytes`](Self::max_trace_bytes): a larger trace loses its last spans and log lines,
-/// counted in [`Trace::dropped`].
+/// none older than [`max_age`](Self::max_age). A trace whose file would be larger than
+/// [`max_trace_bytes`](Self::max_trace_bytes) keeps the beginning of the work: its later spans and
+/// log lines are left out and counted in [`Trace::dropped`], while the summary in the list still
+/// counts all its queries and lines. The work's own fields are kept whole, so a limit smaller than
+/// them is exceeded by that much.
 ///
 /// ```no_run
 /// use laravel_rust_devtools::{Collector, FileStore};
@@ -56,7 +67,8 @@ const TEMPORARY: &str = ".tmp";
 pub struct FileStore {
     settings: Settings,
     writer: OnceLock<Option<SyncSender<Message>>>,
-    thread: Mutex<Option<JoinHandle<()>>>,
+    /// The writer thread, and what tells it ended.
+    thread: Mutex<Option<(JoinHandle<()>, Receiver<()>)>>,
     discarded: AtomicUsize,
 }
 
@@ -133,7 +145,8 @@ impl FileStore {
         self
     }
 
-    /// Write no trace file larger than `bytes`: a larger trace loses its last spans and log lines.
+    /// Keep trace files to `bytes`: a larger trace loses its later spans and log lines. The work's
+    /// own fields are kept whole, so a file is larger when they alone are.
     ///
     /// ```
     /// use laravel_rust_devtools::FileStore;
@@ -217,13 +230,17 @@ impl FileStore {
         self.writer
             .get_or_init(|| {
                 let (sender, receiver) = mpsc::sync_channel(BACKLOG);
+                let (ending, ended) = mpsc::channel::<()>();
                 let settings = self.settings.clone();
                 let thread = std::thread::Builder::new()
                     .name("devtools-store".to_owned())
-                    .spawn(move || write_all(&settings, &receiver));
+                    .spawn(move || {
+                        let _ending = ending;
+                        write_all(&settings, &receiver);
+                    });
                 match thread {
                     Ok(thread) => {
-                        *self.thread.lock().unwrap_or_else(PoisonError::into_inner) = Some(thread);
+                        *self.thread.lock().unwrap_or_else(PoisonError::into_inner) = Some((thread, ended));
                         Some(sender)
                     }
                     Err(error) => {
@@ -306,18 +323,28 @@ impl Store for FileStore {
 
     fn clear(&self) -> Result<(), StoreError> {
         self.flush();
-        for file in files(&self.settings.directory)? {
-            remove(&self.settings.directory.join(file.name()))?;
-        }
-        Ok(())
+        let directory = &self.settings.directory;
+        let files = files(directory)?;
+        // Another process may be writing a trace right now; its file stays.
+        let mut gone: Vec<&File> = files
+            .iter()
+            .filter(|file| match file {
+                File::Trace(_) | File::Summary(_) => true,
+                File::Temporary(name) => half_written(&directory.join(name)),
+            })
+            .collect();
+        remove_all(directory, &mut gone)
     }
 }
 
 impl Drop for FileStore {
-    /// Writes what is still waiting before the store goes.
+    /// Writes what is still waiting before the store goes, for up to two seconds; the writer
+    /// finishes the rest on its own while the process runs.
     fn drop(&mut self) {
         drop(self.writer.take());
-        if let Some(thread) = self.thread.get_mut().unwrap_or_else(PoisonError::into_inner).take() {
+        if let Some((thread, ended)) = self.thread.get_mut().unwrap_or_else(PoisonError::into_inner).take()
+            && ended.recv_timeout(WAIT) == Err(RecvTimeoutError::Disconnected)
+        {
             let _ = thread.join();
         }
     }
@@ -345,8 +372,9 @@ fn write_all(settings: &Settings, receiver: &Receiver<Message>) {
 }
 
 fn write(settings: &Settings, mut trace: Trace) -> Result<(), StoreError> {
-    let json = fit(&mut trace, settings.max_trace_bytes)?;
+    // The summary counts the queries and lines of the whole work, also those the file leaves out.
     let summary = serde_json::to_vec(&trace.summary())?;
+    let json = fit(&mut trace, settings.max_trace_bytes)?;
     create_directory(&settings.directory)?;
 
     // The summary is what lists the trace, so it appears last and its trace is there to read.
@@ -355,28 +383,114 @@ fn write(settings: &Settings, mut trace: Trace) -> Result<(), StoreError> {
     write_whole(&settings.directory, &format!("{id}{SUMMARY}"), &summary)
 }
 
-/// The trace as JSON of at most `max` bytes: when it's larger, its later spans and log lines are
-/// left out, halving them until it fits, and counted in [`Trace::dropped`].
+/// The trace as JSON of at most `max` bytes: when it's larger, it keeps the beginning of the work,
+/// its spans and log lines in the order they happened until they no longer fit, and counts the
+/// rest in [`Trace::dropped`]. The work's own fields are kept whole.
 fn fit(trace: &mut Trace, max: usize) -> Result<Vec<u8>, StoreError> {
+    if size(trace, max)?.is_some() {
+        return Ok(serde_json::to_vec(trace)?);
+    }
     let parents: Vec<Option<usize>> = trace.spans.iter().map(|span| span.parent).collect();
+    let dropped = trace.dropped;
+    let (spans, logs) = (std::mem::take(&mut trace.spans), std::mem::take(&mut trace.logs));
+    let (all_spans, all_logs) = (spans.len(), logs.len());
+
+    // Each span and line is measured once. The trace without them is measured with the most it
+    // could count as dropped, and a line with room for its span to change.
+    trace.dropped.spans = dropped.spans.saturating_add(all_spans);
+    trace.dropped.logs = dropped.logs.saturating_add(all_logs);
+    let mut room = size(trace, max)?.map_or(0, |bare| max - bare);
+    let (mut kept_spans, mut kept_logs) = (0, 0);
     loop {
+        let span_next = match (spans.get(kept_spans), logs.get(kept_logs)) {
+            (Some(span), Some(log)) => span.start <= log.at,
+            (Some(_), None) => true,
+            (None, Some(_)) => false,
+            (None, None) => break,
+        };
+        let next = match (span_next, spans.get(kept_spans), logs.get(kept_logs)) {
+            (true, Some(span), _) => size(span, room)?.map(|size| size + 1),
+            (false, _, Some(log)) => size(log, room)?.map(|size| size + ",null".len()),
+            _ => None,
+        };
+        let Some(left) = next.and_then(|next| room.checked_sub(next)) else {
+            break;
+        };
+        room = left;
+        if span_next {
+            kept_spans += 1;
+        } else {
+            kept_logs += 1;
+        }
+    }
+    trace.spans = spans;
+    trace.logs = logs;
+
+    loop {
+        trace.spans.truncate(kept_spans);
+        trace.logs.truncate(kept_logs);
+        trace.dropped.spans = dropped.spans.saturating_add(all_spans - kept_spans);
+        trace.dropped.logs = dropped.logs.saturating_add(all_logs - kept_logs);
+        move_lines_to_kept_spans(trace, &parents);
         let json = serde_json::to_vec(trace)?;
-        if json.len() <= max || (trace.spans.is_empty() && trace.logs.is_empty()) {
+        if json.len() <= max || (kept_spans == 0 && kept_logs == 0) {
             return Ok(json);
         }
-        let (spans, logs) = (trace.spans.len() / 2, trace.logs.len() / 2);
-        trace.dropped.spans += trace.spans.len() - spans;
-        trace.dropped.logs += trace.logs.len() - logs;
-        trace.spans.truncate(spans);
-        trace.logs.truncate(logs);
-
-        // A span starts after the span around it, so what is left keeps its parents. A line in a
-        // span that was left out moves to the nearest kept span around it.
-        for log in &mut trace.logs {
-            while let Some(span) = log.span.filter(|&span| span >= spans) {
-                log.span = parents.get(span).copied().flatten();
-            }
+        // Measured short: the last of what happened goes too.
+        let last_span = kept_spans
+            .checked_sub(1)
+            .and_then(|n| trace.spans.get(n))
+            .map(|span| span.start);
+        let last_log = kept_logs
+            .checked_sub(1)
+            .and_then(|n| trace.logs.get(n))
+            .map(|log| log.at);
+        if last_span > last_log {
+            kept_spans -= 1;
+        } else {
+            kept_logs -= 1;
         }
+    }
+}
+
+/// Move each line in a span that was left out to the nearest kept span around it. A span starts
+/// after the span around it; a parent that doesn't is not followed, so no input loops.
+fn move_lines_to_kept_spans(trace: &mut Trace, parents: &[Option<usize>]) {
+    let spans = trace.spans.len();
+    for log in &mut trace.logs {
+        while let Some(span) = log.span.filter(|&span| span >= spans) {
+            log.span = parents.get(span).copied().flatten().filter(|&parent| parent < span);
+        }
+    }
+}
+
+/// How many bytes `value` takes as JSON, if no more than `max`, without writing it anywhere. It
+/// stops counting past `max`, so a large value costs no more than `max` bytes of work.
+fn size(value: &impl serde::Serialize, max: usize) -> Result<Option<usize>, serde_json::Error> {
+    struct Counted {
+        bytes: usize,
+        max: usize,
+    }
+
+    impl io::Write for Counted {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.bytes += buf.len();
+            if self.bytes > self.max {
+                return Err(io::ErrorKind::FileTooLarge.into());
+            }
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut counted = Counted { bytes: 0, max };
+    match serde_json::to_writer(&mut counted, value) {
+        Ok(()) => Ok(Some(counted.bytes)),
+        Err(_) if counted.bytes > max => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
@@ -397,14 +511,13 @@ fn write_whole(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), StoreEr
 /// Remove the traces beyond the capacity, those too old, and files left half-written.
 fn prune(settings: &Settings) -> Result<(), StoreError> {
     let oldest = oldest_kept(settings.max_age);
-    let half_written = oldest_kept(HALF_WRITTEN);
     let files = files(&settings.directory)?;
 
     let mut ids: Vec<TraceId> = files
         .iter()
         .filter_map(|file| match file {
             File::Trace(id) | File::Summary(id) => Some(*id),
-            File::Temporary(..) => None,
+            File::Temporary(_) => None,
         })
         .collect();
     ids.sort_unstable_by(|a, b| b.cmp(a));
@@ -415,20 +528,33 @@ fn prune(settings: &Settings) -> Result<(), StoreError> {
         .take(settings.capacity)
         .collect();
 
-    // A summary goes before its trace, so a reader never lists a trace that's gone.
     let mut gone: Vec<&File> = files
         .iter()
         .filter(|file| match file {
             File::Trace(id) | File::Summary(id) => kept.binary_search_by(|kept| id.cmp(kept)).is_err(),
-            File::Temporary(id, _) => id.millis() < half_written,
+            File::Temporary(name) => half_written(&settings.directory.join(name)),
         })
         .collect();
-    gone.sort_by_key(|file| !matches!(file, File::Summary(_)));
-    for file in gone {
-        remove(&settings.directory.join(file.name()))?;
+    remove_all(&settings.directory, &mut gone)
+}
+
+/// Remove `files`, each summary before its trace, so a reader never lists a trace that's gone.
+fn remove_all(directory: &Path, files: &mut [&File]) -> Result<(), StoreError> {
+    files.sort_by_key(|file| !matches!(file, File::Summary(_)));
+    for file in files {
+        remove(&directory.join(file.name()))?;
     }
 
     Ok(())
+}
+
+/// Whether the temporary file at `path` was left half-written by a process that ended while
+/// writing it. A file is judged by when it was last written to: work that ran long writes its
+/// trace under a name as old as the work.
+fn half_written(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > HALF_WRITTEN))
 }
 
 /// A file of the store's, by its name.
@@ -436,8 +562,8 @@ fn prune(settings: &Settings) -> Result<(), StoreError> {
 enum File {
     Trace(TraceId),
     Summary(TraceId),
-    /// A file being written, or left half-written, with its name.
-    Temporary(TraceId, String),
+    /// A file being written, or left half-written, by its name.
+    Temporary(String),
 }
 
 impl File {
@@ -445,8 +571,8 @@ impl File {
         if let Some(rest) = name.strip_prefix('.')
             && let Some(rest) = rest.strip_suffix(TEMPORARY)
         {
-            let id = rest.get(..32)?.parse().ok()?;
-            return Some(Self::Temporary(id, name.to_owned()));
+            rest.get(..32)?.parse::<TraceId>().ok()?;
+            return Some(Self::Temporary(name.to_owned()));
         }
         if let Some(id) = name.strip_suffix(SUMMARY) {
             return id.parse().ok().map(Self::Summary);
@@ -458,7 +584,7 @@ impl File {
         match self {
             Self::Trace(id) => format!("{id}{TRACE}"),
             Self::Summary(id) => format!("{id}{SUMMARY}"),
-            Self::Temporary(_, name) => name.clone(),
+            Self::Temporary(name) => name.clone(),
         }
     }
 }
@@ -683,18 +809,19 @@ mod tests {
         let store = FileStore::new(&*directory).with_max_trace_bytes(64 * 1024);
         let mut large = trace(id(Duration::ZERO, 1), "large");
         for n in 0..1_000_usize {
+            let at = Duration::from_millis(n.try_into().unwrap());
             large.spans.push(SpanRecord {
                 parent: n.checked_sub(1),
-                kind: SpanKind::Other,
+                kind: if n % 2 == 0 { SpanKind::Query } else { SpanKind::Other },
                 name: format!("span {n}"),
                 target: "app".to_owned(),
-                start: Duration::ZERO,
+                start: at,
                 duration: None,
                 failed: false,
                 fields: Fields::from([("text".to_owned(), "x".repeat(100).into())]),
             });
             large.logs.push(LogRecord {
-                at: Duration::ZERO,
+                at: at + Duration::from_micros(1),
                 level: Level::Info,
                 target: "app".to_owned(),
                 message: "y".repeat(100),
@@ -707,7 +834,14 @@ mod tests {
 
         let kept = store.get(id).unwrap().unwrap();
         let size = fs::metadata(directory.join(format!("{}.json", kept.id))).unwrap().len();
-        assert!(size <= 64 * 1024, "{size}");
+        assert!((60 * 1024..=64 * 1024).contains(&size), "{size}");
+        // The beginning of the work: each span with the line written in it.
+        assert!(
+            kept.logs.len().abs_diff(kept.spans.len()) <= 1,
+            "{} {}",
+            kept.logs.len(),
+            kept.spans.len()
+        );
         assert!(
             !kept.spans.is_empty() && kept.spans.len() < 1_000,
             "{}",
@@ -720,7 +854,82 @@ mod tests {
                 .iter()
                 .all(|log| log.span.is_some_and(|span| span < kept.spans.len()))
         );
-        assert_eq!(store.list().unwrap()[0].logs, kept.logs.len());
+        // The list counts what the work did, also what its file left out.
+        let summary = store.list().unwrap().remove(0);
+        assert_eq!((summary.queries, summary.logs), (500, 1_000));
+        drop(store);
+    }
+
+    #[test]
+    fn spans_that_point_at_themselves_or_ahead_are_not_followed() {
+        let directory = directory("cycle");
+        let mut cyclic = trace(id(Duration::ZERO, 1), "cyclic");
+        let span = |parent| SpanRecord {
+            parent,
+            kind: SpanKind::Other,
+            name: "span".to_owned(),
+            target: "app".to_owned(),
+            start: Duration::from_millis(1),
+            duration: None,
+            failed: false,
+            fields: Fields::from([("text".to_owned(), "x".repeat(1024).into())]),
+        };
+        cyclic.spans = vec![span(None), span(Some(1)), span(Some(3)), span(Some(2))];
+        // The lines come first, so they are kept and their spans are not.
+        let line = |span| LogRecord {
+            at: Duration::ZERO,
+            level: Level::Info,
+            target: "app".to_owned(),
+            message: "line".to_owned(),
+            span: Some(span),
+            fields: Fields::new(),
+        };
+        cyclic.logs = vec![line(1), line(2), line(3), line(9)];
+        let id = cyclic.id;
+
+        let (written, done) = mpsc::channel();
+        let path = directory.to_path_buf();
+        std::thread::spawn(move || {
+            let store = FileStore::new(path).with_max_trace_bytes(2 * 1024);
+            store.put(cyclic);
+            let _ = written.send(store.get(id));
+        });
+        let kept = done.recv_timeout(Duration::from_secs(10)).unwrap().unwrap().unwrap();
+
+        assert_eq!((kept.spans.len(), kept.logs.len()), (1, 4));
+        assert!(
+            kept.logs
+                .iter()
+                .all(|log| log.span.is_none_or(|span| span < kept.spans.len())),
+            "{:?}",
+            kept.logs
+        );
+    }
+
+    #[test]
+    fn a_file_being_written_is_left_alone_however_long_its_work_ran() {
+        let directory = directory("temporary");
+        fs::create_dir_all(&*directory).unwrap();
+        // Another process writes the trace of a job that ran two minutes; another was left
+        // half-written two minutes ago.
+        let writing = directory.join(format!(".{}.json.1.tmp", id(Duration::from_secs(120), 1)));
+        let left = directory.join(format!(".{}.json.2.tmp", id(Duration::from_secs(120), 2)));
+        fs::write(&writing, "being written").unwrap();
+        fs::write(&left, "left half-written").unwrap();
+        let two_minutes_ago = SystemTime::now().checked_sub(Duration::from_secs(120)).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&left)
+            .unwrap()
+            .set_modified(two_minutes_ago)
+            .unwrap();
+
+        let store = FileStore::new(&*directory);
+        store.put(trace(id(Duration::ZERO, 3), "job"));
+        assert!(writing.exists());
+        assert!(!left.exists());
+        store.clear().unwrap();
+        assert_eq!(file_names(&directory), [writing.file_name().unwrap().to_str().unwrap()]);
         drop(store);
     }
 

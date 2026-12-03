@@ -26,7 +26,9 @@ pub trait Store: fmt::Debug + Send + Sync {
     /// The [`Collector`](crate::Collector) calls it; an application rarely does.
     ///
     /// The work that produced the trace has already ended, but the caller may still be on its
-    /// thread: a store that writes somewhere slow hands the trace on rather than waiting.
+    /// thread: a store that writes somewhere slow hands the trace on rather than waiting. A store
+    /// may wait briefly for work whose process is likely to end right after it, as
+    /// [`FileStore`](crate::FileStore) does for work other than a request.
     fn put(&self, trace: Trace);
 
     /// Summaries of the kept traces, the most recent first.

@@ -25,5 +25,7 @@ All notable changes to this project are documented here. The format follows
 - `FileStore`, which keeps the most recent traces of all the application's processes in a
   directory, so a queue worker's jobs show next to the requests and the history outlives a
   restart: a file per trace and one per summary, written atomically and readable only by their
-  owner, on a thread of its own. It keeps 100 traces, none older than 24 hours, and no trace file
-  larger than 2 MiB by default. `StoreError::Json` reports a trace that isn't valid JSON.
+  owner, on a thread of its own. It keeps 100 traces, none older than 24 hours, and trace files
+  up to 2 MiB by default: a larger trace keeps the beginning of the work and leaves out its later
+  spans and log lines, but not the work's own fields. `StoreError::Json` reports a trace that
+  isn't valid JSON.

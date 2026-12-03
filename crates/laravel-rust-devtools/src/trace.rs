@@ -26,6 +26,9 @@ pub type Fields = BTreeMap<String, serde_json::Value>;
 /// The ID of a [`Trace`]: unique across the application's processes, and ordered by when the trace
 /// started, so sorting IDs sorts traces by time.
 ///
+/// The order holds to the millisecond. Within one millisecond, the traces of one process are in
+/// order, and those of different processes are ordered by process ID.
+///
 /// It reads and writes as 32 lowercase hexadecimal digits.
 ///
 /// ```

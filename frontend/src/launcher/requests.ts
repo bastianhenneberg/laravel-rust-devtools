@@ -22,7 +22,9 @@ export interface Summary {
     durationMs: number;
     queries: number;
     serverError: boolean;
-    logs: number;
+    /** Log lines at `warn` or above. */
+    warnings: number;
+    /** Statements that ran more than once. */
     repeated: number;
 }
 
@@ -149,7 +151,7 @@ export async function summary(fetcher: typeof fetch, id: string): Promise<Summar
         await new Promise((resolve) => setTimeout(resolve, delay));
         let response: Response;
         try {
-            response = await fetcher(`${PREFIX}/api/traces/${encodeURIComponent(id)}`, {
+            response = await fetcher(`${PREFIX}/api/traces/${encodeURIComponent(id)}/summary`, {
                 credentials: 'same-origin',
                 headers: { accept: 'application/json' },
             });
@@ -165,7 +167,7 @@ export async function summary(fetcher: typeof fetch, id: string): Promise<Summar
         // An answer that isn't a trace, such as the application's page for a path it doesn't
         // know, is no error of the page's.
         try {
-            return summarize((await response.json()) as Trace);
+            return summarize((await response.json()) as TraceSummary);
         } catch {
             return null;
         }
@@ -174,34 +176,28 @@ export async function summary(fetcher: typeof fetch, id: string): Promise<Summar
     return null;
 }
 
-interface Trace {
+/** A trace's summary, as `/_devtools/api/traces/{id}/summary` gives it. */
+interface TraceSummary {
     name: string;
     duration_us: number;
     status: number | null;
     failed: boolean;
-    spans: { kind: string; fields: Record<string, unknown> }[];
-    logs: { level: string }[];
+    queries: number;
+    warnings: number;
+    repeated: number;
 }
 
-function summarize(trace: Trace): Summary {
+function summarize(trace: TraceSummary): Summary {
     const space = trace.name.indexOf(' ');
-    const statements = new Map<unknown, number>();
-    const queries = trace.spans.filter((span) => span.kind === 'query');
-    for (const query of queries) {
-        const statement = query.fields['db.query.text'];
-        if (typeof statement === 'string') {
-            statements.set(statement, (statements.get(statement) ?? 0) + 1);
-        }
-    }
 
     return {
         method: space > 0 ? trace.name.slice(0, space) : '',
         path: space > 0 ? trace.name.slice(space + 1) : trace.name,
         status: trace.status,
         durationMs: trace.duration_us / 1000,
-        queries: queries.length,
+        queries: trace.queries,
         serverError: trace.failed || (trace.status ?? 0) >= 500,
-        logs: trace.logs.filter((log) => log.level === 'warn' || log.level === 'error').length,
-        repeated: [...statements.values()].filter((count) => count > 1).length,
+        warnings: trace.warnings,
+        repeated: trace.repeated,
     };
 }

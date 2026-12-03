@@ -55,6 +55,7 @@ pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u6
                 route.get("/api/traces", api::index);
                 route.delete("/api/traces", api::destroy);
                 route.get("/api/traces/{id}", api::show);
+                route.get("/api/traces/{id}/summary", api::summary);
             });
         });
     });

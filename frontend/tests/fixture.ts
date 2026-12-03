@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 
 export const ORIGIN = 'http://app.test';
 /** A file `npm run build` put into the crate. */
@@ -31,6 +31,57 @@ export interface Site {
     headers?: Record<string, string>;
     /** Further responses of the application, by path. */
     endpoints?: Record<string, Endpoint>;
+    /** What the panel's history API knows. */
+    history?: History;
+}
+
+/** A trace as `/_devtools/api/traces` lists it. */
+export interface Listed {
+    id: string;
+    kind: string;
+    name: string;
+    started_at_ms: number;
+    duration_us: number;
+    status: number | null;
+    failed: boolean;
+    queries: number;
+    repeated: number;
+    logs: number;
+    warnings: number;
+}
+
+/** The history API of a test: what it lists, whether it still lets the browser in, what it was told. */
+export interface History {
+    traces: Listed[];
+    denied: boolean;
+    /** Whether the list fails, as a server error. */
+    failing: boolean;
+    /** The headers of each `DELETE`. */
+    deletes: Record<string, string>[];
+    /** How often the list was asked for. */
+    asked: number;
+}
+
+/** A listed trace with `id`, the rest as a quiet request unless `change` says otherwise. */
+export function listed(id: string, change: Partial<Listed> = {}): Listed {
+    return {
+        id: id.padStart(32, '0'),
+        kind: 'request',
+        name: `GET /${id}`,
+        started_at_ms: Date.UTC(2026, 11, 3, 9, 30, 0),
+        duration_us: 12_500,
+        status: 200,
+        failed: false,
+        queries: 2,
+        repeated: 0,
+        logs: 0,
+        warnings: 0,
+        ...change,
+    };
+}
+
+export function history(traces: Listed[] = []): History {
+    return { traces, denied: false, failing: false, deletes: [], asked: 0 };
 }
 
 /** A page of the application that the launcher's script ends, as the toolbar adds it. */
@@ -49,7 +100,15 @@ export function html(
 <body>${body}${script}</body></html>`;
 }
 
-function body(trace: Trace) {
+/** A trace's summary, as `/_devtools/api/traces/{id}/summary` gives it. */
+function summary(trace: Trace) {
+    const queries = trace.queries ?? [];
+    const statements = new Map<string, number>();
+    for (const statement of queries) {
+        statements.set(statement, (statements.get(statement) ?? 0) + 1);
+    }
+    const logs = trace.logs ?? [];
+
     return JSON.stringify({
         id: '0',
         kind: 'request',
@@ -58,33 +117,17 @@ function body(trace: Trace) {
         duration_us: trace.duration_us ?? 84_000,
         status: trace.status === undefined ? 200 : trace.status,
         failed: trace.failed ?? false,
-        fields: {},
-        spans: (trace.queries ?? []).map((statement) => ({
-            parent: null,
-            kind: 'query',
-            name: 'SELECT',
-            target: 'sqlx::query',
-            start_us: 0,
-            duration_us: 100,
-            open: false,
-            failed: false,
-            fields: { 'db.query.text': statement },
-        })),
-        logs: (trace.logs ?? []).map((level) => ({
-            at_us: 0,
-            level,
-            target: 'app',
-            message: 'm',
-            span: null,
-            fields: {},
-        })),
-        dropped: { spans: 0, logs: 0 },
+        queries: queries.length,
+        repeated: [...statements.values()].filter((count) => count > 1).length,
+        logs: logs.length,
+        warnings: logs.filter((level) => level === 'warn' || level === 'error').length,
     });
 }
 
 /** Serves `site` to `page` at `ORIGIN`, and counts what the API was asked. */
 export async function serve(page: Page, site: Site): Promise<{ asked: string[] }> {
     const asked: string[] = [];
+    const api = site.history ?? history();
     await page.route(`${ORIGIN}/**`, async (route) => {
         const url = new URL(route.request().url());
         const path = url.pathname;
@@ -94,7 +137,7 @@ export async function serve(page: Page, site: Site): Promise<{ asked: string[] }
         if (path === '/noop.js') {
             return route.fulfill({ body: '', contentType: 'text/javascript' });
         }
-        const traced = path.match(/^\/_devtools\/api\/traces\/(.+)$/);
+        const traced = path.match(/^\/_devtools\/api\/traces\/([^/]+)\/summary$/);
         if (traced?.[1]) {
             asked.push(traced[1]);
             const trace = site.traces?.[decodeURIComponent(traced[1])];
@@ -102,7 +145,7 @@ export async function serve(page: Page, site: Site): Promise<{ asked: string[] }
                 return route.fulfill({ body: trace, contentType: 'text/html' });
             }
             return trace
-                ? route.fulfill({ body: body(trace), contentType: 'application/json' })
+                ? route.fulfill({ body: summary(trace), contentType: 'application/json' })
                 : route.fulfill({ status: 404, body: '' });
         }
         const endpoint = site.endpoints?.[path];
@@ -116,6 +159,9 @@ export async function serve(page: Page, site: Site): Promise<{ asked: string[] }
                     'server-timing': 'db;dur=1.5;desc="3 queries", app;dur=12.5',
                 },
             });
+        }
+        if (await panel(route, path, api)) {
+            return;
         }
         const found = site.pages[path];
         return found === undefined
@@ -145,11 +191,42 @@ const PANEL_PAGE =
     '<script type="module" src="/_devtools/panel.js?v=1"></script>' +
     '</head><body><div id="root"></div></body></html>';
 
+/** Answers `route` if it is the panel's page, one of its files or its history API. */
+async function panel(route: Route, path: string, api: History): Promise<boolean> {
+    const request = route.request();
+    if (path === '/_devtools') {
+        await route.fulfill({
+            body: PANEL_PAGE,
+            contentType: 'text/html; charset=utf-8',
+            headers: { 'content-security-policy': PANEL_POLICY },
+        });
+    } else if (path === '/_devtools/panel.js') {
+        await route.fulfill({ path: built('panel.js'), contentType: 'text/javascript' });
+    } else if (path === '/_devtools/panel.css') {
+        await route.fulfill({ path: built('panel.css'), contentType: 'text/css' });
+    } else if (path === '/_devtools/api/traces' && api.denied) {
+        await route.fulfill({ status: 404, body: 'Not Found', contentType: 'text/html' });
+    } else if (path === '/_devtools/api/traces' && api.failing) {
+        await route.fulfill({ status: 500, body: 'Server Error', contentType: 'text/html' });
+    } else if (path === '/_devtools/api/traces' && request.method() === 'DELETE') {
+        api.deletes.push(await request.allHeaders());
+        api.traces = [];
+        await route.fulfill({ status: 204 });
+    } else if (path === '/_devtools/api/traces') {
+        api.asked += 1;
+        await route.fulfill({ body: JSON.stringify(api.traces), contentType: 'application/json' });
+    } else {
+        return false;
+    }
+
+    return true;
+}
+
 /**
- * Serves the panel's page at `ORIGIN/_devtools` under its policy, and collects what the policy
- * blocked, as `window.violations`.
+ * Serves the panel's page at `ORIGIN/_devtools` under its policy, with `api` as its history, and
+ * collects what the policy blocked, as `window.violations`.
  */
-export async function servePanel(page: Page): Promise<void> {
+export async function servePanel(page: Page, api: History = history()): Promise<History> {
     await page.addInitScript(() => {
         const seen: string[] = [];
         (window as unknown as { violations: string[] }).violations = seen;
@@ -158,24 +235,13 @@ export async function servePanel(page: Page): Promise<void> {
         );
     });
     await page.route(`${ORIGIN}/**`, async (route) => {
-        const path = new URL(route.request().url()).pathname;
-        if (path === '/_devtools') {
-            return route.fulfill({
-                body: PANEL_PAGE,
-                contentType: 'text/html; charset=utf-8',
-                headers: { 'content-security-policy': PANEL_POLICY },
-            });
+        if (!(await panel(route, new URL(route.request().url()).pathname, api))) {
+            await route.fulfill({ status: 404, body: '' });
         }
-        if (path === '/_devtools/panel.js') {
-            return route.fulfill({ path: built('panel.js'), contentType: 'text/javascript' });
-        }
-        if (path === '/_devtools/panel.css') {
-            return route.fulfill({ path: built('panel.css'), contentType: 'text/css' });
-        }
-        return route.fulfill({ status: 404, body: '' });
     });
+
+    return api;
 }
 
-/** What the panel's policy blocked so far. */
 export const violations = (page: Page) =>
     page.evaluate(() => (window as unknown as { violations: string[] }).violations);

@@ -603,7 +603,7 @@ fn seen_in(response: &TestResponse) -> (u16, Vec<(String, String)>, String) {
 /// routes really are.
 #[tokio::test]
 async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
-    const PATHS: [&str; 15] = [
+    const PATHS: [&str; 16] = [
         "/_devtools",
         "/_devtools/",
         "/_devtools/launcher.js",
@@ -611,6 +611,7 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
         "/_devtools/panel.css",
         "/_devtools/api/traces",
         "/_devtools/api/traces/0123456789abcdef0123456789abcdef",
+        "/_devtools/api/traces/0123456789abcdef0123456789abcdef/summary",
         "/_devtools/logout",
         "/_devtools/nothing",
         "/_devtools-routes/api/traces",
@@ -1143,6 +1144,34 @@ async fn the_api_shows_one_trace() {
             .await
             .assert_not_found();
     }
+}
+
+#[tokio::test]
+async fn the_api_sums_one_trace_up() {
+    let root = root("summary");
+    let app = local(&root);
+    let traces = seed(&root);
+
+    let job = app.get(format!("/_devtools/api/traces/{}/summary", traces[1].id)).await;
+    job.assert_ok();
+    assert_eq!(job.json(), serde_json::to_value(traces[1].summary()).unwrap());
+    assert_eq!(job.json()["name"], "SendInvoice");
+    assert_eq!(job.json()["warnings"], 0);
+    assert_eq!(job.json()["repeated"], 0);
+    assert!(job.json().get("spans").is_none());
+
+    for missing in ["0000019ad5c3e1f20000000000000001", "not-an-id"] {
+        app.get(format!("/_devtools/api/traces/{missing}/summary"))
+            .await
+            .assert_not_found();
+    }
+    app.get(format!("/_devtools/api/traces/{}/summary/more", traces[1].id))
+        .await
+        .assert_not_found();
+    app.get(format!("/_devtools/api/traces/{}/summary", traces[1].id))
+        .with_ip(STRANGER)
+        .await
+        .assert_not_found();
 }
 
 #[tokio::test]

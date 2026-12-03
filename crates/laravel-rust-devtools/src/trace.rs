@@ -271,7 +271,14 @@ impl Trace {
     /// The trace's summary, for lists.
     #[must_use]
     pub(crate) fn summary(&self) -> TraceSummary {
-        let queries = self.spans.iter().filter(|span| span.kind == SpanKind::Query).count();
+        let queries: Vec<&SpanRecord> = self.spans.iter().filter(|span| span.kind == SpanKind::Query).collect();
+        let mut statements: BTreeMap<&str, usize> = BTreeMap::new();
+        for statement in queries
+            .iter()
+            .filter_map(|query| query.fields.get(QUERY_TEXT)?.as_str())
+        {
+            *statements.entry(statement).or_default() += 1;
+        }
 
         TraceSummary {
             id: self.id,
@@ -281,8 +288,10 @@ impl Trace {
             duration: self.duration,
             status: self.status,
             failed: self.failed,
-            queries,
+            queries: queries.len(),
+            repeated: statements.values().filter(|&&count| count > 1).count(),
             logs: self.logs.len(),
+            warnings: self.logs.iter().filter(|log| log.level >= Level::Warn).count(),
         }
     }
 }
@@ -308,9 +317,18 @@ pub(crate) struct TraceSummary {
     pub(crate) failed: bool,
     /// How many queries it ran.
     pub(crate) queries: usize,
+    /// How many different statements it ran more than once, by their text with values left out.
+    #[serde(default)]
+    pub(crate) repeated: usize,
     /// How many log lines it wrote.
     pub(crate) logs: usize,
+    /// How many of them are warnings or errors.
+    #[serde(default)]
+    pub(crate) warnings: usize,
 }
+
+/// The field of a query's span that holds its statement, with values left out.
+const QUERY_TEXT: &str = "db.query.text";
 
 // JSON carries times as whole numbers, which every client reads without a date library.
 
@@ -457,6 +475,91 @@ mod tests {
         assert_eq!(json["spans"][0]["duration_us"], serde_json::Value::Null);
         assert_eq!(json["kind"], "request");
         assert_eq!(serde_json::from_value::<Trace>(json).unwrap(), trace);
+    }
+
+    fn query(text: &str) -> SpanRecord {
+        SpanRecord {
+            parent: None,
+            kind: SpanKind::Query,
+            name: "SELECT users".to_owned(),
+            target: "laravel::db".to_owned(),
+            start: Duration::ZERO,
+            duration: Some(Duration::from_micros(100)),
+            open: false,
+            failed: false,
+            fields: Fields::from([(QUERY_TEXT.to_owned(), text.into())]),
+        }
+    }
+
+    fn line(level: Level) -> LogRecord {
+        LogRecord {
+            at: Duration::ZERO,
+            level,
+            target: "app".to_owned(),
+            message: "m".to_owned(),
+            span: None,
+            fields: Fields::new(),
+        }
+    }
+
+    /// A summary counts the statements that ran more than once, each once however often it ran,
+    /// and the lines at `warn` or above.
+    #[test]
+    fn a_summary_points_at_what_deserves_a_look() {
+        let mut cache = query("ignored");
+        cache.kind = SpanKind::Cache;
+        let mut untexted = query("");
+        untexted.fields.clear();
+        let trace = Trace {
+            id: TraceId::generate(),
+            kind: TraceKind::Request,
+            name: "GET /orders".to_owned(),
+            started_at: UNIX_EPOCH,
+            duration: Duration::ZERO,
+            status: Some(200),
+            failed: false,
+            fields: Fields::new(),
+            spans: vec![
+                query("select * from users where id = ?"),
+                query("select * from users where id = ?"),
+                query("select * from users where id = ?"),
+                query("select * from orders"),
+                query("select * from teams"),
+                query("select * from teams"),
+                cache.clone(),
+                cache,
+                untexted.clone(),
+                untexted,
+            ],
+            logs: [Level::Debug, Level::Info, Level::Warn, Level::Error, Level::Error]
+                .into_iter()
+                .map(line)
+                .collect(),
+            dropped: Dropped::default(),
+        };
+
+        let summary = trace.summary();
+
+        assert_eq!(summary.queries, 8);
+        assert_eq!(summary.repeated, 2);
+        assert_eq!(summary.logs, 5);
+        assert_eq!(summary.warnings, 3);
+    }
+
+    /// A summary written before it counted repeated statements and warnings still reads, with none.
+    #[test]
+    fn an_older_summary_reads_without_the_newer_counts() {
+        let json = serde_json::json!({
+            "id": TraceId::generate(), "kind": "job", "name": "SendInvoice", "started_at_ms": 0,
+            "duration_us": 0, "status": null, "failed": false, "queries": 2, "logs": 1,
+        });
+
+        let summary = serde_json::from_value::<TraceSummary>(json).unwrap();
+
+        assert_eq!(
+            (summary.queries, summary.repeated, summary.logs, summary.warnings),
+            (2, 0, 1, 0)
+        );
     }
 
     #[test]

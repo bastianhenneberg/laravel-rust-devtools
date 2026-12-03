@@ -1,9 +1,11 @@
 /** The pill's styles. They live in its shadow root, so nothing of them reaches the page. */
 export const STYLES = `
 :host { all: initial; }
-.pill {
+.pill, .panel {
     --surface: rgb(255 255 255 / 0.78); --edge: rgb(0 0 0 / 0.1); --ink: #18181b; --muted: #52525b;
-    --ok: #15803d; --moved: #1d4ed8; --warn: #b45309; --bad: #b91c1c; --focus: #2563eb;
+    --ok: #15803d; --moved: #1d4ed8; --warn: #b45309; --bad: #b91c1c; --focus: #2563eb; --solid: #fff;
+}
+.pill {
     position: fixed; left: 0; top: 0; box-sizing: border-box; display: flex; align-items: center;
     gap: 10px; height: 34px; max-width: calc(100vw - 16px); padding: 0 12px 0 4px; margin: 0;
     font: 500 12px/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -15,9 +17,9 @@ export const STYLES = `
     transition: transform 0.25s ease, opacity 0.25s ease;
 }
 @media (prefers-color-scheme: dark) {
-    .pill {
+    .pill, .panel {
         --surface: rgb(24 24 27 / 0.78); --edge: rgb(255 255 255 / 0.12); --ink: #f4f4f5; --muted: #a1a1aa;
-        --ok: #4ade80; --moved: #93c5fd; --warn: #fbbf24; --bad: #fca5a5; --focus: #93c5fd;
+        --ok: #4ade80; --moved: #93c5fd; --warn: #fbbf24; --bad: #fca5a5; --focus: #93c5fd; --solid: #0a0a0a;
     }
 }
 .pill[hidden] { display: none; }
@@ -25,13 +27,32 @@ export const STYLES = `
 .pill.vertical { flex-direction: column; height: auto; width: 34px; padding: 4px 0 10px; }
 .pill.vertical .request { display: none; }
 .pill.collapsed { padding: 0; gap: 0; width: 34px; height: 34px; }
-.pill.collapsed > :not(.logo) { display: none; }
+.pill.collapsed > :not(.logo, .fold) { display: none; }
+.pill.collapsed .fold svg { transform: none; }
+.fold svg { transform: rotate(180deg); }
+.pill.vertical .fold svg { transform: rotate(270deg); }
+.pill.vertical.collapsed .fold svg { transform: rotate(90deg); }
 .pill.resting.bottom { transform: translateY(55%) scale(0.85); opacity: 0.6; }
 .pill.resting.top { transform: translateY(-55%) scale(0.85); opacity: 0.6; }
 .pill.resting.left { transform: translateX(-55%) scale(0.85); opacity: 0.6; }
 .pill.resting.right { transform: translateX(55%) scale(0.85); opacity: 0.6; }
+.panel {
+    position: fixed; left: 12px; right: 12px; box-sizing: border-box; display: flex; flex-direction: column;
+    overflow: hidden; background: var(--solid); border: 1px solid var(--edge); border-radius: 12px;
+    box-shadow: 0 24px 48px -12px rgb(0 0 0 / 0.35), 0 1px 2px rgb(0 0 0 / 0.08);
+}
+.panel[hidden] { display: none; }
+.panel.full { inset: 0; border: 0; border-radius: 0; }
+.panel.full .grip { display: none; }
+.grip { flex: none; display: grid; place-items: center; height: 10px; cursor: ns-resize; touch-action: none; }
+.grip::before { content: ""; width: 40px; height: 4px; border-radius: 2px; background: var(--edge); }
+.grip:hover::before, .grip:focus-visible::before { background: var(--muted); }
+.grip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+/* While the edge moves, the frame mustn't take the pointer away from it. */
+.panel.resizing iframe { pointer-events: none; }
+iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; background: var(--solid); }
 @media (prefers-reduced-motion: reduce) { .pill { transition: none; } }
-@media print { .pill { display: none !important; } }
+@media print { .pill, .panel { display: none !important; } }
 button {
     all: unset; box-sizing: border-box; display: grid; place-items: center; flex: none;
     width: 26px; height: 26px; border-radius: 999px; color: var(--ink); cursor: pointer;

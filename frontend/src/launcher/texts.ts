@@ -2,6 +2,10 @@
 interface Texts {
     lang: string;
     toolbar: string;
+    open: string;
+    close: string;
+    panel: string;
+    resize: string;
     collapse: string;
     expand: string;
     help: string;
@@ -17,9 +21,13 @@ interface Texts {
 const english: Texts = {
     lang: 'en',
     toolbar: 'Developer tools',
+    open: 'Open the developer tools',
+    close: 'Close the developer tools',
+    panel: 'Developer tools',
+    resize: 'Height of the developer tools: drag, or use the arrow keys',
     collapse: 'Collapse the developer tools',
     expand: 'Expand the developer tools',
-    help: 'Drag to move. Arrow keys move it to an edge. Shift+Alt+D hides it.',
+    help: 'Click to open. Drag to move. Arrow keys move it to an edge. Shift+Alt+D hides it.',
     pending: 'Waiting for the trace',
     status: (status) => `Status ${status}`,
     queries: (count) => `${count} ${count === 1 ? 'query' : 'queries'}`,
@@ -32,9 +40,13 @@ const english: Texts = {
 const german: Texts = {
     lang: 'de',
     toolbar: 'Entwicklerwerkzeuge',
+    open: 'Entwicklerwerkzeuge öffnen',
+    close: 'Entwicklerwerkzeuge schließen',
+    panel: 'Entwicklerwerkzeuge',
+    resize: 'Höhe der Entwicklerwerkzeuge: ziehen oder Pfeiltasten',
     collapse: 'Entwicklerwerkzeuge einklappen',
     expand: 'Entwicklerwerkzeuge ausklappen',
-    help: 'Ziehen verschiebt sie. Pfeiltasten schieben sie an einen Rand. Shift+Alt+D blendet sie aus.',
+    help: 'Klicken öffnet sie. Ziehen verschiebt sie. Pfeiltasten schieben sie an einen Rand. Shift+Alt+D blendet sie aus.',
     pending: 'Warte auf den Trace',
     status: (status) => `Status ${status}`,
     queries: (count) => `${count} ${count === 1 ? 'Abfrage' : 'Abfragen'}`,

@@ -1,8 +1,16 @@
-import { MonitorIcon, MoonIcon, SunIcon } from 'lucide-react';
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
+import { CircleAlertIcon, LockIcon, MonitorIcon, MoonIcon, SunIcon, XIcon } from 'lucide-react';
+import { useState } from 'react';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { useHistory } from './history';
+import { useLauncher } from './launcher';
+import { cn } from '@/lib/utils';
 import { useSettings, type Theme } from './settings';
 import { TEXTS, type Lang } from './texts';
+import { HistoryList } from './views/HistoryList';
+import { TraceView } from './views/TraceView';
 
 const THEMES = [
     { value: 'system', icon: MonitorIcon },
@@ -13,6 +21,16 @@ const THEMES = [
 export function App() {
     const [settings, change] = useSettings();
     const texts = TEXTS[settings.lang];
+    const launcher = useLauncher();
+    const history = useHistory(launcher.open, launcher.trace);
+    const [chosen, setChosen] = useState<{ id: string; seen: number } | null>(null);
+    // A narrow panel shows the list or one trace; a wide one both side by side.
+    const [reading, setReading] = useState(false);
+
+    // The pill's newest trace is selected until one is chosen in the list, and again with the next.
+    const selected =
+        chosen && (!launcher.trace || chosen.seen >= launcher.trace.seen) ? chosen.id : (launcher.trace?.id ?? null);
+    const trace = history.traces.find((candidate) => candidate.id === selected) ?? null;
 
     return (
         <div className="flex h-dvh flex-col">
@@ -57,16 +75,83 @@ export function App() {
                             </ToggleGroupItem>
                         ))}
                     </ToggleGroup>
+                    {launcher.framed && (
+                        <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            onClick={launcher.close}
+                            aria-label={texts.close}
+                            title={texts.close}
+                        >
+                            <XIcon />
+                        </Button>
+                    )}
                 </div>
             </header>
-            <main className="flex flex-1 overflow-auto">
-                <Empty>
-                    <EmptyHeader>
-                        <EmptyTitle>{texts.nothingYet}</EmptyTitle>
-                        <EmptyDescription>{texts.nothingYetHint}</EmptyDescription>
-                    </EmptyHeader>
-                </Empty>
-            </main>
+            {history.failure === 'denied' ? (
+                <main className="flex flex-1 items-start justify-center overflow-auto p-4">
+                    <Alert className="max-w-lg">
+                        <LockIcon />
+                        <AlertTitle>{texts.denied}</AlertTitle>
+                        <AlertDescription>
+                            <p>{texts.deniedHint}</p>
+                            {/* The login page sends the browser back to the application's start, so it opens on top. */}
+                            <Button asChild variant="link" className="h-auto p-0">
+                                <a href="/_devtools/login" target="_top">
+                                    {texts.login}
+                                </a>
+                            </Button>
+                        </AlertDescription>
+                    </Alert>
+                </main>
+            ) : (
+                <main className="flex min-h-0 flex-1">
+                    <div
+                        className={cn(
+                            'flex min-h-0 w-full flex-col md:w-96 md:border-r',
+                            reading && trace && 'max-md:hidden',
+                        )}
+                    >
+                        {history.failure === 'failed' && (
+                            <Alert variant="destructive" className="m-2 w-auto">
+                                <CircleAlertIcon />
+                                <AlertTitle>{texts.failed}</AlertTitle>
+                                <AlertDescription>
+                                    <Button variant="outline" size="sm" onClick={history.refresh}>
+                                        {texts.retry}
+                                    </Button>
+                                </AlertDescription>
+                            </Alert>
+                        )}
+                        <HistoryList
+                            history={history}
+                            texts={texts}
+                            lang={settings.lang}
+                            selected={selected}
+                            select={(id) => {
+                                setChosen({ id, seen: launcher.trace?.seen ?? 0 });
+                                setReading(true);
+                            }}
+                        />
+                    </div>
+                    <div className={cn('min-h-0 flex-1 overflow-auto', !(reading && trace) && 'max-md:hidden')}>
+                        {trace ? (
+                            <TraceView
+                                trace={trace}
+                                texts={texts}
+                                lang={settings.lang}
+                                back={() => setReading(false)}
+                            />
+                        ) : (
+                            <Empty>
+                                <EmptyHeader>
+                                    <EmptyDescription>{texts.choose}</EmptyDescription>
+                                </EmptyHeader>
+                            </Empty>
+                        )}
+                    </div>
+                </main>
+            )}
         </div>
     );
 }

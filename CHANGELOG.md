@@ -8,7 +8,22 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- The panel's page at `/_devtools`, which the pill will open in a frame: so far its header, with
+- The pill's logo opens the panel, docked to the bottom of the window above the pill, or filling a
+  window narrower than 768 pixels; its upper edge can be dragged or moved with the arrow keys, and
+  the browser keeps its height. `Escape`, the panel's close button, the logo and `Shift+Alt+D` close
+  it; collapsing the pill moved to a button of its own. The panel's frame is made the first time it
+  opens. Launcher and panel talk through `postMessage` only with each other, on the page's own
+  origin.
+- The panel's history: every recorded trace, the newest first, with its kind, status, duration,
+  queries and what deserves a look, to filter by kind, search and narrow to those with hints. It
+  shows the trace of the page's newest response until another one is chosen, looks again with each
+  response and every five seconds while it is open, and clears the history after asking, with the
+  application's `XSRF-TOKEN`. Whom the developer tools no longer let in is told so, with the way
+  to log in again.
+- `GET /_devtools/api/traces/{id}/summary`, a trace's summary, which the pill now reads instead of
+  the whole trace. Summaries count the log lines at `warn` or above (`warnings`) and the statements
+  that ran more than once (`repeated`); a summary stored before reads with none.
+- The panel's page at `/_devtools`, which the pill opens in a frame: its header, with
   German and English and a light, dark or system appearance that the browser keeps. It runs under a
   `Content-Security-Policy` of its own (only its own script and styles, no inline code, framed only
   by the application's own pages), with `X-Frame-Options: SAMEORIGIN`, and its script and styles are

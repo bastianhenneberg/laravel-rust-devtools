@@ -48,6 +48,18 @@ pub(crate) async fn show(history: Inject<History>, Params(id): Params<TraceId>) 
     }
 }
 
+/// `GET /_devtools/api/traces/{id}/summary`: what a list shows of one trace, for the pill.
+pub(crate) async fn summary(
+    history: Inject<History>,
+    Params(id): Params<TraceId>,
+) -> laravel::Result<Json<TraceSummary>> {
+    let store = Arc::clone(&history.0);
+    match laravel::task::spawn_blocking(move || store.get(id)).await?? {
+        Some(trace) => Ok(Json(trace.summary())),
+        None => laravel::abort!(404),
+    }
+}
+
 /// `DELETE /_devtools/api/traces`: forget every trace.
 pub(crate) async fn destroy(history: Inject<History>) -> laravel::Result<NoContent> {
     let store = Arc::clone(&history.0);

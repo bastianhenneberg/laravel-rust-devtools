@@ -131,8 +131,8 @@ test('the pill can be dragged to an edge, where it stays', async ({ page }) => {
     const left = await pill(page).boundingBox();
     expect(left?.x).toBe(12);
     expect(Math.round((left?.y ?? 0) + (left?.height ?? 0) / 2)).toBe(450);
-    // The drag isn't a click on the logo.
-    await expect(part(page, 'logo')).toHaveAttribute('aria-expanded', 'true');
+    // The drag isn't a click on the logo, which would open the panel.
+    await expect(part(page, 'logo')).toHaveAttribute('aria-expanded', 'false');
 
     await page.reload();
     await expect(pill(page)).toHaveClass(/left/);
@@ -152,15 +152,19 @@ test('the pill can be dragged to an edge, where it stays', async ({ page }) => {
 test('the keyboard collapses, moves and hides the pill', async ({ page }) => {
     await open(page);
     const logo = part(page, 'logo');
+    const fold = part(page, 'fold');
+
+    await fold.focus();
+    await page.keyboard.press('Enter');
+    await expect(fold).toHaveAttribute('aria-expanded', 'false');
+    await expect(fold).toHaveAttribute('aria-label', 'Expand the developer tools');
+    await expect(part(page, 'path')).toBeHidden();
+    await expect(logo).toBeVisible();
+    await page.keyboard.press('Space');
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await expect(fold).toHaveAttribute('aria-label', 'Collapse the developer tools');
 
     await logo.focus();
-    await page.keyboard.press('Enter');
-    await expect(logo).toHaveAttribute('aria-expanded', 'false');
-    await expect(logo).toHaveAttribute('aria-label', 'Expand the developer tools');
-    await expect(part(page, 'path')).toBeHidden();
-    await page.keyboard.press('Space');
-    await expect(logo).toHaveAttribute('aria-expanded', 'true');
-
     await page.keyboard.press('ArrowRight');
     await expect(pill(page)).toHaveClass(/right/);
     await page.keyboard.press('ArrowDown');
@@ -190,7 +194,8 @@ test("the pill speaks the page's language", async ({ page }) => {
     await open(page, 'de');
 
     await expect(pill(page)).toHaveAttribute('aria-label', 'Entwicklerwerkzeuge');
-    await expect(part(page, 'logo')).toHaveAttribute('aria-label', 'Entwicklerwerkzeuge einklappen');
+    await expect(part(page, 'logo')).toHaveAttribute('aria-label', 'Entwicklerwerkzeuge öffnen');
+    await expect(part(page, 'fold')).toHaveAttribute('aria-label', 'Entwicklerwerkzeuge einklappen');
     await expect(part(page, 'queries')).toHaveAttribute('aria-label', '3 Abfragen');
     await expect(part(page, 'hints')).toHaveAttribute('title', '1 Log-Zeile ab warn, 1 Abfrage mehrfach ausgeführt');
     await page.evaluate(() => fetch('/api/one'));

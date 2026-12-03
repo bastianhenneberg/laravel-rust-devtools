@@ -1,3 +1,4 @@
+import { Frame } from './frame';
 import type { Seen, Summary } from './requests';
 import { STYLES } from './styles';
 import { texts } from './texts';
@@ -25,6 +26,7 @@ const ICONS = {
     queries:
         '<svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>',
     hints: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 21h20Z"/><path d="M12 10v5M12 18h.01"/></svg>',
+    fold: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
 };
 
 function load(): Place {
@@ -70,14 +72,15 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 export class Pill {
     private readonly pill: HTMLElement;
     private readonly parts: Record<
-        'logo' | 'method' | 'path' | 'status' | 'duration' | 'queries' | 'hints' | 'more',
+        'logo' | 'method' | 'path' | 'status' | 'duration' | 'queries' | 'hints' | 'more' | 'fold',
         HTMLElement
     >;
     private place = load();
-    private shown: (Seen & Partial<Pick<Summary, 'serverError' | 'logs' | 'repeated'>>) | null = null;
+    private shown: (Seen & Partial<Pick<Summary, 'serverError' | 'warnings' | 'repeated'>>) | null = null;
     private more = 0;
     private rest = 0;
     private resting = false;
+    private readonly frame: Frame;
 
     constructor(host: HTMLElement) {
         // A page's styles reach the element itself, and inline declarations marked important beat
@@ -96,7 +99,7 @@ export class Pill {
             <span class="status"></span><span class="duration metric"></span>
             <span class="queries metric"><span>${ICONS.queries}</span><span></span></span>
             <span class="hints metric"><span>${ICONS.hints}</span><span></span></span>
-            <span class="more"></span></div>`;
+            <span class="more"></span><button class="fold" type="button">${ICONS.fold}</button></div>`;
         const find = (selector: string) => root.querySelector(selector) as HTMLElement;
         this.pill = find('.pill');
         this.parts = {
@@ -108,9 +111,17 @@ export class Pill {
             queries: find('.queries'),
             hints: find('.hints'),
             more: find('.more'),
+            fold: find('.fold'),
         };
+        this.frame = new Frame(root, (open) => {
+            this.render();
+            if (!open) {
+                this.parts.logo.focus();
+            }
+        });
 
-        this.parts.logo.addEventListener('click', () => this.update({ collapsed: !this.place.collapsed }));
+        this.parts.logo.addEventListener('click', () => this.frame.toggle());
+        this.parts.fold.addEventListener('click', () => this.update({ collapsed: !this.place.collapsed }));
         this.parts.logo.addEventListener('keydown', (event) => {
             const edge = ({ ArrowUp: 'top', ArrowRight: 'right', ArrowDown: 'bottom', ArrowLeft: 'left' } as const)[
                 event.key as 'ArrowUp'
@@ -133,7 +144,10 @@ export class Pill {
                 !typing(event)
             ) {
                 event.preventDefault();
+                this.frame.close();
                 this.update({ hidden: !this.place.hidden });
+            } else if (event.key === 'Escape' && this.frame.isOpen && !event.defaultPrevented && !typing(event)) {
+                this.frame.close();
             }
         });
         window.addEventListener('resize', () => this.position());
@@ -155,6 +169,7 @@ export class Pill {
             this.more += 1;
         }
         this.shown = seen;
+        this.frame.follow(seen.id);
         this.render();
     }
 
@@ -198,15 +213,20 @@ export class Pill {
         };
 
         pill.lang = t.lang;
-        pill.hidden = place.hidden;
+        // A panel that fills the window covers the pill; its own button closes it.
+        pill.hidden = place.hidden || (this.frame.isOpen && this.frame.fills());
         pill.setAttribute('aria-label', t.toolbar);
         pill.className = `pill ${place.edge}`;
         pill.classList.toggle('vertical', place.edge === 'left' || place.edge === 'right');
         pill.classList.toggle('collapsed', place.collapsed);
         pill.classList.toggle('resting', this.resting);
-        parts.logo.setAttribute('aria-label', place.collapsed ? t.expand : t.collapse);
-        parts.logo.setAttribute('aria-expanded', String(!place.collapsed));
+        parts.logo.setAttribute('aria-label', this.frame.isOpen ? t.close : t.open);
+        parts.logo.setAttribute('aria-expanded', String(this.frame.isOpen));
+        parts.logo.setAttribute('aria-controls', 'panel');
         parts.logo.title = `${t.toolbar}: ${t.help}`;
+        parts.fold.setAttribute('aria-label', place.collapsed ? t.expand : t.collapse);
+        parts.fold.setAttribute('aria-expanded', String(!place.collapsed));
+        parts.fold.title = place.collapsed ? t.expand : t.collapse;
 
         const status = shown?.status ?? null;
         set(parts.method, shown?.method ?? '');
@@ -223,7 +243,7 @@ export class Pill {
         set(parts.queries, queries === null ? '' : String(queries), queries === null ? undefined : t.queries(queries));
         const hints = [
             shown?.serverError ? t.serverError : '',
-            shown?.logs ? t.logs(shown.logs) : '',
+            shown?.warnings ? t.logs(shown.warnings) : '',
             shown?.repeated ? t.repeated(shown.repeated) : '',
         ].filter(Boolean);
         set(parts.hints, hints.length ? String(hints.length) : '', hints.length ? hints.join(', ') : undefined);
@@ -251,6 +271,8 @@ export class Pill {
             : clamp(place.at * innerHeight - height / 2, MARGIN, innerHeight - height - MARGIN);
         pill.style.left = `${x}px`;
         pill.style.top = `${y}px`;
+        // The docked panel ends above a pill on the bottom edge.
+        this.frame.leave(place.edge === 'bottom' && !pill.hidden ? height + 2 * MARGIN : MARGIN);
     }
 
     /** Lets the pointer drag the pill to any edge; a short move is still a click. */
@@ -265,9 +287,9 @@ export class Pill {
             }
             start = { x: event.clientX, y: event.clientY, left: pill.offsetLeft, top: pill.offsetTop };
             moved = false;
-            pill.setPointerCapture(event.pointerId);
         });
-        pill.addEventListener('pointermove', (event) => {
+        // On the window: the first move of a quick drag may already leave the pill.
+        window.addEventListener('pointermove', (event) => {
             if (!start) {
                 return;
             }
@@ -275,6 +297,10 @@ export class Pill {
             const dy = event.clientY - start.y;
             if (!moved && Math.hypot(dx, dy) < 4) {
                 return;
+            }
+            if (!moved) {
+                // Only now: a captured pointer's click would reach the pill, not the logo under it.
+                pill.setPointerCapture(event.pointerId);
             }
             moved = true;
             pill.classList.add('dragging');
@@ -304,8 +330,8 @@ export class Pill {
             const at = Math.abs(position - length / 2) < SNAP ? 0.5 : clamp(position / length, 0, 1);
             this.update({ edge, at });
         };
-        pill.addEventListener('pointerup', drop);
-        pill.addEventListener('pointercancel', drop);
+        window.addEventListener('pointerup', drop);
+        window.addEventListener('pointercancel', drop);
         // The click that ends a drag isn't one on the logo.
         pill.addEventListener(
             'click',

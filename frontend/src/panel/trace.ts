@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { load, type RawTrace, type TraceKind } from './api';
+import { KINDS, load, type RawTrace, type TraceKind } from './api';
 
 export type SpanKind = 'query' | 'cache' | 'redis' | 'http' | 'mail' | 'sms' | 'work' | 'other';
 export type Level = 'debug' | 'info' | 'warn' | 'error';
@@ -54,8 +54,6 @@ export interface Trace {
     /** The time the timeline spans: the work's, or longer when a span or line ran past it. */
     end_us: number;
 }
-
-const TRACE_KINDS: readonly string[] = ['request', 'command', 'job', 'scheduled_task', 'workflow', 'tick'];
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 const time = (value: unknown): number =>
@@ -129,7 +127,7 @@ function checked(raw: RawTrace): Trace {
 
     return {
         id: text(raw.id),
-        kind: oneOf(raw.kind, TRACE_KINDS, 'request') as TraceKind,
+        kind: oneOf(raw.kind, KINDS, 'request'),
         name: text(raw.name),
         started_at_ms: time(raw.started_at_ms),
         duration_us: duration,

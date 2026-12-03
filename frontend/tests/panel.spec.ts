@@ -13,8 +13,8 @@ test('the panel runs under its own policy without a violation', async ({ page })
     await page.goto(`${ORIGIN}/_devtools`);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     // Switching settings restyles the panel; it, too, needs nothing the policy forbids.
-    await page.getByRole('radio', { name: 'Dark' }).click();
-    await page.getByRole('radio', { name: 'Deutsch' }).click();
+    await page.getByRole('radio', { name: 'Dark', exact: true }).click();
+    await page.getByRole('radio', { name: 'Deutsch', exact: true }).click();
 
     expect(await violations(page)).toEqual([]);
     expect(errors).toEqual([]);
@@ -39,20 +39,20 @@ test('the panel speaks the language the page asks for, else the browser’s', as
 test('a chosen language stays, and every label follows it', async ({ page }) => {
     await page.goto(`${ORIGIN}/_devtools?lang=en`);
     await expect(page.getByRole('radiogroup', { name: 'Appearance' })).toBeVisible();
-    await page.getByRole('radio', { name: 'Deutsch' }).click();
+    await page.getByRole('radio', { name: 'Deutsch', exact: true }).click();
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('Entwicklerwerkzeuge');
     await expect(page.getByRole('radiogroup', { name: 'Darstellung' })).toBeVisible();
     await expect(page.getByRole('radiogroup', { name: 'Sprache' })).toBeVisible();
     for (const name of ['System', 'Hell', 'Dunkel']) {
-        await expect(page.getByRole('radio', { name })).toBeVisible();
+        await expect(page.getByRole('radio', { name, exact: true })).toBeVisible();
     }
     await expect(page.getByText('Noch kein Trace')).toBeVisible();
 
     // The choice beats what the page asks for, once made.
     await page.goto(`${ORIGIN}/_devtools?lang=en`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('Entwicklerwerkzeuge');
-    await expect(page.getByRole('radio', { name: 'Deutsch' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: 'Deutsch', exact: true })).toHaveAttribute('aria-checked', 'true');
 });
 
 test('the panel follows the system’s scheme until told otherwise, and keeps what it was told', async ({ page }) => {
@@ -63,13 +63,13 @@ test('the panel follows the system’s scheme until told otherwise, and keeps wh
     await page.emulateMedia({ colorScheme: 'light' });
     await expect(html).not.toHaveClass(/\bdark\b/);
 
-    await page.getByRole('radio', { name: 'Dark' }).click();
+    await page.getByRole('radio', { name: 'Dark', exact: true }).click();
     await expect(html).toHaveClass(/\bdark\b/);
     await page.reload();
     await expect(html).toHaveClass(/\bdark\b/);
-    await expect(page.getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: 'Dark', exact: true })).toHaveAttribute('aria-checked', 'true');
 
-    await page.getByRole('radio', { name: 'Light' }).click();
+    await page.getByRole('radio', { name: 'Light', exact: true }).click();
     await page.emulateMedia({ colorScheme: 'dark' });
     await expect(html).not.toHaveClass(/\bdark\b/);
 });
@@ -78,7 +78,7 @@ test('settings the browser can’t keep fall back to the defaults', async ({ pag
     await page.addInitScript(() => localStorage.setItem('laravel-rust-devtools:panel', '{"lang":"fr","theme":7'));
     await page.goto(`${ORIGIN}/_devtools?lang=en`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('Developer tools');
-    await expect(page.getByRole('radio', { name: 'System' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: 'System', exact: true })).toHaveAttribute('aria-checked', 'true');
 });
 
 test('the policy refuses markup from text, as a second wall behind the panel’s own code', async ({ page }) => {

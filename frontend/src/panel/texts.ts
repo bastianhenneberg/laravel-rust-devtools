@@ -158,7 +158,7 @@ export const TEXTS: Record<Lang, Texts> = {
         noMatch: 'No trace matches the filter.',
         choose: 'Choose a trace from the history.',
         back: 'Back to the history',
-        denied: 'No access any more',
+        denied: 'No access anymore',
         deniedHint: 'This browser no longer has access to the developer tools.',
         loginHint: 'If its login expired, you can log in again with the key.',
         login: 'Log in',

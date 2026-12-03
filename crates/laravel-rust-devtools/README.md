@@ -216,8 +216,8 @@ A trace has six views:
   than once.
 - **Logs**: the lines, filtered by level and text.
 - **More**: outgoing HTTP, cache, Redis, mail, SMS and nested work, by kind.
-- **Errors**: the failed work, a response with a server error among it, its failed spans and the
-  lines written at `error`.
+- **Errors**: the failed work (a response with a server error counts too), its failed spans and
+  the lines written at `error`.
 
 From every view, a button opens a span in the timeline.
 

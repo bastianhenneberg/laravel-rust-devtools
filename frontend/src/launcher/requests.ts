@@ -182,6 +182,7 @@ function summarize(trace: TraceSummary): Summary {
         status: trace.status,
         durationMs: trace.duration_us / 1000,
         queries: trace.queries,
+        // The panel's `workFailed`, repeated: importing it would give the launcher a chunk.
         serverError: trace.failed || (trace.status ?? 0) >= 500,
         warnings: trace.warnings,
         repeated: trace.repeated,

@@ -145,7 +145,7 @@ test('SQL marks duplicates, N+1, slow and failed queries, and transactions, as t
     await expect(rows.nth(13)).toContainText('slow');
     await expect(rows.nth(14)).toContainText('22P02');
 
-    await page.getByRole('radio', { name: 'By statement' }).click();
+    await page.getByRole('radio', { name: 'By statement', exact: true }).click();
     const groups = page.getByRole('list', { name: 'By statement' }).getByRole('listitem');
     await expect(groups).toHaveCount(4);
     await expect(groups.first()).toContainText(USERS);

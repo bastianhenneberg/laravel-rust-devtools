@@ -140,7 +140,7 @@ test('whom the developer tools no longer let in is told so, and where to log in'
     api.denied = true;
     await page.getByRole('button', { name: 'Refresh' }).click();
 
-    await expect(page.getByText('No access any more')).toBeVisible();
+    await expect(page.getByText('No access anymore')).toBeVisible();
     await expect(page.getByText('This browser no longer has access to the developer tools.')).toBeVisible();
     await expect(page.getByText('If its login expired, you can log in again with the key.')).toBeVisible();
     await expect(rows(page)).toHaveCount(0);
@@ -224,5 +224,5 @@ test('an application page where the list should be means no access, too', async 
 
     await page.getByRole('button', { name: 'Refresh' }).click();
 
-    await expect(page.getByText('No access any more')).toBeVisible();
+    await expect(page.getByText('No access anymore')).toBeVisible();
 });

@@ -1,4 +1,5 @@
 import type { TraceKind } from './api';
+import type { Boundary } from './analysis';
 import type { Level, SpanKind } from './trace';
 
 /** Every text the panel shows or reads out, in German and English. */
@@ -72,6 +73,39 @@ export interface Texts {
     failedSpan: string;
     linesHere: string;
     shortened: (count: number) => string;
+    sql: string;
+    logView: string;
+    more: string;
+    errors: string;
+    showInTimeline: (name: string) => string;
+    uncovered: (outside: string, work: string) => string;
+    queryOrder: string;
+    inOrder: string;
+    byStatement: string;
+    sqlSummary: (count: number, time: string) => string;
+    repeatedStatements: (count: number) => string;
+    slowQueries: (count: number) => string;
+    nPlusOne: (count: number, parent: string | null) => string;
+    runs: (count: number) => string;
+    slow: string;
+    boundary: Record<Boundary, string>;
+    inTransaction: string;
+    errorType: string;
+    noQueries: string;
+    total: (time: string) => string;
+    levels: string;
+    searchLogs: string;
+    noLogs: string;
+    noLogsMatch: string;
+    inSpan: string;
+    nothingFailed: string;
+    workFailed: string;
+    workFailedStatus: (status: number) => string;
+    failedSpans: string;
+    errorLines: string;
+    maskedHint: string;
+    nothingMore: string;
+    eventsHint: string;
 }
 
 export type Lang = 'de' | 'en';
@@ -185,6 +219,49 @@ export const TEXTS: Record<Lang, Texts> = {
         failedSpan: 'Ended in an error',
         linesHere: 'Log lines in this span',
         shortened: (count) => `… ${count} more characters`,
+        sql: 'SQL',
+        logView: 'Logs',
+        more: 'More',
+        errors: 'Errors',
+        showInTimeline: (name) => `Show ${name} in the timeline`,
+        uncovered: (outside, work) =>
+            `${outside} of ${work} ran outside every span: time nothing recorded, such as hashing a password or waiting on a lock.`,
+        queryOrder: 'Show the queries',
+        inOrder: 'In order',
+        byStatement: 'By statement',
+        sqlSummary: (count, time) => `${count} ${count === 1 ? 'query' : 'queries'}, ${time} in all`,
+        repeatedStatements: (count) => `${count} ${count === 1 ? 'statement' : 'statements'} ran more than once`,
+        slowQueries: (count) => `${count} slow`,
+        nPlusOne: (count, parent) =>
+            `The same query ran ${count} times ${parent === null ? 'in the work itself' : `inside ${parent}`}: perhaps once per row or call, where one query for all of them would do.`,
+        runs: (count) => (count === 1 ? 'ran once' : `ran ${count} times`),
+        slow: 'slow',
+        boundary: {
+            begin: 'Transaction began',
+            commit: 'Transaction committed',
+            rollback: 'Transaction rolled back',
+            savepoint: 'Savepoint set',
+            release: 'Savepoint released',
+        },
+        inTransaction: 'in a transaction',
+        errorType: 'Error type',
+        noQueries: 'The work ran no query.',
+        total: (time) => `${time} in all`,
+        levels: 'Levels shown',
+        searchLogs: 'Search the log lines',
+        noLogs: 'No log line was written.',
+        noLogsMatch: 'No log line matches the filter.',
+        inSpan: 'In',
+        nothingFailed: 'Nothing failed.',
+        workFailed: 'The work itself failed.',
+        workFailedStatus: (status) => `The work itself failed with status ${status}.`,
+        failedSpans: 'Spans that failed',
+        errorLines: 'Log lines at error',
+        maskedHint:
+            'What the framework’s errors say is recorded as [masked], since it may quote a value. DEVTOOLS_ERROR_TEXT=true records it.',
+        nothingMore: 'Nothing else ran: no outgoing HTTP, cache, Redis, mail, SMS or nested work.',
+        eventsHint:
+            'Events don’t make spans in Laravel for Rust: they appear here only when the application logs or instruments them.',
     },
     de: {
         title: 'Entwicklerwerkzeuge',
@@ -294,5 +371,49 @@ export const TEXTS: Record<Lang, Texts> = {
         failedSpan: 'Endete mit einem Fehler',
         linesHere: 'Log-Zeilen in diesem Span',
         shortened: (count) => `… ${count} weitere Zeichen`,
+        sql: 'SQL',
+        logView: 'Logs',
+        more: 'Weitere',
+        errors: 'Fehler',
+        showInTimeline: (name) => `${name} in der Zeitleiste zeigen`,
+        uncovered: (outside, work) =>
+            `${outside} von ${work} liefen außerhalb jedes Spans: Zeit, die nichts aufgezeichnet hat, etwa das Hashen eines Passworts oder das Warten auf eine Sperre.`,
+        queryOrder: 'Abfragen zeigen',
+        inOrder: 'Der Reihe nach',
+        byStatement: 'Nach Anweisung',
+        sqlSummary: (count, time) => `${count} ${count === 1 ? 'Abfrage' : 'Abfragen'}, zusammen ${time}`,
+        repeatedStatements: (count) => `${count} ${count === 1 ? 'Anweisung' : 'Anweisungen'} mehrfach ausgeführt`,
+        slowQueries: (count) => `${count} langsam`,
+        nPlusOne: (count, parent) =>
+            `Dieselbe Abfrage lief ${count}-mal ${parent === null ? 'in der Arbeit selbst' : `in ${parent}`}: vielleicht einmal je Zeile oder Aufruf, wo eine Abfrage für alle reichen würde.`,
+        runs: (count) => (count === 1 ? 'einmal ausgeführt' : `${count}-mal ausgeführt`),
+        slow: 'langsam',
+        boundary: {
+            begin: 'Transaktion begonnen',
+            commit: 'Transaktion festgeschrieben',
+            rollback: 'Transaktion zurückgerollt',
+            savepoint: 'Sicherungspunkt gesetzt',
+            release: 'Sicherungspunkt freigegeben',
+        },
+        inTransaction: 'in einer Transaktion',
+        errorType: 'Fehlerart',
+        noQueries: 'Die Arbeit lief ohne Abfrage.',
+        total: (time) => `zusammen ${time}`,
+        levels: 'Gezeigte Stufen',
+        searchLogs: 'Log-Zeilen durchsuchen',
+        noLogs: 'Es wurde keine Log-Zeile geschrieben.',
+        noLogsMatch: 'Keine Log-Zeile passt zum Filter.',
+        inSpan: 'In',
+        nothingFailed: 'Nichts ist fehlgeschlagen.',
+        workFailed: 'Die Arbeit selbst ist fehlgeschlagen.',
+        workFailedStatus: (status) => `Die Arbeit selbst ist mit Status ${status} fehlgeschlagen.`,
+        failedSpans: 'Fehlgeschlagene Spans',
+        errorLines: 'Log-Zeilen der Stufe error',
+        maskedHint:
+            'Was die Fehler des Frameworks sagen, steht als [masked] da, weil es einen Wert zitieren kann. DEVTOOLS_ERROR_TEXT=true zeichnet es auf.',
+        nothingMore:
+            'Sonst lief nichts: kein ausgehendes HTTP, kein Cache, Redis, keine Mail, SMS oder eingebettete Arbeit.',
+        eventsHint:
+            'Ereignisse erzeugen in Laravel for Rust keine Spans: Sie erscheinen hier nur, wenn die Anwendung sie loggt oder instrumentiert.',
     },
 };

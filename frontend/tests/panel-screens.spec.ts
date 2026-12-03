@@ -12,7 +12,15 @@ const minutes = (n: number) => Date.UTC(2026, 11, 3, 9, 30, 0) - n * 60_000;
 const TRACES = [
     listed(PAGE, { name: 'GET /orders', queries: 14, repeated: 2, duration_us: 48_300, started_at_ms: minutes(0) }),
     listed('c2', { kind: 'job', name: 'SendInvoice', status: null, failed: true, started_at_ms: minutes(1) }),
-    listed('c3', { name: 'POST /orders', status: 422, warnings: 1, queries: 3, started_at_ms: minutes(2) }),
+    listed('c3', {
+        name: 'POST /orders',
+        status: 422,
+        warnings: 1,
+        queries: 8,
+        repeated: 1,
+        duration_us: 18_400,
+        started_at_ms: minutes(2),
+    }),
     listed('c4', { name: 'GET /login', status: 302, queries: 0, duration_us: 900, started_at_ms: minutes(3) }),
     listed('c5', { kind: 'scheduled_task', name: 'prune-sessions', status: null, started_at_ms: minutes(5) }),
     listed('c6', {
@@ -38,11 +46,24 @@ const STORE_SPANS = [
             'db.response.returned_rows': 1,
         },
     }),
-    span('SELECT customers', { start_us: 5_800, duration_us: 1_200, failed: true }),
+    span('SELECT customers', {
+        start_us: 5_800,
+        duration_us: 1_200,
+        failed: true,
+        fields: { 'db.query.text': 'select * from "customers" where "id" = $1', 'error.type': '22P02' },
+    }),
     span('COMMIT', { start_us: 7_200, duration_us: 400 }),
     span('cache forget', { kind: 'cache', target: 'laravel::cache', start_us: 7_900, duration_us: 150 }),
     span('mail OrderPlaced', { kind: 'mail', target: 'laravel::mail', start_us: 8_200, duration_us: 3_400 }),
     span('render', { parent: 6, kind: 'other', target: 'shop::mail', start_us: 8_400, duration_us: 2_600 }),
+    ...[0, 1, 2, 3].map((n) =>
+        span('SELECT products', {
+            parent: 7,
+            start_us: 8_600 + n * 500,
+            duration_us: 80 + n * 10,
+            fields: { 'db.query.text': 'select * from "products" where "id" = $1' },
+        }),
+    ),
     span('POST api.payments.test/charges', {
         kind: 'http',
         target: 'laravel::http',
@@ -102,6 +123,14 @@ for (const screen of SCREENS) {
                 await timeline.nth(2).click();
                 await page.getByRole('heading', { level: 3 }).waitFor();
                 await page.screenshot({ path: `test-results/screens/span-${shot}.png`, animations: 'disabled' });
+                for (const [index, view] of ['sql', 'logs', 'more', 'errors'].entries()) {
+                    await page
+                        .getByRole('tab')
+                        .nth(index + 2)
+                        .click();
+                    await page.getByRole('tabpanel').waitFor();
+                    await page.screenshot({ path: `test-results/screens/${view}-${shot}.png`, animations: 'disabled' });
+                }
                 await context.close();
             });
 

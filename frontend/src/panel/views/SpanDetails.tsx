@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import type { Texts } from '@/texts';
 import type { Span, Trace } from '@/trace';
 import { FieldList, FieldValue } from './FieldList';
-import { milliseconds } from './Timeline';
+import { elapsed } from './Timeline';
 
 interface Props {
     trace: Trace;
@@ -58,10 +58,10 @@ export function SpanDetails({ trace, span, texts, lang, select, close }: Props) 
                 <dt className="text-muted-foreground">{texts.target}</dt>
                 <dd className="font-mono break-all">{span.target}</dd>
                 <dt className="text-muted-foreground">{texts.startedAfter}</dt>
-                <dd className="tabular-nums">{milliseconds(span.start_us, lang)}</dd>
+                <dd className="tabular-nums">{elapsed(span.start_us, lang)}</dd>
                 <dt className="text-muted-foreground">{texts.duration}</dt>
                 <dd className="tabular-nums">
-                    {span.duration_us === null ? texts.openSpan : milliseconds(span.duration_us, lang)}
+                    {span.duration_us === null ? texts.openSpan : elapsed(span.duration_us, lang)}
                 </dd>
                 <dt className="text-muted-foreground">{texts.parent}</dt>
                 <dd className="min-w-0">
@@ -102,7 +102,7 @@ export function SpanDetails({ trace, span, texts, lang, select, close }: Props) 
                                     {texts.level[log.level]}
                                 </span>
                                 <span className="shrink-0 text-muted-foreground tabular-nums">
-                                    {milliseconds(log.at_us, lang)}
+                                    {elapsed(log.at_us, lang)}
                                 </span>
                                 <span className="min-w-0 flex-1">
                                     <FieldValue value={log.message} texts={texts} />

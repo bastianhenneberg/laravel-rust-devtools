@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { uncovered } from '@/analysis';
 import { cn } from '@/lib/utils';
 import type { Texts } from '@/texts';
 import type { Level, Span, Trace } from '@/trace';
@@ -17,8 +18,11 @@ const MARKS: Record<Level, string> = {
 };
 const TITLE = 200;
 
-/** Microseconds as milliseconds in `lang`. */
-export function milliseconds(us: number, lang: string): string {
+/** Microseconds in `lang`: as elapsed, or as microseconds below a tenth of one, which would read 0. */
+export function elapsed(us: number, lang: string): string {
+    if (us > 0 && us < 100) {
+        return `${new Intl.NumberFormat(lang, { maximumFractionDigits: 0 }).format(us)} µs`;
+    }
     return `${new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(us / 1000)} ms`;
 }
 
@@ -38,7 +42,7 @@ const Row = memo(function Row({ span, end, selected, texts, lang, select }: RowP
     const x = position(span.start_us, end);
     const width = Math.max(THINNEST, position(span.duration_us ?? 0, end));
     const name = span.name || texts.spanKind[span.kind];
-    const duration = span.duration_us === null ? texts.openSpan : milliseconds(span.duration_us, lang);
+    const duration = span.duration_us === null ? texts.openSpan : elapsed(span.duration_us, lang);
     const tone = span.failed ? 'fill-destructive text-destructive' : SPAN_TONES[span.kind];
 
     return (
@@ -50,7 +54,7 @@ const Row = memo(function Row({ span, end, selected, texts, lang, select }: RowP
                 aria-label={texts.spanLabel(
                     name,
                     span.failed ? `${texts.spanKind[span.kind]}, ${texts.failedSpan}` : texts.spanKind[span.kind],
-                    milliseconds(span.start_us, lang),
+                    elapsed(span.start_us, lang),
                     span.open ? `${duration}, ${texts.openSpan}` : duration,
                 )}
                 onClick={() => select(span.index)}
@@ -99,7 +103,8 @@ interface Props {
 /** The trace's spans on one time axis, in the order they started, and its log lines as marks. */
 export function Timeline({ trace, selected, texts, lang, select }: Props) {
     const end = trace.end_us;
-    const ticks = [0, 0.25, 0.5, 0.75, 1].map((share) => milliseconds(end * share, lang));
+    const ticks = [0, 0.25, 0.5, 0.75, 1].map((share) => elapsed(end * share, lang));
+    const outside = uncovered(trace);
 
     if (trace.spans.length === 0 && trace.logs.length === 0) {
         return <p className="p-3 text-xs text-muted-foreground">{texts.nothingRan}</p>;
@@ -107,6 +112,11 @@ export function Timeline({ trace, selected, texts, lang, select }: Props) {
 
     return (
         <div className="flex flex-col py-2">
+            {outside !== null && (
+                <p className="px-3 pb-2 text-xs text-muted-foreground">
+                    {texts.uncovered(elapsed(outside, lang), elapsed(trace.duration_us, lang))}
+                </p>
+            )}
             <div
                 aria-hidden="true"
                 className="grid grid-cols-[minmax(0,40%)_minmax(0,1fr)] gap-2 px-3 pb-1 md:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]"

@@ -23,6 +23,15 @@ All notable changes to this project are documented here. The format follows
   response and every five seconds while it is open, and clears the history after asking, with the
   application's `XSRF-TOKEN`. Whom the developer tools no longer let in is told so, with the way
   to log in again.
+- More views of a trace in the panel. **SQL** lists the queries in the order they ran or by statement,
+  marks a statement that ran more than once (as the history counts it), the same `SELECT` run three
+  times or more inside the same span (a likely N+1), slow queries (100 ms or more), failed ones with
+  their `error.type`, and transactions with where they began, committed or rolled back. **Logs**
+  filters the lines by level and text. **Errors** names the failed work, its failed spans and the
+  lines written at `error`, and says how to record what the framework's errors say. **More** groups
+  outgoing HTTP, cache, Redis, mail, SMS and nested work by kind, with what each worked on. Any of
+  them opens a span in the timeline. The overview and the timeline point out time the work spent
+  outside every span, and durations below a tenth of a millisecond read in microseconds.
 - A trace in the panel: an overview of what ran and what was logged, by kind and level, what the
   trace left out, open spans and the work's own fields; and a timeline of its spans on one time axis,
   nested in the span around each, coloured and named by kind, open ones dashed, with its log lines as

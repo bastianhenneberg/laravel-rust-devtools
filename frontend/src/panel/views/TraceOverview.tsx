@@ -1,13 +1,15 @@
 import { InfoIcon, TriangleAlertIcon } from 'lucide-react';
+import { uncovered } from '@/analysis';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import type { Texts } from '@/texts';
 import { LEVELS, SPAN_KINDS, type Trace } from '@/trace';
 import { cn } from '@/lib/utils';
 import { FieldList } from './FieldList';
 import { SPAN_TONES } from './kinds';
+import { elapsed } from './Timeline';
 
 /** What a trace holds, counted, and what it couldn't keep. */
-export function TraceOverview({ trace, texts }: { trace: Trace; texts: Texts }) {
+export function TraceOverview({ trace, texts, lang }: { trace: Trace; texts: Texts; lang: string }) {
     const kinds = SPAN_KINDS.map((kind) => ({
         kind,
         count: trace.spans.filter((span) => span.kind === kind).length,
@@ -18,10 +20,11 @@ export function TraceOverview({ trace, texts }: { trace: Trace; texts: Texts }) 
     })).filter(({ count }) => count > 0);
     const open = trace.spans.filter((span) => span.open).length;
     const dropped = trace.dropped.spans + trace.dropped.logs;
+    const outside = uncovered(trace);
 
     return (
         <div className="flex flex-col gap-4 p-3">
-            {(dropped > 0 || open > 0 || trace.broken > 0) && (
+            {(dropped > 0 || open > 0 || trace.broken > 0 || outside !== null) && (
                 <div className="flex flex-col gap-2">
                     {dropped > 0 && (
                         <Alert>
@@ -35,6 +38,14 @@ export function TraceOverview({ trace, texts }: { trace: Trace; texts: Texts }) 
                         <Alert>
                             <InfoIcon />
                             <AlertDescription>{texts.stillOpen(open)}</AlertDescription>
+                        </Alert>
+                    )}
+                    {outside !== null && (
+                        <Alert>
+                            <InfoIcon />
+                            <AlertDescription>
+                                {texts.uncovered(elapsed(outside, lang), elapsed(trace.duration_us, lang))}
+                            </AlertDescription>
                         </Alert>
                     )}
                     {trace.broken > 0 && (

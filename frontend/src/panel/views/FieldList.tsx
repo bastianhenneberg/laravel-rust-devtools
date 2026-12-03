@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { Texts } from '@/texts';
 import type { Fields } from '@/trace';
 
@@ -29,14 +30,22 @@ function shown(value: unknown): string {
     return typeof value === 'string' ? value : (JSON.stringify(bounded(value, 0)) ?? String(value));
 }
 
+interface ValueProps {
+    value: unknown;
+    texts: Texts;
+    /** How to show the text that is kept, as text nodes; as it is without. */
+    children?: (kept: string) => ReactNode;
+}
+
 /** A field's value, cut at `LONGEST` characters, saying how many it left out. */
-export function FieldValue({ value, texts }: { value: unknown; texts: Texts }) {
+export function FieldValue({ value, texts, children }: ValueProps) {
     const whole = shown(value);
     const cut = whole.length - LONGEST;
+    const kept = cut > 0 ? whole.slice(0, LONGEST) : whole;
 
     return (
         <pre className="font-mono text-xs whitespace-pre-wrap wrap-anywhere">
-            {cut > 0 ? whole.slice(0, LONGEST) : whole}
+            {children ? children(kept) : kept}
             {cut > 0 && <span className="text-muted-foreground"> {texts.shortened(cut)}</span>}
         </pre>
     );

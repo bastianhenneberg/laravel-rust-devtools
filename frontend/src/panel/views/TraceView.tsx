@@ -1,5 +1,15 @@
-import { ArrowLeftIcon, ChartGanttIcon, CircleAlertIcon, LayoutListIcon } from 'lucide-react';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+    ArrowLeftIcon,
+    ChartGanttIcon,
+    CircleAlertIcon,
+    DatabaseIcon,
+    LayersIcon,
+    LayoutListIcon,
+    ScrollTextIcon,
+    TriangleAlertIcon,
+    type LucideIcon,
+} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { TraceSummary } from '@/api';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -7,13 +17,45 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import type { Texts } from '@/texts';
-import { useTrace } from '@/trace';
+import { type Trace, useTrace } from '@/trace';
+import { Errors } from './Errors';
+import { Logs } from './Logs';
+import { More } from './More';
+import { Queries } from './Queries';
 import { SpanDetails } from './SpanDetails';
 import { Timeline } from './Timeline';
 import { TraceFacts } from './TraceFacts';
 import { TraceOverview } from './TraceOverview';
 
-export type View = 'overview' | 'timeline';
+export type View = 'overview' | 'timeline' | 'sql' | 'logs' | 'more' | 'errors';
+
+/** Each view's tab: its symbol, its name, and how many things it shows, if it counts any. */
+const TABS: { view: View; icon: LucideIcon; name: (texts: Texts) => string; count?: (trace: Trace) => number }[] = [
+    { view: 'overview', icon: LayoutListIcon, name: (texts) => texts.overview },
+    { view: 'timeline', icon: ChartGanttIcon, name: (texts) => texts.timeline, count: (trace) => trace.spans.length },
+    {
+        view: 'sql',
+        icon: DatabaseIcon,
+        name: (texts) => texts.sql,
+        count: (trace) => trace.spans.filter((span) => span.kind === 'query').length,
+    },
+    { view: 'logs', icon: ScrollTextIcon, name: (texts) => texts.logView, count: (trace) => trace.logs.length },
+    {
+        view: 'more',
+        icon: LayersIcon,
+        name: (texts) => texts.more,
+        count: (trace) => trace.spans.filter((span) => span.kind !== 'query').length,
+    },
+    {
+        view: 'errors',
+        icon: TriangleAlertIcon,
+        name: (texts) => texts.errors,
+        count: (trace) =>
+            Number(trace.failed) +
+            trace.spans.filter((span) => span.failed).length +
+            trace.logs.filter((log) => log.level === 'error').length,
+    },
+];
 
 /** Whether the window is at least as wide as `query` asks; the tabs stand beside the view from there. */
 function useMedia(query: string): boolean {
@@ -52,6 +94,23 @@ export function TraceView({ summary, view, show, texts, lang, back }: Props) {
             closed.current = null;
         }
     }, [span]);
+
+    // Opening a span from another view shows it in the timeline, its row in sight.
+    const revealed = useRef<number | null>(null);
+    const reveal = useCallback(
+        (index: number) => {
+            revealed.current = index;
+            setSpan(index);
+            show('timeline');
+        },
+        [show],
+    );
+    useEffect(() => {
+        if (view === 'timeline' && revealed.current !== null) {
+            document.getElementById(`span-${revealed.current}`)?.scrollIntoView({ block: 'nearest' });
+            revealed.current = null;
+        }
+    });
 
     const trace = loaded.state === 'ready' ? loaded.trace : null;
     const chosen = trace && span !== null ? (trace.spans[span] ?? null) : null;
@@ -113,21 +172,42 @@ export function TraceView({ summary, view, show, texts, lang, back }: Props) {
                         <TabsList
                             variant="line"
                             aria-label={texts.views}
-                            className="w-full justify-start rounded-none px-2 md:py-2"
+                            className="w-full justify-start overflow-x-auto rounded-none px-2 md:py-2"
                         >
-                            <TabsTrigger value="overview" className="flex-none">
-                                <LayoutListIcon aria-hidden="true" />
-                                {texts.overview}
-                            </TabsTrigger>
-                            <TabsTrigger value="timeline" className="flex-none">
-                                <ChartGanttIcon aria-hidden="true" />
-                                {texts.timeline}
-                                <span className="text-xs text-muted-foreground tabular-nums">{trace.spans.length}</span>
-                            </TabsTrigger>
+                            {TABS.map(({ view: tab, icon: Icon, name, count }) => {
+                                const counted = count?.(trace);
+                                return (
+                                    <TabsTrigger
+                                        key={tab}
+                                        value={tab}
+                                        className={cn('flex-none', counted === 0 && 'opacity-60')}
+                                    >
+                                        <Icon aria-hidden="true" />
+                                        {name(texts)}
+                                        {counted !== undefined && (
+                                            <span className="text-xs text-muted-foreground tabular-nums">
+                                                {counted}
+                                            </span>
+                                        )}
+                                    </TabsTrigger>
+                                );
+                            })}
                         </TabsList>
                     </div>
                     <TabsContent value="overview" className="min-w-0">
-                        <TraceOverview trace={trace} texts={texts} />
+                        <TraceOverview trace={trace} texts={texts} lang={lang} />
+                    </TabsContent>
+                    <TabsContent value="sql" className="min-w-0">
+                        <Queries trace={trace} texts={texts} lang={lang} reveal={reveal} />
+                    </TabsContent>
+                    <TabsContent value="logs" className="min-w-0">
+                        <Logs trace={trace} texts={texts} lang={lang} reveal={reveal} />
+                    </TabsContent>
+                    <TabsContent value="more" className="min-w-0">
+                        <More trace={trace} texts={texts} lang={lang} reveal={reveal} />
+                    </TabsContent>
+                    <TabsContent value="errors" className="min-w-0">
+                        <Errors trace={trace} texts={texts} lang={lang} reveal={reveal} />
                     </TabsContent>
                     <TabsContent value="timeline" className="min-w-0">
                         <div className={cn(chosen && beside && 'grid grid-cols-[minmax(0,1fr)_24rem]')}>

@@ -35,8 +35,8 @@ pub struct DevtoolsConfig {
     /// `DEVTOOLS_ERROR_TEXT`: whether traces record what an error says, which may quote a value.
     /// Off by default: a trace then keeps an error's kind, where it was raised and when, and records
     /// its text as `[masked]`, in a reported error, a job that will be retried and every field
-    /// named `error`. Turn it on while looking for a bug. Everyone who can read the traces sees those texts, as the developer tools' API at
-    /// `/_devtools/api` gives them.
+    /// named `error`. Turn it on while looking for a bug. Everyone who can read the traces sees
+    /// those texts, as the developer tools' API at `/_devtools/api` gives them.
     #[env("DEVTOOLS_ERROR_TEXT", default = false)]
     pub error_text: bool,
     /// `DEVTOOLS_KEY`: the key that opens the developer tools to someone who isn't on the

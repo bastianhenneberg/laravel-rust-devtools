@@ -1,5 +1,6 @@
 import { CircleAlertIcon, DatabaseIcon, RepeatIcon, TriangleAlertIcon } from 'lucide-react';
 import { workFailed, type TraceSummary } from '@/api';
+import { elapsed } from '@/format';
 import { cn } from '@/lib/utils';
 import type { Texts } from '@/texts';
 
@@ -17,7 +18,6 @@ function statusTone(trace: TraceSummary): string {
 
 /** What a trace measured and what deserves a look, in one line. */
 export function TraceFacts({ trace, texts, lang }: { trace: TraceSummary; texts: Texts; lang: string }) {
-    const number = new Intl.NumberFormat(lang, { maximumFractionDigits: 1 });
     const failed = workFailed(trace);
 
     return (
@@ -30,7 +30,7 @@ export function TraceFacts({ trace, texts, lang }: { trace: TraceSummary; texts:
             ) : failed ? (
                 <span className="font-semibold text-destructive">{texts.failedWork}</span>
             ) : null}
-            <span>{number.format(trace.duration_us / 1000)} ms</span>
+            <span>{elapsed(trace.duration_us, lang)}</span>
             <span className="flex items-center gap-1" title={texts.queries(trace.queries)}>
                 <DatabaseIcon aria-hidden="true" className="size-3" />
                 <span className="sr-only">{texts.queries(trace.queries)}</span>

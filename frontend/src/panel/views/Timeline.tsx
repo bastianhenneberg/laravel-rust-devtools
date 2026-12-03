@@ -1,30 +1,17 @@
 import { memo } from 'react';
 import { uncovered } from '@/analysis';
 import { cn } from '@/lib/utils';
+import { elapsed, lasted, named } from '@/format';
 import type { Texts } from '@/texts';
-import type { Level, Span, Trace } from '@/trace';
-import { SPAN_TONES } from './kinds';
+import type { Span, Trace } from '@/trace';
+import { LEVEL_TONES, SPAN_TONES } from './kinds';
 
 /** The width of the timeline in SVG units; a bar narrower than `THINNEST` would vanish. */
 const WIDE = 1000;
 const THINNEST = 2;
 /** Indents by depth, written out so Tailwind finds them; deeper spans keep the deepest. */
 const INDENTS = ['ps-0', 'ps-3', 'ps-6', 'ps-9', 'ps-12', 'ps-15', 'ps-18', 'ps-21', 'ps-24'];
-const MARKS: Record<Level, string> = {
-    debug: 'stroke-muted-foreground',
-    info: 'stroke-foreground',
-    warn: 'stroke-warning',
-    error: 'stroke-destructive',
-};
 const TITLE = 200;
-
-/** Microseconds in `lang`: as elapsed, or as microseconds below a tenth of one, which would read 0. */
-export function elapsed(us: number, lang: string): string {
-    if (us > 0 && us < 100) {
-        return `${new Intl.NumberFormat(lang, { maximumFractionDigits: 0 }).format(us)} µs`;
-    }
-    return `${new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(us / 1000)} ms`;
-}
 
 const position = (us: number, end: number) => Math.min(WIDE, (us / end) * WIDE);
 
@@ -41,8 +28,8 @@ interface RowProps {
 const Row = memo(function Row({ span, end, selected, texts, lang, select }: RowProps) {
     const x = position(span.start_us, end);
     const width = Math.max(THINNEST, position(span.duration_us ?? 0, end));
-    const name = span.name || texts.spanKind[span.kind];
-    const duration = span.duration_us === null ? texts.openSpan : elapsed(span.duration_us, lang);
+    const name = named(span, texts);
+    const duration = lasted(span, texts, lang);
     const tone = span.failed ? 'fill-destructive text-destructive' : SPAN_TONES[span.kind];
 
     return (
@@ -150,7 +137,7 @@ export function Timeline({ trace, selected, texts, lang, select }: Props) {
                                     x2={at}
                                     y1="0"
                                     y2="10"
-                                    className={MARKS[log.level]}
+                                    className={LEVEL_TONES[log.level]}
                                     strokeWidth="2"
                                     vectorEffect="non-scaling-stroke"
                                 >

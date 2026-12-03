@@ -66,6 +66,17 @@ function typing(event: KeyboardEvent): boolean {
     );
 }
 
+/**
+ * Milliseconds in `lang`, as the panel writes durations: below a tenth of one as microseconds, which
+ * would read 0. The panel's own function would put a chunk both files share into the launcher.
+ */
+function elapsed(ms: number, lang: string): string {
+    if (ms > 0 && ms < 0.1) {
+        return `${new Intl.NumberFormat(lang, { maximumFractionDigits: 0 }).format(ms * 1000)} µs`;
+    }
+    return `${new Intl.NumberFormat(lang, { maximumFractionDigits: 1 }).format(ms)} ms`;
+}
+
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
 
 /** The pill: what the last request of the page was, in a shadow root of its own element. */
@@ -197,7 +208,6 @@ export class Pill {
         const t = texts();
         const { pill, parts, place } = this;
         const shown = this.shown;
-        const number = new Intl.NumberFormat(t.lang, { maximumFractionDigits: 1 });
         const set = (part: HTMLElement, text: string, label?: string) => {
             const target = (part.lastElementChild as HTMLElement | null) ?? part;
             target.textContent = text;
@@ -237,7 +247,7 @@ export class Pill {
         const duration = shown?.durationMs;
         set(
             parts.duration,
-            shown ? (duration === undefined || duration === null ? '…' : `${number.format(duration)} ms`) : '',
+            shown ? (duration === undefined || duration === null ? '…' : elapsed(duration, t.lang)) : '',
             shown && (duration === undefined || duration === null) ? t.pending : undefined,
         );
         const queries = shown?.queries ?? null;

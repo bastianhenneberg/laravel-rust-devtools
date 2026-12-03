@@ -4,12 +4,12 @@ import { type QueryRow, queries } from '@/analysis';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { elapsed, lasted, named } from '@/format';
 import { cn } from '@/lib/utils';
 import type { Texts } from '@/texts';
 import type { Trace } from '@/trace';
 import { Sql } from './Sql';
-import { named, SpanLink } from './SpanLink';
-import { elapsed } from './Timeline';
+import { FailedBadge, SpanLink } from './SpanLink';
 
 type Order = 'order' | 'statement';
 
@@ -33,7 +33,6 @@ function Row({
     reveal: (index: number) => void;
 }) {
     const { span } = row;
-    const type = span.fields['error.type'];
 
     if (row.boundary) {
         return (
@@ -45,9 +44,7 @@ function Row({
             >
                 <span className="font-mono">{named(span, texts)}</span>
                 <span className="flex-1">{texts.boundary[row.boundary]}</span>
-                <span className="tabular-nums">
-                    {span.duration_us === null ? texts.openSpan : elapsed(span.duration_us, lang)}
-                </span>
+                <span className="tabular-nums">{lasted(span, texts, lang)}</span>
                 <SpanLink span={span} texts={texts} reveal={reveal} />
             </li>
         );
@@ -64,17 +61,11 @@ function Row({
             <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <Sql sql={row.statement ?? named(span, texts)} texts={texts} />
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                    <span className="tabular-nums">
-                        {span.duration_us === null ? texts.openSpan : elapsed(span.duration_us, lang)}
-                    </span>
+                    <span className="tabular-nums">{lasted(span, texts, lang)}</span>
                     {row.slow && <Badge variant="warning">{texts.slow}</Badge>}
                     {row.runs > 1 && <Badge variant="warning">{texts.runs(row.runs)}</Badge>}
                     {row.depth > 0 && <span>{texts.inTransaction}</span>}
-                    {span.failed && (
-                        <Badge variant="destructive" title={texts.errorType}>
-                            {typeof type === 'string' || typeof type === 'number' ? String(type) : texts.failedSpan}
-                        </Badge>
-                    )}
+                    {span.failed && <FailedBadge span={span} texts={texts} />}
                 </div>
             </div>
             <SpanLink span={span} texts={texts} reveal={reveal} />

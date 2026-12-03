@@ -26,7 +26,7 @@ export interface Span {
     fields: Fields;
 }
 
-interface Log {
+export interface Log {
     at_us: number;
     level: Level;
     target: string;

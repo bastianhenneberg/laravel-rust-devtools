@@ -3,10 +3,10 @@ import { uncovered } from '@/analysis';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import type { Texts } from '@/texts';
 import { LEVELS, SPAN_KINDS, type Trace } from '@/trace';
+import { elapsed } from '@/format';
 import { cn } from '@/lib/utils';
 import { FieldList } from './FieldList';
-import { SPAN_TONES } from './kinds';
-import { elapsed } from './Timeline';
+import { LEVEL_TONES, SPAN_TONES } from './kinds';
 
 /** What a trace holds, counted, and what it couldn't keep. */
 export function TraceOverview({ trace, texts, lang }: { trace: Trace; texts: Texts; lang: string }) {
@@ -86,11 +86,7 @@ export function TraceOverview({ trace, texts, lang }: { trace: Trace; texts: Tex
                         {levels.map(({ level, count }) => (
                             <li
                                 key={level}
-                                className={cn(
-                                    'rounded-md border px-2 py-1 text-xs tabular-nums',
-                                    level === 'error' && 'text-destructive',
-                                    level === 'warn' && 'text-warning',
-                                )}
+                                className={cn('rounded-md border px-2 py-1 text-xs tabular-nums', LEVEL_TONES[level])}
                             >
                                 {texts.level[level]}: {count}
                             </li>

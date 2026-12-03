@@ -1,19 +1,9 @@
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { cn } from '@/lib/utils';
 import type { Texts } from '@/texts';
-import { type Level, LEVELS, type Trace } from '@/trace';
-import { FieldList, FieldValue } from './FieldList';
-import { named, SpanLink } from './SpanLink';
-import { elapsed } from './Timeline';
-
-const TONES: Record<Level, string | undefined> = {
-    debug: 'text-muted-foreground',
-    info: undefined,
-    warn: 'text-warning',
-    error: 'text-destructive',
-};
+import { LEVELS, type Trace } from '@/trace';
+import { LogLine } from './LogLine';
 
 interface Props {
     trace: Trace;
@@ -75,33 +65,17 @@ export function Logs({ trace, texts, lang, reveal }: Props) {
                 <p className="p-3 text-xs text-muted-foreground">{texts.noLogsMatch}</p>
             ) : (
                 <ol aria-label={texts.logView}>
-                    {shown.map(({ log, index }) => {
-                        const span = log.span === null ? null : trace.spans[log.span];
-                        return (
-                            <li key={index} className="flex min-w-0 flex-col gap-1 border-b px-3 py-2">
-                                <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs">
-                                    <span className={cn('font-medium', TONES[log.level])}>
-                                        {texts.level[log.level]}
-                                    </span>
-                                    <span className="text-muted-foreground tabular-nums">
-                                        {elapsed(log.at_us, lang)}
-                                    </span>
-                                    <span className="min-w-0 truncate font-mono text-muted-foreground">
-                                        {log.target}
-                                    </span>
-                                    {span && (
-                                        <span className="ml-auto flex min-w-0 items-center gap-1 text-muted-foreground">
-                                            {texts.inSpan}
-                                            <span className="truncate font-mono">{named(span, texts)}</span>
-                                            <SpanLink span={span} texts={texts} reveal={reveal} />
-                                        </span>
-                                    )}
-                                </div>
-                                <FieldValue value={log.message} texts={texts} />
-                                {Object.keys(log.fields).length > 0 && <FieldList fields={log.fields} texts={texts} />}
-                            </li>
-                        );
-                    })}
+                    {shown.map(({ log, index }) => (
+                        <LogLine
+                            key={index}
+                            log={log}
+                            trace={trace}
+                            texts={texts}
+                            lang={lang}
+                            reveal={reveal}
+                            className="px-3"
+                        />
+                    ))}
                 </ol>
             )}
         </div>

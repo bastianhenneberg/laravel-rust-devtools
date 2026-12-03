@@ -178,6 +178,15 @@ test('a long trace keeps the first 60 spans of its timeline and counts the rest'
     expect(copied).toContain('- … and 15 more');
 });
 
+test('a line in a span without a name names the span’s kind', async ({ page }) => {
+    const unnamed = span('', { kind: 'query' });
+    const line = { at_us: 5, level: 'warn', target: 'shop', message: 'slow lookup', span: 0, fields: {} };
+    await open(page, api({ spans: [unnamed], logs: [line] }));
+    await page.getByRole('button', { name: 'Copy for AI' }).click();
+
+    expect(await clipboard(page)).toContain('- Warning · 5 µs · `shop` · In `Query`');
+});
+
 test('each list keeps its first 30 entries and counts the rest', async ({ page }) => {
     const statements = Array.from({ length: 75 }, (_, n) =>
         span(`SELECT t${n}`, { start_us: n, fields: { 'db.query.text': `select * from "t${n}"` } }),

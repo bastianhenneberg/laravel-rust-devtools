@@ -1,14 +1,11 @@
 import { ChartGanttIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { lasted, named } from '@/format';
 import { cn } from '@/lib/utils';
 import type { Texts } from '@/texts';
 import type { Span } from '@/trace';
 import { SPAN_TONES } from './kinds';
-import { elapsed } from './Timeline';
-
-/** A span's name, or its kind's when it has none. */
-export const named = (span: Span, texts: Texts) => span.name || texts.spanKind[span.kind];
 
 /** A button that opens `span` in the timeline. */
 export function SpanLink({ span, texts, reveal }: { span: Span; texts: Texts; reveal: (index: number) => void }) {
@@ -35,12 +32,22 @@ interface LineProps {
     reveal: (index: number) => void;
 }
 
+/** That `span` failed, by its `error.type` when it has one. */
+export function FailedBadge({ span, texts }: { span: Span; texts: Texts }) {
+    const type = span.fields['error.type'];
+
+    return (
+        <Badge variant="destructive" title={texts.errorType}>
+            {typeof type === 'string' || typeof type === 'number' ? String(type) : texts.failedSpan}
+        </Badge>
+    );
+}
+
 /** The fields that say what a span of its kind worked on, the first one it has. */
 const DETAILS = ['url.full', 'cache.key', 'db.query.text', 'messaging.destination.name'];
 
 /** One span in a list: its kind, name, what it worked on, duration, how it failed, and the way into the timeline. */
 export function SpanLine({ span, texts, lang, reveal }: LineProps) {
-    const type = span.fields['error.type'];
     const status = span.fields['http.response.status_code'];
     const detail = DETAILS.map((name) => span.fields[name]).find((value) => typeof value === 'string');
 
@@ -64,14 +71,8 @@ export function SpanLine({ span, texts, lang, reveal }: LineProps) {
                     </span>
                 )}
             </span>
-            {span.failed && (
-                <Badge variant="destructive" title={texts.errorType}>
-                    {typeof type === 'string' || typeof type === 'number' ? String(type) : texts.failedSpan}
-                </Badge>
-            )}
-            <span className="shrink-0 text-muted-foreground tabular-nums">
-                {span.duration_us === null ? texts.openSpan : elapsed(span.duration_us, lang)}
-            </span>
+            {span.failed && <FailedBadge span={span} texts={texts} />}
+            <span className="shrink-0 text-muted-foreground tabular-nums">{lasted(span, texts, lang)}</span>
             <SpanLink span={span} texts={texts} reveal={reveal} />
         </li>
     );

@@ -3,9 +3,8 @@ import { workFailed } from '@/api';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import type { Texts } from '@/texts';
 import type { Trace } from '@/trace';
-import { FieldList, FieldValue } from './FieldList';
-import { named, SpanLine, SpanLink } from './SpanLink';
-import { elapsed } from './Timeline';
+import { LogLine } from './LogLine';
+import { SpanLine } from './SpanLink';
 
 const MASKED = '[masked]';
 
@@ -63,29 +62,10 @@ export function Errors({ trace, texts, lang, reveal }: Props) {
                             <AlertDescription>{texts.maskedHint}</AlertDescription>
                         </Alert>
                     )}
-                    <ul className="flex flex-col gap-2">
-                        {lines.map((log, index) => {
-                            const span = log.span === null ? null : trace.spans[log.span];
-                            return (
-                                <li key={index} className="flex min-w-0 flex-col gap-1 border-b pb-2">
-                                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                                        <span className="tabular-nums">{elapsed(log.at_us, lang)}</span>
-                                        <span className="min-w-0 truncate font-mono">{log.target}</span>
-                                        {span && (
-                                            <span className="ml-auto flex min-w-0 items-center gap-1">
-                                                {texts.inSpan}
-                                                <span className="truncate font-mono">{named(span, texts)}</span>
-                                                <SpanLink span={span} texts={texts} reveal={reveal} />
-                                            </span>
-                                        )}
-                                    </div>
-                                    <FieldValue value={log.message} texts={texts} />
-                                    {Object.keys(log.fields).length > 0 && (
-                                        <FieldList fields={log.fields} texts={texts} />
-                                    )}
-                                </li>
-                            );
-                        })}
+                    <ul>
+                        {lines.map((log, index) => (
+                            <LogLine key={index} log={log} trace={trace} texts={texts} lang={lang} reveal={reveal} />
+                        ))}
                     </ul>
                 </section>
             )}

@@ -1,6 +1,6 @@
 import { ClockIcon, GlobeIcon, LayersIcon, type LucideIcon, TerminalIcon, TimerIcon, WorkflowIcon } from 'lucide-react';
 import type { TraceKind } from '@/api';
-import type { SpanKind } from '@/trace';
+import type { Level, SpanKind } from '@/trace';
 
 /** The symbol of each kind of work. */
 export const KIND_ICONS: Record<TraceKind, LucideIcon> = {
@@ -22,4 +22,12 @@ export const SPAN_TONES: Record<SpanKind, string> = {
     sms: 'fill-chart-4 text-chart-4',
     work: 'fill-chart-5 text-chart-5',
     other: 'fill-muted-foreground text-muted-foreground',
+};
+
+/** The colour of each log level, for its name and its mark in the timeline. */
+export const LEVEL_TONES: Record<Level, string> = {
+    debug: 'stroke-muted-foreground text-muted-foreground',
+    info: 'stroke-foreground text-foreground',
+    warn: 'stroke-warning text-warning',
+    error: 'stroke-destructive text-destructive',
 };

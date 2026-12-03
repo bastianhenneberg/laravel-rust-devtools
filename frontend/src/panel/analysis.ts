@@ -52,7 +52,7 @@ interface NPlusOne {
     spans: Span[];
 }
 
-export interface Queries {
+interface Queries {
     rows: QueryRow[];
     /** Statements by how often they ran, then by their time. */
     groups: Group[];

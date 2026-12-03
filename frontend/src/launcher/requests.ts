@@ -1,3 +1,6 @@
+// A type only: the launcher stays one file, without a chunk it shares with the panel.
+import type { TraceSummary } from '../panel/api';
+
 /** Where the developer tools' own routes start; requests to them aren't the page's. */
 const PREFIX = '/_devtools';
 
@@ -115,7 +118,7 @@ export function watch(observe: (seen: Seen) => void): typeof fetch {
 
         return response;
     };
-    // The native's name and length, for code of the page that looks at either.
+    // The native's name, for code of the page that looks at it.
     Object.defineProperty(wrapped, 'name', { value: 'fetch' });
     window.fetch = wrapped;
 
@@ -172,16 +175,6 @@ export async function summary(fetcher: typeof fetch, id: string): Promise<Summar
     }
 
     return null;
-}
-
-/** A trace's summary, as `/_devtools/api/traces/{id}/summary` gives it. */
-interface TraceSummary {
-    duration_us: number;
-    status: number | null;
-    failed: boolean;
-    queries: number;
-    warnings: number;
-    repeated: number;
 }
 
 function summarize(trace: TraceSummary): Summary {

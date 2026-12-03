@@ -2,14 +2,14 @@ import { queries, SLOW_US, uncovered } from './analysis';
 import { workFailed } from './api';
 import type { Texts } from './texts';
 import type { Fields, Span, Trace } from './trace';
-import { elapsed } from './views/Timeline';
+import { elapsed, lasted, named } from './format';
 
 /** The timeline keeps its first spans, and each list its first entries; the rest are counted. */
 const SPANS = 60;
 const ENTRIES = 30;
 /** The Markdown ends, between two entries, before it grows longer than this, and says so. */
 const LONGEST_MARKDOWN = 100_000;
-/** A field's value or a line's message longer than this is cut, as the panel cuts it. */
+/** A value, message or name longer than this is cut: the Markdown is for reading, the export holds all of it. */
 const LONGEST = 2_000;
 
 const cut = (text: string) => (text.length > LONGEST ? `${text.slice(0, LONGEST)} …` : text);
@@ -46,9 +46,8 @@ const fields = (values: Fields) => block(cut(JSON.stringify(values, null, 2)), '
  */
 export function markdown(trace: Trace, texts: Texts, lang: string): string {
     const span = (one: Span) => {
-        const time = one.duration_us === null ? texts.openSpan : elapsed(one.duration_us, lang);
         const failed = one.failed ? ` — ${texts.failedSpan}` : '';
-        return `${'  '.repeat(Math.min(one.depth, 8))}- ${elapsed(one.start_us, lang)} +${time} ${code(one.name || texts.spanKind[one.kind])} (${texts.spanKind[one.kind]})${failed}`;
+        return `${'  '.repeat(Math.min(one.depth, 8))}- ${elapsed(one.start_us, lang)} +${lasted(one, texts, lang)} ${code(named(one, texts))} (${texts.spanKind[one.kind]})${failed}`;
     };
     const found = queries(trace);
     const outside = uncovered(trace);
@@ -95,10 +94,7 @@ export function markdown(trace: Trace, texts: Texts, lang: string): string {
     if (found.rows.length > 0) {
         add('', `## ${texts.sql}`, '', texts.sqlSummary(found.rows.length, elapsed(found.total_us, lang)));
         for (const hint of found.hints) {
-            add(
-                '',
-                `> ${texts.nPlusOne(hint.spans.length, hint.parent ? code(hint.parent.name || texts.spanKind[hint.parent.kind]) : null)}`,
-            );
+            add('', `> ${texts.nPlusOne(hint.spans.length, hint.parent ? code(named(hint.parent, texts)) : null)}`);
         }
         for (const group of found.groups.slice(0, ENTRIES)) {
             const slow = group.spans.some((one) => (one.duration_us ?? 0) >= SLOW_US) ? `, ${texts.slow}` : '';
@@ -123,7 +119,7 @@ export function markdown(trace: Trace, texts: Texts, lang: string): string {
                 typeof type === 'string' || typeof type === 'number'
                     ? `, ${texts.errorType}: ${code(String(type))}`
                     : '';
-            add(`- ${code(one.name || texts.spanKind[one.kind])} (${texts.spanKind[one.kind]}${kind})`);
+            add(`- ${code(named(one, texts))} (${texts.spanKind[one.kind]}${kind})`);
         }
         if (failed.length > ENTRIES) {
             add(`- ${texts.notShown(failed.length - ENTRIES)}`);
@@ -133,7 +129,8 @@ export function markdown(trace: Trace, texts: Texts, lang: string): string {
     if (lines.length > 0) {
         add('', `## ${texts.warnLines}`);
         for (const log of lines.slice(0, ENTRIES)) {
-            const where = log.span === null ? '' : ` · ${texts.inSpan} ${code(trace.spans[log.span]?.name ?? '')}`;
+            const span = log.span === null ? undefined : trace.spans[log.span];
+            const where = span ? ` · ${texts.inSpan} ${code(named(span, texts))}` : '';
             add(
                 '',
                 `- ${texts.level[log.level]} · ${elapsed(log.at_us, lang)} · ${code(log.target)}${where}`,

@@ -12,6 +12,7 @@ async function open(page: Page, lang = 'en') {
             two: { name: 'POST /api/two', status: 500, failed: true },
             // What the server named and answered can differ from what the browser saw, as behind a proxy.
             moved: { name: 'GET /elsewhere', status: 500 },
+            quick: { name: 'GET /api/quick', duration_us: 40 },
             visit: { name: 'GET /customers', status: 200, queries: ['select c'] },
         },
         endpoints: {
@@ -20,6 +21,7 @@ async function open(page: Page, lang = 'en') {
             '/customers': { trace: 'visit' },
             '/api/late': { trace: 'late' },
             '/api/moved': { trace: 'moved', status: 200 },
+            '/api/quick': { trace: 'quick' },
             '/_devtools/api/traces': { trace: 'own' },
         },
     });
@@ -48,6 +50,13 @@ test('the pill shows the page with what its trace measured', async ({ page }) =>
     // Only a part that says something more than its text is an image with a name.
     await expect(part(page, 'duration')).not.toHaveAttribute('role');
     await expect(part(page, 'duration')).not.toHaveAttribute('aria-label');
+});
+
+test('a duration below a tenth of a millisecond reads in microseconds, as in the panel', async ({ page }) => {
+    await open(page);
+
+    await page.evaluate(() => fetch('/api/quick'));
+    await expect(part(page, 'duration')).toHaveText('40 µs');
 });
 
 test('the trace adds what the browser didn’t see, not what it saw', async ({ page }) => {

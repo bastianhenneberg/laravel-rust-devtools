@@ -69,8 +69,25 @@ fn create(root: &Path, envs: &[(&str, &str)]) -> Application {
         .create()
 }
 
-fn root(test: &str) -> PathBuf {
-    Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("provider-{test}-{}", std::process::id()))
+/// The root of a test's application, removed when the test ends, also when it fails.
+struct Root(PathBuf);
+
+impl Drop for Root {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+impl std::ops::Deref for Root {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+fn root(test: &str) -> Root {
+    Root(Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("provider-{test}-{}", std::process::id())))
 }
 
 /// Serve `GET /orders` and run a job, as the application's process.
@@ -147,7 +164,6 @@ fn a_local_application_records_into_its_storage() {
     );
     // What an error says stays masked until the application asks for it.
     assert_eq!(payment_line(&root).fields["error"], "[masked]");
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[cfg(debug_assertions)]
@@ -163,7 +179,6 @@ fn an_application_may_ask_for_what_errors_say() {
         payment_line(&root).fields["error"],
         "card of top-secret@example.com declined"
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

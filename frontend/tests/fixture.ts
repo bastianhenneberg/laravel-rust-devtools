@@ -69,7 +69,14 @@ function body(trace: Trace) {
             failed: false,
             fields: { 'db.query.text': statement },
         })),
-        logs: (trace.logs ?? []).map((level) => ({ at_us: 0, level, target: 'app', message: 'm', span: null, fields: {} })),
+        logs: (trace.logs ?? []).map((level) => ({
+            at_us: 0,
+            level,
+            target: 'app',
+            message: 'm',
+            span: null,
+            fields: {},
+        })),
         dropped: { spans: 0, logs: 0 },
     });
 }

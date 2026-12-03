@@ -21,7 +21,9 @@ const PAGE = `<main id="app"><header><h1>Orders</h1><nav><a href="/">Home</a> <a
 /** Every computed style of every element of the page outside the launcher, and what else it has. */
 async function snapshot(page: Page) {
     return page.evaluate(() => {
-        const elements = [...document.querySelectorAll('*')].filter((element) => element.localName !== 'laravel-rust-devtools');
+        const elements = [...document.querySelectorAll('*')].filter(
+            (element) => element.localName !== 'laravel-rust-devtools',
+        );
         return {
             styles: elements.map((element) => {
                 const style = getComputedStyle(element);
@@ -56,18 +58,23 @@ test('the pill looks the same on a page with rules of its own', async ({ page })
     const shot = async (head: string) => {
         // The page keeps to its top, so the glass shows the same plain background behind the pill.
         const top = `<div style="height: 120px; overflow: hidden">${PAGE}</div>`;
-        await serve(page, { pages: { '/': html(top, { head }) }, traces: { page: { name: 'GET /', queries: ['a', 'a'] } } });
+        await serve(page, {
+            pages: { '/': html(top, { head }) },
+            traces: { page: { name: 'GET /', queries: ['a', 'a'] } },
+        });
         await page.goto(`${ORIGIN}/`);
         await expect(pill(page)).toContainText('84');
         // Custom properties inherit into a shadow root; the pill sets each one it uses itself.
         const styles = await page.evaluate(() =>
-            [...(document.querySelector('laravel-rust-devtools')?.shadowRoot?.querySelectorAll('*') ?? [])].map((element) => {
-                const style = getComputedStyle(element);
-                return [...style]
-                    .filter((name) => !name.startsWith('--'))
-                    .map((name) => `${name}=${style.getPropertyValue(name)}`)
-                    .join(';');
-            }),
+            [...(document.querySelector('laravel-rust-devtools')?.shadowRoot?.querySelectorAll('*') ?? [])].map(
+                (element) => {
+                    const style = getComputedStyle(element);
+                    return [...style]
+                        .filter((name) => !name.startsWith('--'))
+                        .map((name) => `${name}=${style.getPropertyValue(name)}`)
+                        .join(';');
+                },
+            ),
         );
         const host = await page.evaluate(() => {
             const style = getComputedStyle(document.querySelector('laravel-rust-devtools') as Element);

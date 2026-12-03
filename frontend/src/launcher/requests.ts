@@ -27,7 +27,9 @@ export interface Summary {
 }
 
 /** What `Server-Timing` says: the application's time and its queries. */
-function timing(entries: { name: string; duration: number; description: string }[]): Pick<Seen, 'durationMs' | 'queries'> {
+function timing(
+    entries: { name: string; duration: number; description: string }[],
+): Pick<Seen, 'durationMs' | 'queries'> {
     const app = entries.find((entry) => entry.name === 'app');
     const db = entries.find((entry) => entry.name === 'db');
     const queries = db ? Number.parseInt(db.description, 10) : Number.NaN;
@@ -78,7 +80,12 @@ function seen(method: string, url: string, status: number, header: (name: string
     } catch {
         return null;
     }
-    if (!id || target.origin !== location.origin || target.pathname === PREFIX || target.pathname.startsWith(`${PREFIX}/`)) {
+    if (
+        !id ||
+        target.origin !== location.origin ||
+        target.pathname === PREFIX ||
+        target.pathname.startsWith(`${PREFIX}/`)
+    ) {
         return null;
     }
 

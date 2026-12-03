@@ -37,7 +37,10 @@ test('the pill shows the page with what its trace measured', async ({ page }) =>
     await expect(part(page, 'queries')).toHaveAttribute('aria-label', '3 queries');
     // A query that ran twice and a warning.
     await expect(part(page, 'hints')).toHaveText('2');
-    await expect(part(page, 'hints')).toHaveAttribute('title', '1 log line at warn or above, 1 query ran more than once');
+    await expect(part(page, 'hints')).toHaveAttribute(
+        'title',
+        '1 log line at warn or above, 1 query ran more than once',
+    );
     await expect(part(page, 'more')).toBeHidden();
 });
 
@@ -183,7 +186,7 @@ test('without the pointer, the pill rests half off its edge', async ({ page }) =
     await expect(pill(page)).not.toHaveClass(/resting/);
 });
 
-test('the pill speaks the page\'s language', async ({ page }) => {
+test("the pill speaks the page's language", async ({ page }) => {
     await open(page, 'de');
 
     await expect(pill(page)).toHaveAttribute('aria-label', 'Entwicklerwerkzeuge');

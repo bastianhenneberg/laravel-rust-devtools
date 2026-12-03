@@ -18,12 +18,13 @@ test('a policy without inline styles still styles the pill', async ({ page }) =>
     await expect(pill(page)).toHaveCSS('border-radius', '999px');
 });
 
-test('under a policy with a nonce, the launcher runs with the page\'s nonce', async ({ page }) => {
+test("under a policy with a nonce, the launcher runs with the page's nonce", async ({ page }) => {
     await serve(page, {
         pages: { '/orders': html('<h1>Orders</h1>', { nonce: 'r4nd0m' }) },
         traces: TRACES,
         headers: {
-            'content-security-policy': "default-src 'self'; script-src 'nonce-r4nd0m' 'strict-dynamic'; style-src 'self'",
+            'content-security-policy':
+                "default-src 'self'; script-src 'nonce-r4nd0m' 'strict-dynamic'; style-src 'self'",
         },
     });
     await page.goto(`${ORIGIN}/orders`);
@@ -32,7 +33,7 @@ test('under a policy with a nonce, the launcher runs with the page\'s nonce', as
     await expect(pill(page)).toHaveCSS('position', 'fixed');
 });
 
-test('typing in the page\'s fields is the page\'s, Shift+Alt+D included', async ({ page }) => {
+test("typing in the page's fields is the page's, Shift+Alt+D included", async ({ page }) => {
     const fields = `<input id="input"><textarea id="textarea"></textarea>
         <select id="select"><option>a</option></select><div id="editable" contenteditable>text</div>
         <div id="host"></div>
@@ -91,7 +92,7 @@ for (const [what, answer] of [
     });
 }
 
-test('the page\'s fetch still looks like fetch', async ({ page }) => {
+test("the page's fetch still looks like fetch", async ({ page }) => {
     await serve(page, { pages: { '/orders': html('<h1>Orders</h1>') }, traces: TRACES });
     await page.goto(`${ORIGIN}/orders`);
     await expect(pill(page)).toBeVisible();

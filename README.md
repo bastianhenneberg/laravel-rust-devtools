@@ -32,6 +32,7 @@ checked in. Its browser tests serve their own pages and need no server:
 ```shell
 cd frontend
 npm ci
+npm run check   # types, formatting (oxfmt) and lints (oxlint); `npm run fmt` formats
 npm run build   # the same bytes for the same lockfile
 npx playwright test
 ```

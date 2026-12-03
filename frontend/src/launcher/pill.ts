@@ -69,7 +69,10 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 /** The pill: what the last request of the page was, in a shadow root of its own element. */
 export class Pill {
     private readonly pill: HTMLElement;
-    private readonly parts: Record<'logo' | 'method' | 'path' | 'status' | 'duration' | 'queries' | 'hints' | 'more', HTMLElement>;
+    private readonly parts: Record<
+        'logo' | 'method' | 'path' | 'status' | 'duration' | 'queries' | 'hints' | 'more',
+        HTMLElement
+    >;
     private place = load();
     private shown: (Seen & Partial<Pick<Summary, 'serverError' | 'logs' | 'repeated'>>) | null = null;
     private more = 0;

@@ -63,3 +63,11 @@ All notable changes to this project are documented here. The format follows
   up to 2 MiB by default: a larger trace keeps the beginning of the work and leaves out its later
   spans and log lines, but not the work's own fields. `StoreError::Json` reports a trace that
   isn't valid JSON.
+
+### Development
+
+- The frontend is formatted with oxfmt, as connect-manager-rust's `vp fmt` does, and linted with
+  oxlint (`npm run check`, also in CI). Both are MIT-licensed, maintained by the oxc project
+  (releases every few weeks, the last on 30.11.2026), ship one native binary per platform and
+  bring one more package, tinypool (MIT). Vite Plus itself, which runs them in
+  connect-manager-rust, would replace Vite and bring Vitest and some 50 MB for these two tools.

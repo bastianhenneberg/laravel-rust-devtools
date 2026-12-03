@@ -4,11 +4,14 @@
     "type": "module",
     "scripts": {
         "build": "tsc --noEmit && vite build",
-        "check": "tsc --noEmit",
+        "check": "tsc --noEmit && oxfmt --check && oxlint --deny-warnings",
+        "fmt": "oxfmt",
         "test": "playwright test"
     },
     "devDependencies": {
         "@playwright/test": "1.65.2",
+        "oxfmt": "0.81.0",
+        "oxlint": "1.96.0",
         "typescript": "7.0.2",
         "vite": "8.4.1"
     }

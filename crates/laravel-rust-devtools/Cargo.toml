@@ -1,15 +1,15 @@
 [package]
 name = "laravel-rust-devtools"
-version = "0.3.0"
+version = "0.3.1"
 description = "Developer tools for Laravel for Rust applications: an app inspector and request debugger in a floating toolbar."
 keywords = ["laravel", "devtools", "debugbar", "tracing", "inertia"]
 categories = ["development-tools::debugging", "web-programming"]
-readme = "README.md"
+readme = "../../README.md"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-include = ["src/**", "!src/tests/**", "dist/**", "Cargo.toml", "README.md", "LICENSE"]
+include = ["/src/**", "!/src/tests/**", "/dist/**", "/Cargo.toml", "/LICENSE", "/CHANGELOG.md"]
 
 [lints]
 workspace = true

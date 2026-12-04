@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.3.1 – 2026-12-04
+
+### Fixed
+
+- On a phone, the pill no longer covers the buttons a page ends with: in a window narrower than
+  768 pixels it starts on the right edge instead of the lower one, and shows only its logo while it
+  rests. A place the browser already keeps for it stays.
+
+### Changed
+
+- The README follows the outline of the other Laravel Rust packages: requirements, six steps to
+  install, the routes, Without Inertia, configuration and limitations. crates.io and GitHub show
+  the same README, and the crate includes this changelog.
+
 ## 0.3.0 – 2026-12-04
 
 ### Changed
@@ -49,7 +63,8 @@ All notable changes to this project are documented here. The format follows
 ## 0.1.0 – 2026-12-03
 
 The first release: developer tools for Laravel for Rust applications, with a pill on each page, a
-panel with the history of the application's work, and the recording behind them. It needs Laravel
+panel with the history of the application's work, and the recording behind them. The package grew
+inside an application and moved into a repository of its own. It needs Laravel
 for Rust 0.1.4 or later and Rust 1.99 or later.
 
 ### Added

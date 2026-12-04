@@ -1,33 +1,44 @@
-# Laravel for Rust DevTools
+# Laravel Rust DevTools
 
-Entwicklerwerkzeuge für Anwendungen mit [Laravel for Rust](https://laravel.com/rust).
+Entwicklerwerkzeuge für Anwendungen mit [Laravel for Rust](https://laravel.com/rust): eine Pille unten
+auf jeder Seite mit deren letzter Anfrage und ein Panel mit dem Verlauf der Anfragen,
+Konsolenbefehle, Jobs und geplanten Aufgaben der Anwendung, jeweils mit Zeitleiste, Abfragen,
+Log-Zeilen, ausgehendem HTTP, Cache, Mail und Fehlern. Sie läuft nur in der Entwicklung,
+Release-Builds enthalten nichts davon.
 
-Dies ist ein Community-Paket. Es stammt nicht von Laravel, wird nicht von Laravel gepflegt und
-ist nicht offiziell von Laravel.
+Dies ist ein Community-Paket. Es stammt nicht von Laravel, wird nicht von Laravel gepflegt und ist
+nicht offiziell von Laravel. English: [README.md](https://github.com/bastianhenneberg/laravel-rust-devtools/blob/main/README.md)
 
-English: [crates/laravel-rust-devtools/README.md](crates/laravel-rust-devtools/README.md)
+![Das Panel: links der Verlauf, rechts die Abfragen einer Anfrage, mit dem Hinweis auf ein wahrscheinliches N+1](https://raw.githubusercontent.com/bastianhenneberg/laravel-rust-devtools/main/docs/images/sql-de.png)
 
-Eine schwebende Leiste für Anwendungen in der Entwicklung: eine Pille unten auf jeder Seite mit
-deren letzter Anfrage und ein Panel mit dem Verlauf der Anfragen, Konsolenbefehle, Jobs und
-geplanten Aufgaben der Anwendung, jeweils mit Zeitleiste, Abfragen, Log-Zeilen, ausgehendem HTTP,
-Cache, Mail und Fehlern. Sie läuft nur in der Entwicklung, Release-Builds enthalten nichts davon.
+## Voraussetzungen
 
-![Das Panel: links der Verlauf, rechts die Abfragen einer Anfrage, mit dem Hinweis auf ein wahrscheinliches N+1](docs/images/sql-de.png)
+- laravel-rust 0.2 (eine Anwendung auf laravel-rust 0.1 bleibt bei Version 0.2.1 dieses Crates)
+- Rust 1.99 oder neuer
+- Keine Datenbank und kein Node: Der Verlauf liegt in Dateien, und die Skripte der Pille und des
+  Panels sind ins Crate eingebaut.
+- Das Crate hat keine Cargo-Features.
 
-Geplant für spätere Versionen: ein Inspektor für die Anwendung selbst (Routen, Seiten, Schema,
-Migrationen, Queues, Feature-Flags, Übersetzungen), Inertia-Props und `EXPLAIN` für eine Abfrage.
-
-## Installieren
-
-Das Crate hinzufügen:
+## 1. Installieren
 
 ```shell
 cargo add laravel-rust-devtools
 ```
 
-und seinen Service-Provider in `src/app.rs` registrieren. In einer neuen Anwendung hat
-`src/app.rs` noch kein `with_providers`: Es kommt in die Kette, die mit `Application::configure()`
-beginnt.
+Die DevTools zeichnen in `storage/devtools` auf; alle Prozesse der Anwendung teilen sich dieses
+Verzeichnis. Es gehört in die `.gitignore` der Anwendung:
+
+```gitignore
+/storage/devtools
+```
+
+Einen Befehl `devtools:ui` gibt es nicht: Pille und Panel sind keine Seiten der Anwendung und kommen
+fertig gebaut mit dem Crate.
+
+## 2. Provider registrieren
+
+Den Service-Provider in `src/app.rs` registrieren. In einer neuen Anwendung hat `src/app.rs` noch
+kein `with_providers`: Es kommt in die Kette, die mit `Application::configure()` beginnt.
 
 ```rust
 use laravel::Application;
@@ -39,25 +50,14 @@ Application::configure()
     })
 ```
 
-Die DevTools laufen nur in einem Build mit Debug-Assertions, wie ihn `cargo run` und
-`cargo build` standardmäßig bauen, mit `APP_ENV=local` und solange nicht `DEVTOOLS_ENABLED=false`
-gesetzt ist. Dann zeichnen sie jede Anfrage, jeden Konsolenbefehl, jeden
-Job und jede geplante Aufgabe in `storage/devtools` auf. Alle Prozesse der Anwendung teilen sich
-dieses Verzeichnis. Es gehört in die `.gitignore` der Anwendung:
+## 3. Migrieren
 
-```gitignore
-/storage/devtools
-```
+Nichts zu migrieren: Der Verlauf liegt in Dateien unter `storage/devtools`, nicht in der Datenbank.
 
-Überall sonst fügt der Provider nichts hinzu: nicht in den Tests der Anwendung und nicht in einem
-Build ohne Debug-Assertions, wie ihn `cargo build --release` standardmäßig baut, der nichts von den
-DevTools enthält: keine Aufzeichnung, keine Routen, keine Leiste, kein Skript. Nur `DevtoolsConfig`
-bleibt, mit den Namen ihrer Einstellungen, damit eine Anwendung, die sie in `src/app.rs` setzt, in
-beiden Builds baut. Es entscheidet `debug-assertions`, nicht der Name des Profils: Ein Profil, das sie
-einschaltet, ob Release oder nicht, kompiliert die DevTools ein. Dann hält sie nur noch
-`APP_ENV=local` aus.
+## 4. Benutzer anbinden
 
-### Wer sie sieht
+Die DevTools kennen die Benutzer und Rollen der Anwendung nicht: Wer sie sieht, entscheiden die
+Regeln unten und, falls die Anwendung eines setzt, ihr `DevtoolsGate`.
 
 Wer die DevTools sehen darf, bekommt auf jede Antwort der `web`-Routen einen Header
 `x-devtools-trace` mit der ID der Trace und einen Header `Server-Timing` mit ihren Abfragen und
@@ -125,19 +125,24 @@ impl DevtoolsGate for Administrators {
 providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
 ```
 
-- **Ein einlassendes Gate** lässt selbst hinein: Wen es erlaubt, der kommt zusätzlich zu denen auf
-  dem Rechner oder mit dem Schlüssel hinein, etwa die Administratoren der Anwendung in einem
-  Browser hinter einem Proxy, ohne Schlüssel. Der Rechner und der Schlüssel bleiben ein zweiter Weg
-  hinein, was immer das Gate sagt. Weil das Gate erst gefragt werden kann, wenn die Sitzung
-  begonnen hat, nehmen die Routen der DevTools die Anfragen aller an, für die Methoden, die sie
-  haben, und antworten dem, den das Gate abweist, mit `404`, vor jeder CSRF-Prüfung: mit der
-  Antwort, die die Anwendung für einen Pfad gibt, den es nicht gibt, solange ihre `web`-Routen mit
-  einem Fallback enden, der `404` ohne CSRF-Prüfung antwortet, die dort nichts zu schützen hat. Mit
-  einem anderen Fallback oder ohne einen bekommt, wen es abweist, nichts von dem, was die DevTools
-  halten, kann aber erkennen, dass es sie gibt, etwa an der `419` oder dem Cookie der CSRF-Prüfung
-  für einen Pfad, den es nicht gibt. Mit `APP_DEBUG=true` gilt das auch für die Fehlerseite eines
-  Fehlers vor dem Gate oder in ihm, etwa wenn der Sitzungsspeicher nicht erreichbar ist: Sie nennt
-  die Route:
+## 5. Was nur deine Anwendung weiß
+
+Ob ihre eigenen Benutzer ohne Schlüssel hineinkommen, welche heruntergeladenen Crates aufgezeichnet
+werden und ob sie selbst etwas zu den DevTools zeigt.
+
+**Ein einlassendes Gate** lässt selbst hinein: Wen es erlaubt, der kommt zusätzlich zu denen auf
+dem Rechner oder mit dem Schlüssel hinein, etwa die Administratoren der Anwendung in einem
+Browser hinter einem Proxy, ohne Schlüssel. Der Rechner und der Schlüssel bleiben ein zweiter Weg
+hinein, was immer das Gate sagt. Weil das Gate erst gefragt werden kann, wenn die Sitzung
+begonnen hat, nehmen die Routen der DevTools die Anfragen aller an, für die Methoden, die sie
+haben, und antworten dem, den das Gate abweist, mit `404`, vor jeder CSRF-Prüfung: mit der
+Antwort, die die Anwendung für einen Pfad gibt, den es nicht gibt, solange ihre `web`-Routen mit
+einem Fallback enden, der `404` ohne CSRF-Prüfung antwortet, die dort nichts zu schützen hat. Mit
+einem anderen Fallback oder ohne einen bekommt, wen es abweist, nichts von dem, was die DevTools
+halten, kann aber erkennen, dass es sie gibt, etwa an der `419` oder dem Cookie der CSRF-Prüfung
+für einen Pfad, den es nicht gibt. Mit `APP_DEBUG=true` gilt das auch für die Fehlerseite eines
+Fehlers vor dem Gate oder in ihm, etwa wenn der Sitzungsspeicher nicht erreichbar ist: Sie nennt
+die Route:
 
 ```rust
 use laravel::http::middleware::PreventRequestForgery;
@@ -152,6 +157,18 @@ route
 
 Wer hineinkommt, durchläuft auf den Routen der DevTools die CSRF-Prüfung des Frameworks in ihrer
 Grundform, nicht eine, die die Anwendung an ihre Stelle gesetzt hat, etwa `origin_only`.
+
+Soll ein Crate dazukommen, das Cargo heruntergeladen hat, etwa ein Paket von crates.io, wird es
+genannt:
+
+```rust
+providers.add(DevtoolsServiceProvider::new().with_crates(["laravel-rust-permissions"]));
+```
+
+Seine Zeilen gelten dann nach denselben Regeln: maskiert nach Feldnamen, sonst wie geschrieben.
+Nur Crates nennen, deren Zeilen keine Werte tragen, die nicht jeder sehen soll, der die Traces lesen
+kann. Die Bibliotheken, die [Was ein Trace aufzeichnet](#was-ein-trace-aufzeichnet) nennt, bleiben
+auch benannt draußen.
 
 Eine Anwendung, die selbst etwas zu den DevTools anbietet, etwa einen Schalter für ihr Gate, fragt
 vorher `DevtoolsServiceProvider::is_active(config)`, damit sie nichts davon zeigt, wo sie nicht
@@ -169,14 +186,26 @@ if DevtoolsServiceProvider::is_active(&laravel::config()) {
 app::configure().with_envs([("DEVTOOLS_ENABLED", "true")])
 ```
 
-| Variable | Standard | Wirkung |
-| --- | --- | --- |
-| `DEVTOOLS_ENABLED` | nicht gesetzt | `false` schaltet die DevTools ab. `true` verlangt sie: Läuft ein Build mit Debug-Assertions dann mit einem anderen `APP_ENV` als `local`, startet er nicht; die Tests der Anwendung sind ausgenommen. Ein Build ohne sie enthält nichts, das starten könnte, und übergeht die Variable. |
-| `DEVTOOLS_ERROR_TEXT` | `false` | Zeichnet auf, was Fehler sagen; das kann Werte zitieren. Diese Texte sieht jeder, der die Traces lesen kann, so wie die API der DevTools unter `/_devtools/api` sie ausgibt. |
-| `DEVTOOLS_KEY` | nicht gesetzt | Der Schlüssel, der einen Browser auf einem anderen Rechner hineinlässt, 32 bis 72 Bytes; `openssl rand -hex 24` erzeugt einen. Ein Build mit Debug-Assertions startet mit einem kürzeren oder längeren nicht. Ohne ihn gibt es keine Login-Seite. |
-| `DEVTOOLS_LOCAL` | `true` | `false` lässt auch einen Browser auf dem Rechner der Anwendung nur noch mit dem Schlüssel hinein. |
+## 6. Einschalten
 
-### Was ein Trace aufzeichnet
+Die DevTools haben kein Feature-Flag: Sie sind ein Werkzeug für die Entwicklung, kein Modul der
+Anwendung, und dürfen in Produktion nie an sein. Sie laufen nur in einem Build mit
+Debug-Assertions, wie ihn `cargo run` und `cargo build` standardmäßig bauen, mit `APP_ENV=local`
+und solange nicht `DEVTOOLS_ENABLED=false` gesetzt ist. Dann zeichnen sie jede Anfrage, jeden
+Konsolenbefehl, jeden Job und jede geplante Aufgabe auf.
+
+Überall sonst fügt der Provider nichts hinzu: nicht in den Tests der Anwendung und nicht in einem
+Build ohne Debug-Assertions, wie ihn `cargo build --release` standardmäßig baut, der nichts von den
+DevTools enthält: keine Aufzeichnung, keine Routen, keine Leiste, kein Skript. Nur `DevtoolsConfig`
+bleibt, mit den Namen ihrer Einstellungen, damit eine Anwendung, die sie in `src/app.rs` setzt, in
+beiden Builds baut. Es entscheidet `debug-assertions`, nicht der Name des Profils: Ein Profil, das sie
+einschaltet, ob Release oder nicht, kompiliert die DevTools ein. Dann hält sie nur noch
+`APP_ENV=local` aus.
+
+Einen Menüeintrag zum Einhängen gibt es nicht: Die Pille ist auf jeder Seite für alle, die sie
+sehen dürfen, und `Shift+Alt+D` blendet sie aus und ein.
+
+## Was ein Trace aufzeichnet
 
 Jede Anfrage, jeder Konsolenbefehl, jeder Job, jede geplante Aufgabe, jeder Workflow-Schritt und
 jeder Tick wird zu einem Trace: die Spans und Log-Zeilen darin ab `DEBUG`, vom Framework, von den
@@ -202,30 +231,16 @@ Werte werden aufgezeichnet, wie sie geschrieben wurden, mit diesen Ausnahmen:
   daran, wo Cargo ihre Quellen ablegt; ein Build, der sie anderswo hat, etwa mit `cargo vendor`, Nix
   oder `--remap-path-prefix`, zeichnet auch die Zeilen anderer heruntergeladener Crates auf.
 
-Soll ein Crate dazukommen, das Cargo heruntergeladen hat, etwa ein Paket von crates.io, wird es
-genannt:
-
-```rust
-providers.add(DevtoolsServiceProvider::new().with_crates(["laravel-rust-permissions"]));
-```
-
-Seine Zeilen gelten dann nach denselben Regeln: maskiert nach Feldnamen, sonst wie geschrieben.
-Nur Crates nennen, deren Zeilen keine Werte tragen, die nicht jeder sehen soll, der die Traces lesen
-kann. Die Bibliotheken oben bleiben auch benannt draußen.
-
-Wird der Server mit Strg+C beendet, gehen die Traces der Anfragen verloren, die noch nicht
-geschrieben waren. Ein Konsolenbefehl oder ein Job in einem Prozess, der direkt danach endet,
-kann seinen Trace selten verlieren: Der Trace wird übergeben, wenn der Span der Arbeit schließt,
-und das kann eine Datenbankbibliothek bis nach dem Ende der Arbeit hinauszögern.
-
-### Die Pille
+## Die Pille
 
 Das Skript, `/_devtools/launcher.js`, setzt eine Pille unten auf die Seite. Sie zeigt die letzte
 Anfrage der Seite mit Methode, Pfad, Status, Dauer und Zahl der Abfragen, dazu, was einen Blick
 lohnt: einen Serverfehler, Log-Zeilen ab `warn`, eine mehrfach ausgeführte Abfrage. Sie folgt jeder
 Anfrage, die die Seite mit `fetch` oder `XMLHttpRequest` stellt, auch Inertias Besuchen, und zählt
 die seit dem Laden der Seite. Man zieht sie an jeden Rand; die Pfeiltasten auf ihrem Logo tun das
-auch, und das Logo klappt sie ein. `Shift+Alt+D` blendet sie aus und wieder ein. Auf einer
+auch, und das Logo klappt sie ein. `Shift+Alt+D` blendet sie aus und wieder ein. In einem Fenster
+schmaler als 768 Pixel, etwa auf dem Handy, beginnt sie am rechten Rand, wo sie nur verdeckt, was
+vorbeirollt, und zeigt in Ruhe nur ihr Logo; eine Berührung bringt sie ganz zurück. Auf einer
 deutschen Seite spricht sie Deutsch, sonst Englisch, und sie folgt dem hellen oder dunklen Modus
 des Systems.
 
@@ -246,7 +261,7 @@ Hat die Seite `fetch` vor dem Launcher umhüllt, sieht ihre Hülle auch die Anfr
 bis zu sieben je Anfrage der Seite an `/_devtools/api/traces/…`, solange deren Trace geschrieben
 wird. Ein Logger oder Fehlertracker der Seite kann sie melden.
 
-### Das Panel
+## Das Panel
 
 Das Logo der Pille öffnet das Panel, unten am Fenster angedockt oder, in einem Fenster schmaler als
 768 Pixel, über das ganze Fenster. Seine Oberkante ändert die Höhe, mit der Maus oder den
@@ -281,7 +296,7 @@ Ein Trace hat sechs Ansichten:
 
 Aus jeder Ansicht öffnet ein Knopf einen Span in der Zeitleiste.
 
-![Die Zeitleiste einer Anfrage, dunkel](docs/images/timeline-de-dark.png)
+![Die Zeitleiste einer Anfrage, dunkel](https://raw.githubusercontent.com/bastianhenneberg/laravel-rust-devtools/main/docs/images/timeline-de-dark.png)
 
 **Für KI kopieren** legt den Trace als Markdown in die Zwischenablage, für eine Frage an eine KI:
 was er war und wie er endete, seine Zeitleiste, seine Abfragen nach Anweisung mit dem, was auffällt,
@@ -300,6 +315,79 @@ eigenen Stilen, gerahmt nur von Seiten der Anwendung. Es spricht Deutsch oder En
 hell, dunkel und die Einstellung des Systems. Skript und Stile sind ins Crate eingebaut; die
 Lizenzen der Pakete darin stehen in `dist/THIRD-PARTY-LICENSES.txt`.
 
+## Die Routen
+
+Alle unter `/_devtools`, für alle, die die DevTools sehen dürfen; für alle anderen gibt es sie nicht.
+
+| Methode | Pfad | Wirkung |
+| --- | --- | --- |
+| `GET` | `/_devtools` | Das Panel, eine eigene Seite in einem Frame |
+| `GET` | `/_devtools/launcher.js` | Das Skript der Pille, das die Seiten der Anwendung bekommen |
+| `GET` | `/_devtools/panel.js`, `/_devtools/panel.css` | Skript und Styles des Panels |
+| `GET` | `/_devtools/api/traces` | Der Verlauf als JSON, der neueste zuerst; `kind` und `limit` grenzen ihn ein |
+| `GET` | `/_devtools/api/traces/{id}` | Ein Trace als JSON |
+| `GET` | `/_devtools/api/traces/{id}/summary` | Was die Pille von einem Trace zeigt |
+| `DELETE` | `/_devtools/api/traces` | Leert den Verlauf; `204` |
+| `GET`, `POST` | `/_devtools/login` | Die Seite für den Schlüssel, nur mit gesetztem `DEVTOOLS_KEY` |
+| `POST` | `/_devtools/logout` | Vergisst das Cookie des Schlüssels |
+
+## Ohne Inertia
+
+Die DevTools brauchen weder Inertia noch React noch sonst ein Frontend der Anwendung. Die Pille
+kommt in jede HTML-Seite der `web`-Routen, wie auch immer die Anwendung sie rendert, und das Panel
+ist eine eigene Seite. Eine Anwendung, die eine eigene Ansicht des Verlaufs baut, liest ihn als JSON
+unter `/_devtools/api/traces`.
+
+## Konfiguration
+
+| Variable | Standard | Wirkung |
+| --- | --- | --- |
+| `DEVTOOLS_ENABLED` | nicht gesetzt | `false` schaltet die DevTools ab. `true` verlangt sie: Läuft ein Build mit Debug-Assertions dann mit einem anderen `APP_ENV` als `local`, startet er nicht; die Tests der Anwendung sind ausgenommen. Ein Build ohne sie enthält nichts, das starten könnte, und übergeht die Variable. |
+| `DEVTOOLS_ERROR_TEXT` | `false` | Zeichnet auf, was Fehler sagen; das kann Werte zitieren. Diese Texte sieht jeder, der die Traces lesen kann, so wie die API der DevTools unter `/_devtools/api` sie ausgibt. |
+| `DEVTOOLS_KEY` | nicht gesetzt | Der Schlüssel, der einen Browser auf einem anderen Rechner hineinlässt, 32 bis 72 Bytes; `openssl rand -hex 24` erzeugt einen. Ein Build mit Debug-Assertions startet mit einem kürzeren oder längeren nicht. Ohne ihn gibt es keine Login-Seite. |
+| `DEVTOOLS_LOCAL` | `true` | `false` lässt auch einen Browser auf dem Rechner der Anwendung nur noch mit dem Schlüssel hinein. |
+
+## Grenzen
+
+Wird der Server mit Strg+C beendet, gehen die Traces der Anfragen verloren, die noch nicht
+geschrieben waren. Ein Konsolenbefehl oder ein Job in einem Prozess, der direkt danach endet,
+kann seinen Trace selten verlieren: Der Trace wird übergeben, wenn der Span der Arbeit schließt,
+und das kann eine Datenbankbibliothek bis nach dem Ende der Arbeit hinauszögern.
+
+Einen Proxy oder Tunnel auf dem Rechner der Anwendung können die DevTools nicht von einem lokalen
+Browser unterscheiden: siehe „Ein Browser auf dem Rechner der Anwendung" oben, für
+`DEVTOOLS_LOCAL=false` oder einen vertrauten Proxy.
+
+Geplant für spätere Versionen: ein Inspektor für die Anwendung selbst (Routen, Seiten, Schema,
+Migrationen, Queues, Feature-Flags, Übersetzungen), Inertia-Props und `EXPLAIN` für eine Abfrage.
+
+## Entwickeln
+
+Das Repository ist ein Workspace: das Crate in `crates/laravel-rust-devtools` und in `frontend/` das
+TypeScript der Pille und das React des Panels, mit Vite in das `dist/` des Crates gebaut, das
+eingecheckt ist. `docs/images` enthält die Bilder dieser README, aufgenommen von
+`frontend/tests/panel-screens.spec.ts`.
+
+```shell
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo deny check
+cargo package -p laravel-rust-devtools --locked
+scripts/rust-like-ci.sh   # die Rust-Jobs der CI mit deren Rust, in Docker
+```
+
+Die Tests nutzen eine SQLite-Datenbank im Speicher und brauchen weder `.env` noch Datenbankserver:
+die der öffentlichen API in `crates/laravel-rust-devtools/tests/devtools`, die der inneren Abläufe in
+`src/tests`.
+
+```shell
+cd frontend
+npm ci
+npm run check   # Typen, Formatierung (oxfmt) und Lints (oxlint); `npm run fmt` formatiert
+npm run build   # dieselben Bytes für denselben Lockfile
+npx playwright test
+```
+
 ## Lizenz
 
-MIT, siehe [LICENSE](LICENSE).
+MIT, siehe [LICENSE](https://github.com/bastianhenneberg/laravel-rust-devtools/blob/main/LICENSE).

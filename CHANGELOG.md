@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.2.1 – 2026-12-04
+
+### Added
+
+- `DevtoolsServiceProvider::active(config)` says whether the developer tools run, so that an
+  application shows nothing of its own about them where they don't. In its tests,
+  `DEVTOOLS_ENABLED=true` makes the answer `true`.
+
+### Fixed
+
+- Whom the rules or a gate turn away gets `404` from every route of the developer tools, before any
+  CSRF check: no `419` for clearing the history or logging out, and no `XSRF-TOKEN` cookie. Those
+  let in still need the CSRF token, by the framework's default check. The README shows the fallback
+  that answers a path that doesn't exist alike.
+
 ## 0.2.0 – 2026-12-04
 
 ### Added

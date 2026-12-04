@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use axum::http::Uri;
 use laravel::container::Registrar;
+use laravel::http::middleware::PreventRequestForgery;
 use laravel::http::{Method, Middleware, Next, Request, Response};
 
 pub(crate) use access::Access;
@@ -71,17 +72,22 @@ pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u6
                 route.get("/login", login::show);
                 route.post("/login", login::store);
             }
-            route.middleware(Guard).group(|route| {
-                route.on(&[PANEL.0], PANEL.1, panel::show);
-                route.on(&[LAUNCHER.0], LAUNCHER.1, assets::launcher);
-                route.on(&[PANEL_SCRIPT.0], PANEL_SCRIPT.1, assets::panel_script);
-                route.on(&[PANEL_STYLES.0], PANEL_STYLES.1, assets::panel_styles);
-                route.on(&[LOGOUT.0], LOGOUT.1, login::destroy);
-                route.on(&[TRACES.0], TRACES.1, api::index);
-                route.on(&[CLEAR.0], CLEAR.1, api::destroy);
-                route.on(&[TRACE.0], TRACE.1, api::show);
-                route.on(&[SUMMARY.0], SUMMARY.1, api::summary);
-            });
+            // The `Guard` checks the CSRF token itself, after the gate, so that whom it turns away
+            // gets the `404` and none of the check's cookie or `419`.
+            route
+                .middleware(Guard)
+                .without_middleware::<PreventRequestForgery>()
+                .group(|route| {
+                    route.on(&[PANEL.0], PANEL.1, panel::show);
+                    route.on(&[LAUNCHER.0], LAUNCHER.1, assets::launcher);
+                    route.on(&[PANEL_SCRIPT.0], PANEL_SCRIPT.1, assets::panel_script);
+                    route.on(&[PANEL_STYLES.0], PANEL_STYLES.1, assets::panel_styles);
+                    route.on(&[LOGOUT.0], LOGOUT.1, login::destroy);
+                    route.on(&[TRACES.0], TRACES.1, api::index);
+                    route.on(&[CLEAR.0], CLEAR.1, api::destroy);
+                    route.on(&[TRACE.0], TRACE.1, api::show);
+                    route.on(&[SUMMARY.0], SUMMARY.1, api::summary);
+                });
         });
     });
 }
@@ -165,11 +171,13 @@ fn under<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
 }
 
 /// Answers `404` to whom the rules turn away, as the `Toolbar` in the `web` group found, and to
-/// every request it didn't see. With a narrowing gate, `Hidden` has let in only those on this
-/// machine or with the key, and the answer hides what the developer tools hold, not that they are
-/// there. With an admitting gate, `Hidden` has let in everyone for the routes' methods,
-/// and the answer is the `404` a path that doesn't exist gets from the application's own
-/// fallback, if that answers with `laravel::abort(404)`.
+/// every request it didn't see, before any CSRF check: the routes run without the `web` group's,
+/// and the `Guard` runs the framework's own, [`PreventRequestForgery::new`], for whom it lets in.
+/// With a narrowing gate, `Hidden` has let in only those on this machine or with the key, and the
+/// answer hides what the developer tools hold, not that they are there. With an admitting gate,
+/// `Hidden` has let in everyone for the routes' methods, and the answer is the `404` a path that
+/// doesn't exist gets from the application's own fallback, if that answers with
+/// `laravel::abort(404)` without the CSRF check.
 struct Guard;
 
 impl Middleware for Guard {
@@ -178,7 +186,7 @@ impl Middleware for Guard {
             laravel::abort!(404);
         }
 
-        Ok(next.run(request).await)
+        PreventRequestForgery::new().handle(request, next).await
     }
 }
 

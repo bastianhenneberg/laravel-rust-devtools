@@ -265,6 +265,32 @@ async fn an_application_that_asks_for_them_outside_local_doesn_t_start() {
     }
 }
 
+/// An application asks whether the developer tools run before it offers anything about them: where
+/// they run, and in its tests when they ask for them, which don't run them. A release build has
+/// none.
+#[test]
+fn an_application_may_ask_whether_they_run() {
+    for (envs, expected) in [
+        (&[("APP_ENV", "local")][..], true),
+        (&[("APP_ENV", "local"), ("DEVTOOLS_ENABLED", "false")], false),
+        (&[("APP_ENV", "local"), ("DEVTOOLS_ENABLED", "true")], true),
+        (&[("APP_ENV", "staging")], false),
+        (&[("APP_ENV", "production")], false),
+        (&[("APP_ENV", "testing")], false),
+        (&[("APP_ENV", "testing"), ("DEVTOOLS_ENABLED", "true")], true),
+        (&[("APP_ENV", "testing"), ("DEVTOOLS_ENABLED", "false")], false),
+    ] {
+        let root = root("active");
+        let app = create(&root, envs);
+
+        assert_eq!(
+            DevtoolsServiceProvider::active(app.config()),
+            expected && cfg!(debug_assertions),
+            "{envs:?}"
+        );
+    }
+}
+
 /// The launcher, the panel's script and its styles are compiled into a debug build, and a release
 /// build has none of them: the test's own executable, built either way, holds their bytes or doesn't.
 #[test]

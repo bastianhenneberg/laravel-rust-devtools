@@ -110,6 +110,35 @@ impl DevtoolsServiceProvider {
         Self::default()
     }
 
+    /// Whether the developer tools run in the application with this configuration: in a build with
+    /// debug assertions, with `APP_ENV=local`, unless `DEVTOOLS_ENABLED=false`. An application asks
+    /// this before it offers anything of its own about them, such as a switch for its gate, so that
+    /// it shows nothing where they don't run.
+    ///
+    /// In the application's tests, with `APP_ENV=testing`, the developer tools never run, but
+    /// `DEVTOOLS_ENABLED=true` makes the answer `true`, so that the tests can reach what the
+    /// application offers where they do.
+    ///
+    /// ```
+    /// use laravel_rust_devtools::DevtoolsServiceProvider;
+    ///
+    /// let app = laravel::Application::configure().create();
+    /// let offered = DevtoolsServiceProvider::active(app.config());
+    /// # let _ = offered;
+    /// ```
+    #[must_use]
+    pub fn active(config: &Config) -> bool {
+        #[cfg(debug_assertions)]
+        {
+            debug::runs(config) || debug::asked_in_tests(config)
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            let _ = config;
+            false
+        }
+    }
+
     /// Let in only whom `gate` allows, of those the rules above let in. It replaces a gate set
     /// before. A build without debug assertions has no developer tools, and drops the gate.
     ///
@@ -148,11 +177,12 @@ impl DevtoolsServiceProvider {
     ///
     /// The gate is asked for every request the rules keep out, after the session has started.
     /// Before then, the developer tools can't tell whom it will let in, so their routes take
-    /// everyone's requests for the methods they have, and answer `404` to whom the gate turns away:
-    /// the answer the application gives a path that doesn't exist, as long as its fallback
-    /// answers with `laravel::abort(404)`, as new applications' fallback does. With `APP_DEBUG=true`,
-    /// the error page of an error before the gate, or in it, names the route it was meant for. A
-    /// build without debug assertions has no developer tools, and drops the gate.
+    /// everyone's requests for the methods they have, and answer `404` to whom the gate turns away,
+    /// before any CSRF check: the answer the application gives a path that doesn't exist, as long
+    /// as its fallback answers with `laravel::abort(404)` without the CSRF check, as the README
+    /// shows. With `APP_DEBUG=true`, the error page of an error before the gate, or in it, names
+    /// the route it was meant for. A build without debug assertions has no developer tools, and
+    /// drops the gate.
     ///
     /// ```
     /// use laravel::http::Request;
@@ -310,8 +340,13 @@ mod debug {
     }
 
     /// Whether the developer tools run: with `APP_ENV=local`, unless turned off.
-    fn runs(config: &Config) -> bool {
+    pub(super) fn runs(config: &Config) -> bool {
         config.app.env.is_local() && config.section::<DevtoolsConfig>().enabled != Some(false)
+    }
+
+    /// Whether the application's tests ask for the developer tools, which don't run there.
+    pub(super) fn asked_in_tests(config: &Config) -> bool {
+        config.app.env == Environment::Testing && config.section::<DevtoolsConfig>().enabled == Some(true)
     }
 
     /// `DEVTOOLS_ENABLED=true` in an environment other than `local`, named here.

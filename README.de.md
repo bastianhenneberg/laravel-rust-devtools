@@ -104,9 +104,9 @@ geheimer Pfad.
 - **Ein einschränkendes Gate** (`with_gate`), falls die Anwendung eines setzt, hat das letzte Wort,
   etwa damit nur ihre Administratoren hineinkommen. Es sieht die Anfrage, nachdem die Sitzung
   begonnen hat, kann also fragen, wer angemeldet ist. Ein Gate, das scheitert, zählt als Nein. Wen
-  es abweist, der bekommt eine Antwort ohne etwas von dem, was die DevTools halten: `404`, davor
-  die `419` der CSRF-Prüfung, oder für eine Methode, die eine Route nicht hat, `405` und für
-  `OPTIONS` `200`, jeweils mit `Allow`. Das Gate verbirgt ihren Inhalt vor jemandem, den die Regeln
+  es abweist, der bekommt eine Antwort ohne etwas von dem, was die DevTools halten: `404`, vor
+  jeder CSRF-Prüfung, oder für eine Methode, die eine Route nicht hat, `405` und für `OPTIONS`
+  `200`, jeweils mit `Allow`. Das Gate verbirgt ihren Inhalt vor jemandem, den die Regeln
   hineinlassen, auf dem Rechner oder mit dem Schlüssel, nicht, dass es sie gibt:
 
 ```rust
@@ -127,20 +127,33 @@ providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
 
 - **Ein einlassendes Gate** lässt selbst hinein: Wen es erlaubt, der kommt zusätzlich zu denen auf
   dem Rechner oder mit dem Schlüssel hinein, etwa die Administratoren der Anwendung in einem
-  Browser hinter einem Proxy, ohne Schlüssel. Der Rechner und der Schlüssel bleiben ein zweiter
-  Weg hinein, was immer das Gate sagt. Weil das Gate erst gefragt werden kann, wenn die Sitzung
+  Browser hinter einem Proxy, ohne Schlüssel. Der Rechner und der Schlüssel bleiben ein zweiter Weg
+  hinein, was immer das Gate sagt. Weil das Gate erst gefragt werden kann, wenn die Sitzung
   begonnen hat, nehmen die Routen der DevTools die Anfragen aller an, für die Methoden, die sie
-  haben, und antworten dem, den das Gate abweist, mit `404`: mit der Antwort, die die Anwendung für
-  einen Pfad gibt, den es nicht gibt, solange ihre `web`-Routen mit
-  `route.fallback(async || laravel::abort(404))` enden, wie die neuer Anwendungen. Ohne diesen
-  Fallback bekommt, wen es abweist, nichts von dem, was die DevTools halten, kann aber erkennen,
-  dass es sie gibt, etwa an der `419` der CSRF-Prüfung. Mit `APP_DEBUG=true` gilt das auch für
-  die Fehlerseite eines Fehlers vor dem Gate oder in ihm, etwa wenn der Sitzungsspeicher nicht
-  erreichbar ist: Sie nennt die Route:
+  haben, und antworten dem, den das Gate abweist, mit `404`, vor jeder CSRF-Prüfung: mit der
+  Antwort, die die Anwendung für einen Pfad gibt, den es nicht gibt, solange ihre `web`-Routen mit
+  einem Fallback enden, der `404` ohne CSRF-Prüfung antwortet, die dort nichts zu schützen hat. Mit
+  einem anderen Fallback oder ohne einen bekommt, wen es abweist, nichts von dem, was die DevTools
+  halten, kann aber erkennen, dass es sie gibt, etwa an der `419` oder dem Cookie der CSRF-Prüfung
+  für einen Pfad, den es nicht gibt. Mit `APP_DEBUG=true` gilt das auch für die Fehlerseite eines
+  Fehlers vor dem Gate oder in ihm, etwa wenn der Sitzungsspeicher nicht erreichbar ist: Sie nennt
+  die Route:
 
 ```rust
+use laravel::http::middleware::PreventRequestForgery;
+
 providers.add(DevtoolsServiceProvider::new().with_admitting_gate(Administrators));
+
+// Am Ende von src/routes/web.rs:
+route
+    .fallback(async || laravel::abort(404))
+    .without_middleware::<PreventRequestForgery>();
 ```
+
+Eine Anwendung, die selbst etwas zu den DevTools anbietet, etwa einen Schalter für ihr Gate, fragt
+vorher `DevtoolsServiceProvider::active(config)`, damit sie nichts davon zeigt, wo sie nicht
+laufen. In ihren Tests, die sie nie laufen lassen, macht `DEVTOOLS_ENABLED=true` die Antwort zu
+`true`.
 
 | Variable | Standard | Wirkung |
 | --- | --- | --- |

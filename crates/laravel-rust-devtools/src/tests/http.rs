@@ -14,6 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::ConnectInfo;
 use axum::http::{HeaderValue, Method, header};
+use laravel::http::middleware::PreventRequestForgery;
 use laravel::http::{Download, Streamed};
 use laravel::queue::{Queueable, job};
 use laravel::testing::TestResponse;
@@ -60,11 +61,27 @@ fn root(test: &str) -> Root {
 
 /// A local application with the developer tools, as `provider` sets them up.
 fn create(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProvider) -> Application {
-    create_with(root, envs, provider, false)
+    create_with(root, envs, provider, Fallback::None)
 }
 
-/// The same, and with `fallback`, its own answer for a path no route takes, in the `web` group.
-fn create_with(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProvider, fallback: bool) -> Application {
+/// What the application answers for a path no route takes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Fallback {
+    /// The router's own `404`, outside the `web` group.
+    None,
+    /// `laravel::abort(404)` in the `web` group, CSRF check included.
+    Checked,
+    /// `laravel::abort(404)` in the `web` group without the CSRF check, as the README advises.
+    Unchecked,
+}
+
+/// The same, with `fallback` as its answer for a path no route takes.
+fn create_with(
+    root: &Path,
+    envs: &[(&str, &str)],
+    provider: DevtoolsServiceProvider,
+    fallback: Fallback,
+) -> Application {
     super::configure()
         .with_envs([
             ("APP_BASE_PATH", root.to_string_lossy().as_ref()),
@@ -127,8 +144,16 @@ fn create_with(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProv
                     })
                     .content_type("text/html; charset=utf-8")
                 });
-                if fallback {
-                    route.fallback(async || laravel::abort(404));
+                match fallback {
+                    Fallback::None => {}
+                    Fallback::Checked => {
+                        route.fallback(async || laravel::abort(404));
+                    }
+                    Fallback::Unchecked => {
+                        route
+                            .fallback(async || laravel::abort(404))
+                            .without_middleware::<PreventRequestForgery>();
+                    }
                 }
             });
         })
@@ -710,9 +735,9 @@ fn seen_in(response: &TestResponse) -> (u16, Vec<(String, String)>, String) {
 /// the same request for a path that doesn't exist: the same status, body and headers, its fallback,
 /// session cookie, CSRF check and `Allow` header included. So does a request for the path where the
 /// routes really are. Whom an admitting gate turns away, too, from an application whose fallback
-/// answers `laravel::abort(404)`, as new applications' does. Without one, the gate's answer is the
-/// `web` group's, where it is asked, such as the CSRF check's `419`: it holds nothing of the
-/// developer tools, but tells that they are there.
+/// answers `laravel::abort(404)` without the CSRF check, as the README advises. With another
+/// fallback, or none, the answer is still a `404` that holds nothing of the developer tools, but
+/// may tell that they are there, by the CSRF check's `419` or cookie an unknown path gets.
 #[tokio::test]
 async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
     const PATHS: [&str; 16] = [
@@ -737,7 +762,10 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
     let mut compared = 0;
     // What the application's own answers for an unknown path were like.
     let mut kinds = std::collections::BTreeSet::new();
-    for (fallback, admitting) in [(false, false), (true, false), (false, true), (true, true)] {
+    for (fallback, admitting) in [Fallback::None, Fallback::Checked, Fallback::Unchecked]
+        .into_iter()
+        .flat_map(|fallback| [(fallback, false), (fallback, true)])
+    {
         let provider = if admitting {
             DevtoolsServiceProvider::new().with_admitting_gate(No)
         } else {
@@ -785,31 +813,28 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
                     .into_iter()
                     .flat_map(move |stranger| conditions.iter().map(move |condition| (site, stranger, *condition)))
             }) {
-                {
-                    let unknown = send(&method, "/nothing", site, stranger, condition).await;
-                    kinds.insert((
-                        unknown.0,
-                        unknown.1.iter().any(|(name, _)| name == "set-cookie"),
-                        unknown.1.iter().any(|(name, _)| name == "allow"),
-                    ));
-                    // The login page is everyone's when there is a key, but only for its methods.
-                    let login =
-                        (![Method::GET, Method::HEAD, Method::POST].contains(&method)).then_some("/_devtools/login");
-                    for path in PATHS.into_iter().chain(login) {
-                        let answer = send(&method, path, site, stranger, condition).await;
-                        let what = format!(
-                            "{method} {path} {site} stranger={stranger} condition={condition:?} \
-                             fallback={fallback} admitting={admitting}"
-                        );
-                        if admitting && !fallback {
-                            assert!(matches!(answer.0, 404 | 419), "{what}: {}", answer.0);
-                            assert!(!answer.2.contains("devtools"), "{what}");
-                            compared += 1;
-                            continue;
-                        }
+                let unknown = send(&method, "/nothing", site, stranger, condition).await;
+                kinds.insert((
+                    unknown.0,
+                    unknown.1.iter().any(|(name, _)| name == "set-cookie"),
+                    unknown.1.iter().any(|(name, _)| name == "allow"),
+                ));
+                // The login page is everyone's when there is a key, but only for its methods.
+                let login =
+                    (![Method::GET, Method::HEAD, Method::POST].contains(&method)).then_some("/_devtools/login");
+                for path in PATHS.into_iter().chain(login) {
+                    let answer = send(&method, path, site, stranger, condition).await;
+                    let what = format!(
+                        "{method} {path} {site} stranger={stranger} condition={condition:?} \
+                         fallback={fallback:?} admitting={admitting}"
+                    );
+                    if admitting && fallback != Fallback::Unchecked {
+                        assert!(answer == unknown || answer.0 == 404, "{what}: {}", answer.0);
+                        assert!(!answer.2.contains("devtools"), "{what}");
+                    } else {
                         assert_eq!(answer, unknown, "{what}");
-                        compared += 1;
                     }
+                    compared += 1;
                 }
             }
         }
@@ -818,7 +843,7 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
         app.put("/page").with_ip(STRANGER).await.assert_status(405);
     }
     // GET and HEAD three times each: without a condition, with `*` and with the entity tag.
-    assert_eq!(compared, 4 * 2 * 2 * ((4 + 2 * 3) * PATHS.len() + 3));
+    assert_eq!(compared, 6 * 2 * 2 * ((4 + 2 * 3) * PATHS.len() + 3));
     // Among them a session cookie, the CSRF check's `419` and an `Allow` header.
     assert!(kinds.contains(&(404, true, false)), "{kinds:?}");
     assert!(kinds.iter().any(|kind| kind.0 == 419 && kind.1), "{kinds:?}");
@@ -826,7 +851,7 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
 }
 
 /// Whom the gate turns away is on this machine or has the key: they get nothing the developer tools
-/// hold, whether `404`, the CSRF check's `419` before it, or the router's `405` and `OPTIONS` answer.
+/// hold, whether `404`, before any CSRF check too, or the router's `405` and `OPTIONS` answer.
 #[test]
 fn whom_the_gate_turns_away_gets_nothing() {
     if !alone!(whom_the_gate_turns_away_gets_nothing) {
@@ -862,7 +887,15 @@ fn whom_the_gate_turns_away_gets_nothing() {
                 .delete("/_devtools/api/traces")
                 .header("sec-fetch-site", "cross-site")
                 .await;
-            cross_site.assert_status(419);
+            cross_site.assert_not_found();
+            assert!(
+                !cross_site
+                    .headers()
+                    .get_all("set-cookie")
+                    .iter()
+                    .any(|cookie| cookie.as_bytes().starts_with(b"XSRF-TOKEN=")),
+                "no CSRF check ran"
+            );
             cross_site.assert_dont_see("/page");
             // A method a route doesn't have is the router's to answer, before the gate.
             let other = app.put("/_devtools/api/traces").await;
@@ -1610,7 +1643,7 @@ async fn a_turned_away_request_asks_the_gate_as_often_for_a_route_as_for_none() 
         &root,
         &[("DEVTOOLS_LOCAL", "false")],
         DevtoolsServiceProvider::new().with_admitting_gate(Counting(Arc::clone(&asked))),
-        true,
+        Fallback::Unchecked,
     );
     let mut counts = Vec::new();
     for path in ["/_devtools/api/traces", "/_devtools/nothing", "/nothing"] {
@@ -1641,7 +1674,7 @@ async fn a_panicking_admitting_gate_answers_a_route_as_no_route() {
             &root,
             &[("DEVTOOLS_LOCAL", "false"), ("APP_DEBUG", debug)],
             DevtoolsServiceProvider::new().with_admitting_gate(Panics),
-            true,
+            Fallback::Unchecked,
         );
         let route = seen_in(&app.get("/_devtools/api/traces").with_ip(STRANGER).await);
         let none = seen_in(&app.get("/_devtools/nothing").with_ip(STRANGER).await);

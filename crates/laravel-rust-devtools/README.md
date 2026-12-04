@@ -95,10 +95,9 @@ keeps strangers out is this decision, not a secret path.
 - **A narrowing gate** (`with_gate`), if the application sets one, has the last word, for example
   to let in only its administrators. It sees the request after the session has started, so it may
   ask who is logged in; a gate that fails counts as no. Whom it turns away gets an answer without
-  anything the developer tools hold: `404`, the CSRF check's `419` before it, or, for a method a
-  route doesn't have, `405` and for `OPTIONS` `200`, each with `Allow`. The gate keeps their
-  contents from someone the rules let in, on this machine or with the key, not the fact that they
-  are there:
+  anything the developer tools hold: `404`, before any CSRF check, or, for a method a route doesn't
+  have, `405` and for `OPTIONS` `200`, each with `Allow`. The gate keeps their contents from
+  someone the rules let in, on this machine or with the key, not the fact that they are there:
 
 ```rust
 use laravel::http::Request;
@@ -119,17 +118,30 @@ providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
 - **An admitting gate** lets in on its own: whom it allows gets in besides those on this machine or
   with the key, such as the application's administrators in a browser behind a proxy, without a
   key. This machine and the key stay a second way in, whatever the gate says. Since the gate can
-  only be asked once the session has started, the developer tools' routes take everyone's
-  requests for the methods they have, and answer `404` to whom the gate turns away: the answer
-  the application gives a path that doesn't exist, as long as its `web` routes end with
-  `route.fallback(async || laravel::abort(404))`, as new applications' do. Without that
-  fallback, whom it turns away gets nothing the developer tools hold, but can tell that they are
-  there, as from the CSRF check's `419`. With `APP_DEBUG=true`, so does the error page of an error
-  before the gate, or in it, such as a session store that can't be reached: it names the route:
+  only be asked once the session has started, the developer tools' routes take everyone's requests
+  for the methods they have, and answer `404` to whom the gate turns away, before any CSRF check:
+  the answer the application gives a path that doesn't exist, as long as its `web` routes end with
+  a fallback that answers `404` without the CSRF check, which has nothing to protect there. With
+  another fallback, or none, whom it turns away gets nothing the developer tools hold, but can tell
+  that they are there, as from the CSRF check's `419` or cookie for a path that doesn't exist. With
+  `APP_DEBUG=true`, so does the error page of an error before the gate, or in it, such as a session
+  store that can't be reached: it names the route:
 
 ```rust
+use laravel::http::middleware::PreventRequestForgery;
+
 providers.add(DevtoolsServiceProvider::new().with_admitting_gate(Administrators));
+
+// At the end of src/routes/web.rs:
+route
+    .fallback(async || laravel::abort(404))
+    .without_middleware::<PreventRequestForgery>();
 ```
+
+An application that offers something of its own about the developer tools, such as a switch for
+its gate, asks `DevtoolsServiceProvider::active(config)` first, so that it shows nothing where
+they don't run. In its tests, which never run them, `DEVTOOLS_ENABLED=true` makes the answer
+`true`.
 
 | Variable | Default | What it does |
 | --- | --- | --- |

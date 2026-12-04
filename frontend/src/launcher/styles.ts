@@ -26,6 +26,7 @@ export const STYLES = `
 .pill.dragging { cursor: grabbing; transition: none; }
 .pill.vertical { flex-direction: column; height: auto; width: 34px; padding: 4px 0 10px; }
 .pill.vertical .request { display: none; }
+.pill.vertical .duration { white-space: normal; text-align: center; line-height: 1.2; }
 .pill.collapsed { padding: 0; gap: 0; width: 34px; height: 34px; }
 .pill.collapsed > :not(.logo, .fold) { display: none; }
 .pill.collapsed .fold svg { transform: none; }

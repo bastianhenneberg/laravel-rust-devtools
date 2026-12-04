@@ -224,11 +224,11 @@ The script, `/_devtools/launcher.js`, puts a pill at the bottom of the page: the
 with its method, path, status, duration and number of queries, and what deserves a look (a server
 error, log lines at `warn` or above, a query run more than once). It follows each request the page
 makes with `fetch` or `XMLHttpRequest`, Inertia's visits among them, and counts those since the
-page loaded. Drag it to any edge; the arrow keys on its logo do the same, and the logo collapses
-it. `Shift+Alt+D` hides and shows it. In a window narrower than 768 pixels, such as a phone's, it
-starts on the right edge, where it covers only what scrolls past, and shows only its logo while it
-rests; a touch brings it back whole. It speaks German on a German page and English otherwise, and
-follows the system's light or dark mode.
+page loaded. Drag it to any edge; the arrow keys on its logo do the same, and the logo collapses it.
+`Shift+Alt+D` hides and shows it. In a window narrower than 768 pixels, such as a phone's, it starts
+on the right edge, where it covers only what scrolls past, and shows only its logo while it rests; a
+tap on the logo opens the panel. In a vertical pill the duration breaks onto a second line. It
+speaks German on a German page and English otherwise, and follows the system's light or dark mode.
 
 The pill lives in a shadow root of its own element, which sits between `<head>` and `<body>`: the
 page's styles don't reach it, and its styles don't reach the page. To see the requests, it wraps

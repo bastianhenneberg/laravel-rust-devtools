@@ -171,9 +171,13 @@ export class Pill {
         window.addEventListener('resize', () => this.position());
         this.narrow.addEventListener('change', () => this.render());
         this.drag();
-        this.pill.addEventListener('pointerenter', () => this.wake());
+        // A finger wakes nothing: unfolded under it, the logo would move away before the tap lands.
+        this.pill.addEventListener('pointerenter', (event) => event.pointerType !== 'touch' && this.wake());
         this.pill.addEventListener('pointerleave', () => this.sleep());
-        this.pill.addEventListener('focusin', () => this.wake());
+        this.pill.addEventListener(
+            'focusin',
+            (event) => (event.target as Element).matches(':focus-visible') && this.wake(),
+        );
         this.pill.addEventListener('focusout', () => this.sleep());
         // Between `<head>` and `<body>`, each stays its parent's first or last child, as the page's
         // rules may expect.

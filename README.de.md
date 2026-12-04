@@ -240,9 +240,9 @@ Anfrage, die die Seite mit `fetch` oder `XMLHttpRequest` stellt, auch Inertias B
 die seit dem Laden der Seite. Man zieht sie an jeden Rand; die Pfeiltasten auf ihrem Logo tun das
 auch, und das Logo klappt sie ein. `Shift+Alt+D` blendet sie aus und wieder ein. In einem Fenster
 schmaler als 768 Pixel, etwa auf dem Handy, beginnt sie am rechten Rand, wo sie nur verdeckt, was
-vorbeirollt, und zeigt in Ruhe nur ihr Logo; eine Berührung bringt sie ganz zurück. Auf einer
-deutschen Seite spricht sie Deutsch, sonst Englisch, und sie folgt dem hellen oder dunklen Modus
-des Systems.
+vorbeirollt, und zeigt in Ruhe nur ihr Logo; ein Tipp auf das Logo öffnet das Panel. In einer
+senkrechten Pille bricht die Dauer in eine zweite Zeile um. Auf einer deutschen Seite spricht sie
+Deutsch, sonst Englisch, und sie folgt dem hellen oder dunklen Modus des Systems.
 
 Die Pille lebt im Shadow Root eines eigenen Elements zwischen `<head>` und `<body>`: Die Stile der
 Seite erreichen sie nicht, und ihre erreichen die Seite nicht. Um die Anfragen zu sehen, umhüllt

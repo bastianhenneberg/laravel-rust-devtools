@@ -309,6 +309,30 @@ for (const lang of ['en', 'de']) {
     }
 }
 
+test('on a touch screen, one tap on the resting logo opens the panel', async ({ browser }) => {
+    const context = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 3,
+        isMobile: true,
+        hasTouch: true,
+    });
+    const page = await context.newPage();
+    await page.clock.install();
+    await serve(page, {
+        pages: { '/roles/create': html(FORM) },
+        traces: { page: { name: 'GET /roles/create', queries: ['select a'] } },
+    });
+    await page.goto(`${ORIGIN}/roles/create`);
+    await expect(pill(page).locator('.duration')).not.toBeEmpty();
+    await page.clock.fastForward(6_000);
+    await expect(pill(page)).toHaveClass(/folded/);
+
+    const logo = await part(page, 'logo').boundingBox();
+    await page.touchscreen.tap((logo?.x ?? 0) + (logo?.width ?? 0) / 2, (logo?.y ?? 0) + (logo?.height ?? 0) / 2);
+    await expect(part(page, 'logo')).toHaveAttribute('aria-expanded', 'true');
+    await context.close();
+});
+
 test('on a wide window, a resting pill keeps its length', async ({ page }) => {
     await page.clock.install();
     await open(page);

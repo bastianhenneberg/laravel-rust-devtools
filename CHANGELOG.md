@@ -10,7 +10,10 @@ All notable changes to this project are documented here. The format follows
 
 - On a phone, the pill no longer covers the buttons a page ends with: in a window narrower than
   768 pixels it starts on the right edge instead of the lower one, and shows only its logo while it
-  rests. A place the browser already keeps for it stays.
+  rests. A place the browser already keeps for it stays. On a touch screen, one tap on the resting
+  logo opens the panel.
+- In a pill on the left or right edge, the duration breaks onto a second line instead of running
+  past the pill's edge.
 
 ### Changed
 

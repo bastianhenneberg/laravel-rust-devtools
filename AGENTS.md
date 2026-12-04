@@ -27,8 +27,10 @@ listed below.
 - A prebuilt bundle instead of a `devtools:ui` command, with the licences of what it bundles.
 - No feature flag: `.env` and debug builds are the lock, so the developer tools are never on in
   production. Who sees them is the application's decision, through `DevtoolsGate`.
-- No `ui` feature, so no Core alone job; a Release build job checks that a release build has none of
-  the developer tools. No Postgres: tests run on in-memory SQLite.
+- A Release build job checks that a release build has none of the developer tools. No Postgres:
+  tests run on in-memory SQLite.
+
+The crate has no features, so the Rust job already checks the core alone, as the pattern asks.
 
 ## Commands
 

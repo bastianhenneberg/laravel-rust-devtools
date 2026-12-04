@@ -150,8 +150,9 @@ impl DevtoolsServiceProvider {
     /// Before then, the developer tools can't tell whom it will let in, so their routes take
     /// everyone's requests for the methods they have, and answer `404` to whom the gate turns away:
     /// the answer the application gives a path that doesn't exist, as long as its fallback
-    /// answers with `laravel::abort(404)`, as the framework's own does. A build without debug
-    /// assertions has no developer tools, and drops the gate.
+    /// answers with `laravel::abort(404)`, as new applications' fallback does. With `APP_DEBUG=true`,
+    /// the error page of an error before the gate, or in it, names the route it was meant for. A
+    /// build without debug assertions has no developer tools, and drops the gate.
     ///
     /// ```
     /// use laravel::http::Request;

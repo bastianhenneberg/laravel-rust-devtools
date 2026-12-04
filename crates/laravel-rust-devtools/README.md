@@ -92,12 +92,13 @@ keeps strangers out is this decision, not a secret path.
   wrong keys a minute from one address, the one the connection comes from: behind a proxy, every
   client has the proxy's address, so wrong keys from anyone behind it hold everyone behind it off
   for that minute. It answers in German or English, whichever the browser lists first.
-- **A narrowing gate** (`with_gate`), if the application sets one, has the last word, for
-  example to let in only its administrators. It sees the request after the session has started, so it may ask who is logged
-  in; a gate that fails counts as no. Whom it turns away gets an answer without anything the
-  developer tools hold: `404`, the CSRF check's `419` before it, or, for a method a route doesn't
-  have, `405` and for `OPTIONS` `200`, each with `Allow`. The gate keeps their contents from someone the
-  rules let in, on this machine or with the key, not the fact that they are there:
+- **A narrowing gate** (`with_gate`), if the application sets one, has the last word, for example
+  to let in only its administrators. It sees the request after the session has started, so it may
+  ask who is logged in; a gate that fails counts as no. Whom it turns away gets an answer without
+  anything the developer tools hold: `404`, the CSRF check's `419` before it, or, for a method a
+  route doesn't have, `405` and for `OPTIONS` `200`, each with `Allow`. The gate keeps their
+  contents from someone the rules let in, on this machine or with the key, not the fact that they
+  are there:
 
 ```rust
 use laravel::http::Request;
@@ -123,7 +124,8 @@ providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
   the application gives a path that doesn't exist, as long as its `web` routes end with
   `route.fallback(async || laravel::abort(404))`, as new applications' do. Without that
   fallback, whom it turns away gets nothing the developer tools hold, but can tell that they are
-  there, as from the CSRF check's `419`:
+  there, as from the CSRF check's `419`. With `APP_DEBUG=true`, so does the error page of an error
+  before the gate, or in it, such as a session store that can't be reached: it names the route:
 
 ```rust
 providers.add(DevtoolsServiceProvider::new().with_admitting_gate(Administrators));

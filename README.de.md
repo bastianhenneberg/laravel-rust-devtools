@@ -101,14 +101,13 @@ geheimer Pfad.
   die Adresse des Proxys, falsche Schlüssel von irgendwem dahinter halten also alle dahinter für
   diese Minute ab. Sie antwortet auf Deutsch oder Englisch, je nachdem, was der Browser zuerst
   nennt.
-- **Ein einschränkendes Gate** (`with_gate`), falls die Anwendung eines setzt, hat das letzte
-  Wort, etwa damit nur ihre Administratoren hineinkommen. Es sieht die Anfrage, nachdem die Sitzung begonnen hat, kann also
-  fragen, wer angemeldet ist. Ein Gate, das scheitert, zählt als Nein. Wen es abweist, der bekommt
-  eine Antwort ohne etwas von dem, was die DevTools halten: `404`, davor die `419` der
-  CSRF-Prüfung, oder für eine Methode, die eine Route nicht hat, `405` und für `OPTIONS` `200`,
-  jeweils mit `Allow`. Das
-  Gate verbirgt ihren Inhalt vor jemandem, den die Regeln hineinlassen, auf dem Rechner oder mit
-  dem Schlüssel, nicht, dass es sie gibt:
+- **Ein einschränkendes Gate** (`with_gate`), falls die Anwendung eines setzt, hat das letzte Wort,
+  etwa damit nur ihre Administratoren hineinkommen. Es sieht die Anfrage, nachdem die Sitzung
+  begonnen hat, kann also fragen, wer angemeldet ist. Ein Gate, das scheitert, zählt als Nein. Wen
+  es abweist, der bekommt eine Antwort ohne etwas von dem, was die DevTools halten: `404`, davor
+  die `419` der CSRF-Prüfung, oder für eine Methode, die eine Route nicht hat, `405` und für
+  `OPTIONS` `200`, jeweils mit `Allow`. Das Gate verbirgt ihren Inhalt vor jemandem, den die Regeln
+  hineinlassen, auf dem Rechner oder mit dem Schlüssel, nicht, dass es sie gibt:
 
 ```rust
 use laravel::http::Request;
@@ -135,7 +134,9 @@ providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
   einen Pfad gibt, den es nicht gibt, solange ihre `web`-Routen mit
   `route.fallback(async || laravel::abort(404))` enden, wie die neuer Anwendungen. Ohne diesen
   Fallback bekommt, wen es abweist, nichts von dem, was die DevTools halten, kann aber erkennen,
-  dass es sie gibt, etwa an der `419` der CSRF-Prüfung:
+  dass es sie gibt, etwa an der `419` der CSRF-Prüfung. Mit `APP_DEBUG=true` gilt das auch für
+  die Fehlerseite eines Fehlers vor dem Gate oder in ihm, etwa wenn der Sitzungsspeicher nicht
+  erreichbar ist: Sie nennt die Route:
 
 ```rust
 providers.add(DevtoolsServiceProvider::new().with_admitting_gate(Administrators));

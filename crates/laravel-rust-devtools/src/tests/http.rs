@@ -1631,19 +1631,28 @@ impl DevtoolsGate for Panics {
 }
 
 /// A gate that panics gives a route of the developer tools away no more than a path under
-/// `/_devtools` that doesn't exist.
+/// `/_devtools` that doesn't exist. With `APP_DEBUG=true`, the error page names the route, as the
+/// README says.
 #[tokio::test]
 async fn a_panicking_admitting_gate_answers_a_route_as_no_route() {
     let root = root("panics");
-    let app = create_with(
-        &root,
-        &[("DEVTOOLS_LOCAL", "false")],
-        DevtoolsServiceProvider::new().with_admitting_gate(Panics),
-        true,
-    );
-    let route = app.get("/_devtools/api/traces").with_ip(STRANGER).await.status();
-    let none = app.get("/_devtools/nothing").with_ip(STRANGER).await.status();
-    assert_eq!(route, none);
+    for debug in ["false", "true"] {
+        let app = create_with(
+            &root,
+            &[("DEVTOOLS_LOCAL", "false"), ("APP_DEBUG", debug)],
+            DevtoolsServiceProvider::new().with_admitting_gate(Panics),
+            true,
+        );
+        let route = seen_in(&app.get("/_devtools/api/traces").with_ip(STRANGER).await);
+        let none = seen_in(&app.get("/_devtools/nothing").with_ip(STRANGER).await);
+        assert_eq!(route.0, 500, "APP_DEBUG={debug}");
+        if debug == "false" {
+            assert_eq!(route, none);
+        } else {
+            assert_eq!(route.0, none.0);
+            assert!(route.2.contains("_devtools-routes/api/traces"));
+        }
+    }
 }
 
 /// The gate set last is the provider's, whichever kind each is.

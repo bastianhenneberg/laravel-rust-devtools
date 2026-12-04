@@ -11,7 +11,8 @@ All notable changes to this project are documented here. The format follows
 - **Admitting gate**: `DevtoolsServiceProvider::with_admitting_gate(..)` lets the application's own
   users in without `DEVTOOLS_KEY`, for example its administrators behind a proxy; this machine and
   the key still let in. Whom it turns away gets the application's `404`, given a
-  `route.fallback(async || laravel::abort(404))`. A build without debug assertions drops the gate.
+  `route.fallback(async || laravel::abort(404))`; with `APP_DEBUG=true`, an error page names the
+  route. A build without debug assertions drops the gate.
 
 ### Changed
 

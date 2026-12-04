@@ -62,11 +62,8 @@ pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u6
     app.instance(api::History(store));
     app.instance(access.clone());
     app.middleware().append(Hidden(access.clone()));
-    app.middleware().web(|web| {
-        web.append(toolbar::Toolbar {
-            access: access.clone(),
-            collector,
-        });
+    app.middleware().web(move |web| {
+        web.append(toolbar::Toolbar { access, collector });
     });
     app.routing().web(move |route| {
         route.prefix(INTERNAL).group(|route| {
@@ -74,7 +71,7 @@ pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u6
                 route.get("/login", login::show);
                 route.post("/login", login::store);
             }
-            route.middleware(Guard(access)).group(|route| {
+            route.middleware(Guard).group(|route| {
                 route.on(&[PANEL.0], PANEL.1, panel::show);
                 route.on(&[LAUNCHER.0], LAUNCHER.1, assets::launcher);
                 route.on(&[PANEL_SCRIPT.0], PANEL_SCRIPT.1, assets::panel_script);
@@ -167,20 +164,17 @@ fn under<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
         .filter(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-/// Answers `404` to whom the rules turn away, as the `Toolbar` before it found. With a narrowing gate, `Hidden` has let in only those
-/// on this machine or with the key, and the answer hides what the developer tools hold, not that
-/// they are there. With an admitting gate, `Hidden` has let in everyone for the routes' methods,
+/// Answers `404` to whom the rules turn away, as the `Toolbar` in the `web` group found, and to
+/// every request it didn't see. With a narrowing gate, `Hidden` has let in only those on this
+/// machine or with the key, and the answer hides what the developer tools hold, not that they are
+/// there. With an admitting gate, `Hidden` has let in everyone for the routes' methods,
 /// and the answer is the `404` a path that doesn't exist gets from the application's own
 /// fallback, if that answers with `laravel::abort(404)`.
-struct Guard(Access);
+struct Guard;
 
 impl Middleware for Guard {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
-        let allowed = match request.extension::<toolbar::Allowed>() {
-            Some(toolbar::Allowed(allowed)) => *allowed,
-            None => self.0.allows(&request).await,
-        };
-        if !allowed {
+        if !matches!(request.extension(), Some(toolbar::Allowed(true))) {
             laravel::abort!(404);
         }
 

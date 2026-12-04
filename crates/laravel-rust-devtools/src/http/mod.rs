@@ -26,6 +26,34 @@ pub(crate) const PREFIX: &str = "/_devtools";
 /// may take it.
 const INTERNAL: &str = "/_devtools-routes";
 
+/// A route behind the `Guard`: its method and its path after the prefix, where `{..}` stands for
+/// one segment. A `GET` route takes `HEAD` too.
+type Guarded = (Method, &'static str);
+
+const PANEL: Guarded = (Method::GET, "/");
+const LAUNCHER: Guarded = (Method::GET, "/launcher.js");
+const PANEL_SCRIPT: Guarded = (Method::GET, "/panel.js");
+const PANEL_STYLES: Guarded = (Method::GET, "/panel.css");
+const LOGOUT: Guarded = (Method::POST, "/logout");
+const TRACES: Guarded = (Method::GET, "/api/traces");
+const CLEAR: Guarded = (Method::DELETE, "/api/traces");
+const TRACE: Guarded = (Method::GET, "/api/traces/{id}");
+const SUMMARY: Guarded = (Method::GET, "/api/traces/{id}/summary");
+
+/// Every route behind the `Guard`: `register` adds them, and with an admitting gate, `Hidden`
+/// lets each through for its method.
+const GUARDED: [Guarded; 9] = [
+    PANEL,
+    LAUNCHER,
+    PANEL_SCRIPT,
+    PANEL_STYLES,
+    LOGOUT,
+    TRACES,
+    CLEAR,
+    TRACE,
+    SUMMARY,
+];
+
 /// Add the toolbar, its API over `store` and its login page to the application, for the
 /// collector with the key `collector`.
 pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u64, access: Access) {
@@ -47,15 +75,15 @@ pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u6
                 route.post("/login", login::store);
             }
             route.middleware(Guard(access)).group(|route| {
-                route.get("/", panel::show);
-                route.get("/launcher.js", assets::launcher);
-                route.get("/panel.js", assets::panel_script);
-                route.get("/panel.css", assets::panel_styles);
-                route.post("/logout", login::destroy);
-                route.get("/api/traces", api::index);
-                route.delete("/api/traces", api::destroy);
-                route.get("/api/traces/{id}", api::show);
-                route.get("/api/traces/{id}/summary", api::summary);
+                route.on(&[PANEL.0], PANEL.1, panel::show);
+                route.on(&[LAUNCHER.0], LAUNCHER.1, assets::launcher);
+                route.on(&[PANEL_SCRIPT.0], PANEL_SCRIPT.1, assets::panel_script);
+                route.on(&[PANEL_STYLES.0], PANEL_STYLES.1, assets::panel_styles);
+                route.on(&[LOGOUT.0], LOGOUT.1, login::destroy);
+                route.on(&[TRACES.0], TRACES.1, api::index);
+                route.on(&[CLEAR.0], CLEAR.1, api::destroy);
+                route.on(&[TRACE.0], TRACE.1, api::show);
+                route.on(&[SUMMARY.0], SUMMARY.1, api::summary);
             });
         });
     });
@@ -106,23 +134,25 @@ impl Middleware for Hidden {
     }
 }
 
-/// Whether a route behind the `Guard` takes `method` for `rest`, the path after the prefix, as
-/// `register` adds them.
+/// Whether a route behind the `Guard` takes `method` for `rest`, the path after the prefix.
 fn is_guarded(method: &Method, rest: &str) -> bool {
-    let read = matches!(*method, Method::GET | Method::HEAD);
-    match rest.strip_prefix("/api/traces") {
-        Some("") => read || *method == Method::DELETE,
-        Some(trace) => {
-            read && trace.strip_prefix('/').is_some_and(|trace| {
-                let id = trace.strip_suffix("/summary").unwrap_or(trace);
-                !id.is_empty() && !id.contains('/')
-            })
+    let rest = if rest.is_empty() { "/" } else { rest };
+    GUARDED.iter().any(|(takes, path)| {
+        let method_fits = takes == method || (*takes == Method::GET && *method == Method::HEAD);
+        method_fits && fits(path, rest)
+    })
+}
+
+/// Whether `rest` is `path`, where a `{..}` segment of `path` stands for any one that isn't empty.
+fn fits(path: &str, rest: &str) -> bool {
+    let mut wanted = path.split('/');
+    let mut given = rest.split('/');
+    loop {
+        match (wanted.next(), given.next()) {
+            (None, None) => return true,
+            (Some(want), Some(give)) if want == give || (want.starts_with('{') && !give.is_empty()) => {}
+            _ => return false,
         }
-        None => match rest {
-            "" | "/" | "/launcher.js" | "/panel.js" | "/panel.css" => read,
-            "/logout" => *method == Method::POST,
-            _ => false,
-        },
     }
 }
 
@@ -137,7 +167,7 @@ fn under<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
         .filter(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-/// Answers `404` to whom the rules turn away. With a narrowing gate, `Hidden` has let in only those
+/// Answers `404` to whom the rules turn away, as the `Toolbar` before it found. With a narrowing gate, `Hidden` has let in only those
 /// on this machine or with the key, and the answer hides what the developer tools hold, not that
 /// they are there. With an admitting gate, `Hidden` has let in everyone for the routes' methods,
 /// and the answer is the `404` a path that doesn't exist gets from the application's own
@@ -146,7 +176,11 @@ struct Guard(Access);
 
 impl Middleware for Guard {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
-        if !self.0.allows(&request).await {
+        let allowed = match request.extension::<toolbar::Allowed>() {
+            Some(toolbar::Allowed(allowed)) => *allowed,
+            None => self.0.allows(&request).await,
+        };
+        if !allowed {
             laravel::abort!(404);
         }
 

@@ -8,6 +8,8 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::ConnectInfo;
@@ -1584,4 +1586,135 @@ async fn clearing_without_the_browser_s_word_needs_the_xsrf_token() {
 
     clear().header("x-xsrf-token", &token).await.assert_no_content();
     assert_eq!(names(&app.get("/_devtools/api/traces").await), Vec::<String>::new());
+}
+
+// What the gate costs, and which gate decides.
+
+/// Counts how often it is asked, and says no.
+struct Counting(Arc<AtomicUsize>);
+
+impl DevtoolsGate for Counting {
+    fn allows(&self, _request: &Request) -> impl Future<Output = laravel::Result<bool>> + Send {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        std::future::ready(Ok(false))
+    }
+}
+
+/// Whom an admitting gate turns away can't tell a route of the developer tools from a path that
+/// doesn't exist by what the gate costs: it is asked as often for either, and for any other path.
+#[tokio::test]
+async fn a_turned_away_request_asks_the_gate_as_often_for_a_route_as_for_none() {
+    let root = root("asked");
+    let asked = Arc::new(AtomicUsize::new(0));
+    let app = create_with(
+        &root,
+        &[("DEVTOOLS_LOCAL", "false")],
+        DevtoolsServiceProvider::new().with_admitting_gate(Counting(Arc::clone(&asked))),
+        true,
+    );
+    let mut counts = Vec::new();
+    for path in ["/_devtools/api/traces", "/_devtools/nothing", "/nothing"] {
+        asked.store(0, Ordering::SeqCst);
+        app.get(path).with_ip(STRANGER).await.assert_not_found();
+        counts.push((path, asked.load(Ordering::SeqCst)));
+    }
+    assert!(counts.iter().all(|(_, n)| *n == counts[0].1), "{counts:?}");
+}
+
+/// Panics instead of answering.
+struct Panics;
+
+impl DevtoolsGate for Panics {
+    fn allows(&self, _request: &Request) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::poll_fn(|_| panic!("the gate panics"))
+    }
+}
+
+/// A gate that panics gives a route of the developer tools away no more than a path under
+/// `/_devtools` that doesn't exist.
+#[tokio::test]
+async fn a_panicking_admitting_gate_answers_a_route_as_no_route() {
+    let root = root("panics");
+    let app = create_with(
+        &root,
+        &[("DEVTOOLS_LOCAL", "false")],
+        DevtoolsServiceProvider::new().with_admitting_gate(Panics),
+        true,
+    );
+    let route = app.get("/_devtools/api/traces").with_ip(STRANGER).await.status();
+    let none = app.get("/_devtools/nothing").with_ip(STRANGER).await.status();
+    assert_eq!(route, none);
+}
+
+/// The gate set last is the provider's, whichever kind each is.
+#[tokio::test]
+async fn the_gate_set_last_decides() {
+    let root = root("last");
+    for (provider, admitted, kind) in [
+        (
+            DevtoolsServiceProvider::new()
+                .with_admitting_gate(Developer)
+                .with_gate(No),
+            false,
+            "[narrowing]",
+        ),
+        (
+            DevtoolsServiceProvider::new()
+                .with_gate(No)
+                .with_admitting_gate(Developer),
+            true,
+            "[admitting]",
+        ),
+        (
+            DevtoolsServiceProvider::new()
+                .with_admitting_gate(No)
+                .with_admitting_gate(Developer),
+            true,
+            "[admitting]",
+        ),
+        (
+            DevtoolsServiceProvider::new()
+                .with_admitting_gate(Developer)
+                .with_admitting_gate(No),
+            false,
+            "[admitting]",
+        ),
+    ] {
+        let what = format!("{provider:?}");
+        let app = create(&root, &[("DEVTOOLS_LOCAL", "false")], provider);
+        let signed_in = app.get("/sign-in").with_ip(PROXY).await;
+        let status = app
+            .get("/_devtools/api/traces")
+            .with_ip(PROXY)
+            .with_cookies_from(&signed_in)
+            .await
+            .status();
+        assert_eq!(status.as_u16(), if admitted { 200 } else { 404 }, "{what}");
+        assert!(what.contains(kind), "{what}");
+    }
+}
+
+/// Whom an admitting gate lets in can't be made to clear the history from another site.
+#[tokio::test]
+async fn an_admitted_browser_clears_only_from_the_same_origin() {
+    let root = root("cross");
+    let app = create(
+        &root,
+        &[("DEVTOOLS_LOCAL", "false")],
+        DevtoolsServiceProvider::new().with_admitting_gate(Developer),
+    );
+    seed(&root);
+    let signed_in = app.get("/sign-in").with_ip(PROXY).await;
+    app.delete("/_devtools/api/traces")
+        .with_ip(PROXY)
+        .header("sec-fetch-site", "cross-site")
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_status(419);
+    let left = app
+        .get("/_devtools/api/traces")
+        .with_ip(PROXY)
+        .with_cookies_from(&signed_in)
+        .await;
+    assert_eq!(names(&left).len(), 3);
 }

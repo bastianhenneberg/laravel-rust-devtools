@@ -8,19 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **Admitting gate**: `DevtoolsServiceProvider::with_admitting_gate(..)` sets a `DevtoolsGate`
-  that lets in whom it allows besides those on the application's machine or with the key, such as
-  the application's administrators in a browser behind a proxy, without `DEVTOOLS_KEY`. The
-  machine and the key stay a second way in. The gate is asked after the session has started; for
-  the methods they have, the developer tools' routes take everyone's requests until then, and
-  answer whom it turns away with the `404` the application gives a path that doesn't exist, as long
-  as its `web` routes end with `route.fallback(async || laravel::abort(404))`. A build without
-  debug assertions drops the gate, as it does `with_gate(..)`'s.
+- **Admitting gate**: `DevtoolsServiceProvider::with_admitting_gate(..)` lets the application's own
+  users in without `DEVTOOLS_KEY`, for example its administrators behind a proxy; this machine and
+  the key still let in. Whom it turns away gets the application's `404`, given a
+  `route.fallback(async || laravel::abort(404))`. A build without debug assertions drops the gate.
 
 ### Changed
 
-- A provider has one gate: `with_gate(..)` and `with_admitting_gate(..)` each replace a gate set
-  before. Its `Debug` output tells which kind it is.
+- `Debug` names the gate's kind, `[narrowing]` or `[admitting]`.
 
 ## 0.1.0 – 2026-12-03
 

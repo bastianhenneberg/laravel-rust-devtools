@@ -101,8 +101,8 @@ geheimer Pfad.
   die Adresse des Proxys, falsche Schlüssel von irgendwem dahinter halten also alle dahinter für
   diese Minute ab. Sie antwortet auf Deutsch oder Englisch, je nachdem, was der Browser zuerst
   nennt.
-- **Ein Gate**, falls die Anwendung eines setzt, hat das letzte Wort, etwa damit nur ihre
-  Administratoren hineinkommen. Es sieht die Anfrage, nachdem die Sitzung begonnen hat, kann also
+- **Ein einschränkendes Gate** (`with_gate`), falls die Anwendung eines setzt, hat das letzte
+  Wort, etwa damit nur ihre Administratoren hineinkommen. Es sieht die Anfrage, nachdem die Sitzung begonnen hat, kann also
   fragen, wer angemeldet ist. Ein Gate, das scheitert, zählt als Nein. Wen es abweist, der bekommt
   eine Antwort ohne etwas von dem, was die DevTools halten: `404`, davor die `419` der
   CSRF-Prüfung, oder für eine Methode, die eine Route nicht hat, `405` und für `OPTIONS` `200`,

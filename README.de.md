@@ -159,6 +159,16 @@ laufen. In ihren Tests, die sie nie laufen lassen, macht `DEVTOOLS_ENABLED=true`
 `true`. Das gehört dorthin, wo die Tests die Anwendung bauen, etwa in `with_envs`, nicht in die
 `.env`: Ohne `.env.testing` lesen die Tests die `.env`, und die Antwort hinge vom Rechner ab.
 
+```rust
+// Wo die Anwendung ihren Schalter anbietet:
+if DevtoolsServiceProvider::is_active(&laravel::config()) {
+    // ...
+}
+
+// In tests/, wo die Tests die Anwendung bauen:
+app::configure().with_envs([("DEVTOOLS_ENABLED", "true")])
+```
+
 | Variable | Standard | Wirkung |
 | --- | --- | --- |
 | `DEVTOOLS_ENABLED` | nicht gesetzt | `false` schaltet die DevTools ab. `true` verlangt sie: Läuft ein Build mit Debug-Assertions dann mit einem anderen `APP_ENV` als `local`, startet er nicht; die Tests der Anwendung sind ausgenommen. Ein Build ohne sie enthält nichts, das starten könnte, und übergeht die Variable. |

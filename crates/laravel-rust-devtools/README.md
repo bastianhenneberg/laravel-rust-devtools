@@ -147,6 +147,16 @@ they don't run. In its tests, which never run them, `DEVTOOLS_ENABLED=true` make
 `true`. Set it where the tests build the application, such as with `with_envs`, not in `.env`:
 without a `.env.testing`, the tests read `.env`, and the answer would depend on the machine.
 
+```rust
+// Where the application offers its switch:
+if DevtoolsServiceProvider::is_active(&laravel::config()) {
+    // ...
+}
+
+// In tests/, where the tests build the application:
+app::configure().with_envs([("DEVTOOLS_ENABLED", "true")])
+```
+
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `DEVTOOLS_ENABLED` | unset | `false` turns the developer tools off. `true` asks for them: a build with debug assertions that runs with any `APP_ENV` other than `local`, except in its tests, then refuses to start. A build without them has nothing to start, and ignores it. |

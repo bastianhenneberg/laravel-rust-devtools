@@ -1,4 +1,4 @@
-import { Frame } from './frame';
+import { Frame, NARROW } from './frame';
 import type { Seen, Summary } from './requests';
 import { STYLES } from './styles';
 import { texts } from './texts';
@@ -30,7 +30,10 @@ const ICONS = {
 };
 
 function load(): Place {
-    const place: Place = { edge: 'bottom', at: 0.5, collapsed: false, hidden: false };
+    // On a phone a pill along the lower edge would sit on the buttons a page ends with; on the side
+    // it covers only what scrolls past.
+    const edge = matchMedia(NARROW).matches ? 'right' : 'bottom';
+    const place: Place = { edge, at: 0.5, collapsed: false, hidden: false };
     try {
         const kept = JSON.parse(localStorage.getItem(STORAGE) ?? '{}') as Partial<Place>;
         if (kept.edge && ['top', 'right', 'bottom', 'left'].includes(kept.edge)) {
@@ -91,6 +94,7 @@ export class Pill {
     private more = 0;
     private rest = 0;
     private resting = false;
+    private readonly narrow = matchMedia(NARROW);
     private readonly frame: Frame;
     private readonly safeArea: HTMLElement;
 
@@ -165,6 +169,7 @@ export class Pill {
             }
         });
         window.addEventListener('resize', () => this.position());
+        this.narrow.addEventListener('change', () => this.render());
         this.drag();
         this.pill.addEventListener('pointerenter', () => this.wake());
         this.pill.addEventListener('pointerleave', () => this.sleep());
@@ -233,6 +238,8 @@ export class Pill {
         pill.className = `pill ${place.edge}`;
         pill.classList.toggle('vertical', place.edge === 'left' || place.edge === 'right');
         pill.classList.toggle('collapsed', place.collapsed);
+        // Across a phone, a pill at full length covers the page's buttons; resting, it keeps to its logo.
+        pill.classList.toggle('folded', this.resting && this.narrow.matches);
         pill.classList.toggle('resting', this.resting);
         parts.logo.setAttribute('aria-label', this.frame.isOpen ? t.close : t.open);
         parts.logo.setAttribute('aria-expanded', String(this.frame.isOpen));
@@ -362,8 +369,10 @@ export class Pill {
 
     private wake(): void {
         clearTimeout(this.rest);
-        this.resting = false;
-        this.pill.classList.remove('resting');
+        if (this.resting) {
+            this.resting = false;
+            this.render();
+        }
     }
 
     private sleep(): void {
@@ -371,7 +380,7 @@ export class Pill {
         this.rest = window.setTimeout(() => {
             if (!this.pill.matches(':hover, :focus-within')) {
                 this.resting = true;
-                this.pill.classList.add('resting');
+                this.render();
             }
         }, REST_AFTER);
     }

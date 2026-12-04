@@ -29,6 +29,8 @@ export const STYLES = `
 .pill.collapsed { padding: 0; gap: 0; width: 34px; height: 34px; }
 .pill.collapsed > :not(.logo, .fold) { display: none; }
 .pill.collapsed .fold svg { transform: none; }
+.pill.folded { padding: 0; gap: 0; width: 34px; height: 34px; }
+.pill.folded > :not(.logo) { display: none; }
 .fold svg { transform: rotate(180deg); }
 .pill.vertical .fold svg { transform: rotate(270deg); }
 .pill.vertical.collapsed .fold svg { transform: rotate(90deg); }

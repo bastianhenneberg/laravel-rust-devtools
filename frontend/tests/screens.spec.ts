@@ -11,7 +11,7 @@ td, th { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; text-align: left;
     body { background: #020617; color: #e2e8f0; } header, table { background: #0f172a; border-color: #1e293b; }
     td, th { border-color: #1e293b; }
 }
-</style><header>Connect Manager</header><main><h1>Orders</h1><table><tr><th>No.</th><th>Customer</th><th>Total</th></tr>
+</style><header>Orders app</header><main><h1>Orders</h1><table><tr><th>No.</th><th>Customer</th><th>Total</th></tr>
 ${Array.from({ length: 24 }, (_, row) => `<tr><td>${1000 + row}</td><td>Customer ${row + 1}</td><td>${(row * 37.5).toFixed(2)} €</td></tr>`).join('')}
 </table></main>`;
 

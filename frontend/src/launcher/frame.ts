@@ -2,8 +2,8 @@ import type { ToLauncher, ToPanel } from '../protocol';
 import { texts } from './texts';
 
 const STORAGE = 'laravel-rust-devtools:dock';
-/** Below this width the panel fills the window. */
-const NARROW = '(max-width: 767px)';
+/** Below this width the panel fills the window, and a resting pill folds to its logo. */
+export const NARROW = '(max-width: 767px)';
 const MARGIN = 12;
 const MIN_HEIGHT = 160;
 /** How far an arrow key moves the panel's edge. */

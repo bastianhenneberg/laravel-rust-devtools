@@ -227,6 +227,10 @@ for (const [device, viewport] of [
     }) => {
         const context = await browser.newContext({ viewport, deviceScaleFactor: device === 'phone' ? 3 : 1 });
         const page = await context.newPage();
+        // On a phone the pill starts on the side; here it was put on the lower edge.
+        await page.addInitScript(() =>
+            localStorage.setItem('laravel-rust-devtools:pill', JSON.stringify({ edge: 'bottom', at: 0.5 })),
+        );
         await page.clock.install();
         await open(page);
         await page.mouse.move(0, 0);
@@ -246,6 +250,74 @@ for (const [device, viewport] of [
         await context.close();
     });
 }
+
+/** A form that ends in its buttons across the window's lower edge, as a phone shows it. */
+const FORM = `<main style="font: 16px system-ui; box-sizing: border-box; display: flex; flex-direction: column;
+        min-height: 100vh; margin: 0; padding: 16px 16px 0">
+    <h1>New role</h1>
+    <footer style="display: flex; justify-content: flex-end; gap: 12px; margin-top: auto">
+        <button type="button" style="flex: 1; height: 36px">Cancel</button>
+        <button type="submit" style="flex: 1; height: 36px">Save</button>
+    </footer></main>`;
+
+const overlaps = (a: DOMRect, b: DOMRect) =>
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+for (const lang of ['en', 'de']) {
+    for (const colorScheme of ['light', 'dark'] as const) {
+        test(`on a phone, the pill rests folded on the side and leaves the page's buttons free (${lang}, ${colorScheme})`, async ({
+            browser,
+        }) => {
+            const context = await browser.newContext({
+                viewport: { width: 390, height: 844 },
+                deviceScaleFactor: 3,
+                colorScheme,
+            });
+            const page = await context.newPage();
+            await page.clock.install();
+            await serve(page, {
+                pages: { '/roles/create': html(FORM, { lang }) },
+                traces: { page: { name: 'GET /roles/create', queries: ['select a'] } },
+            });
+            await page.goto(`${ORIGIN}/roles/create`);
+            await expect(pill(page).locator('.duration')).not.toBeEmpty();
+            await page.mouse.move(0, 0);
+            await expect(pill(page)).toHaveClass(/right/);
+            await expect(pill(page)).not.toHaveClass(/folded/);
+            const awake = await pill(page).evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
+
+            await page.clock.fastForward(6_000);
+            await expect(pill(page)).toHaveClass(/resting/);
+            await expect(pill(page)).toHaveClass(/folded/);
+            await expect(pill(page).locator('.fold')).toBeHidden();
+            await expect.poll(() => pill(page).evaluate((element) => element.getAnimations().length)).toBe(0);
+            const resting = await pill(page).evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
+            for (const button of await page.locator('footer button').all()) {
+                const box = await button.evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
+                expect(overlaps(awake, box), await button.innerText()).toBe(false);
+                expect(overlaps(resting, box), await button.innerText()).toBe(false);
+            }
+            await page.screenshot({ path: `test-results/screens/rest-1170x2532-${lang}-${colorScheme}.png` });
+
+            // Under the finger it unfolds again, and the choice to fold it stays the browser's.
+            await pill(page).hover();
+            await expect(pill(page)).not.toHaveClass(/folded/);
+            await expect(pill(page)).not.toHaveClass(/collapsed/);
+            expect(await page.evaluate(() => localStorage.getItem('laravel-rust-devtools:pill'))).toBeNull();
+            await context.close();
+        });
+    }
+}
+
+test('on a wide window, a resting pill keeps its length', async ({ page }) => {
+    await page.clock.install();
+    await open(page);
+    await page.mouse.move(0, 0);
+
+    await page.clock.fastForward(6_000);
+    await expect(pill(page)).toHaveClass(/resting/);
+    await expect(pill(page)).not.toHaveClass(/folded/);
+});
 
 test("the pill speaks the page's language", async ({ page }) => {
     await open(page, 'de');

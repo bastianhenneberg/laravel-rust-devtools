@@ -5,8 +5,8 @@ use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use super::alone;
 use crate::file_store::FileStore;
+use crate::harness::alone;
 use crate::store::Store;
 use crate::trace::Trace;
 
@@ -45,7 +45,7 @@ fn a_warning_says_why() {
         .with_ansi(false)
         .with_writer(move || writer.clone())
         .init();
-    let directory = super::scratch().join(format!("warnings-{}", std::process::id()));
+    let directory = crate::harness::scratch().join(format!("warnings-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     // A directory under the name of an older trace, which removing files doesn't take away.
     std::fs::create_dir_all(directory.join(format!("{}.json", id(Duration::from_secs(60), 1)))).unwrap();

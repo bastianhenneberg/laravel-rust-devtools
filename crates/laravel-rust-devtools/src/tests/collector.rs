@@ -20,7 +20,7 @@ use crate::trace::{Level, SpanKind, Trace, TraceKind};
 use crate::store::{MemoryStore, Store};
 
 fn create() -> Application {
-    super::configure()
+    crate::harness::configure()
         .with_routing(|routing, _| {
             routing.web(|route| {
                 route.get("/plain", async || "plain");

@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use laravel::testing::prelude::*;
 
-use super::alone;
 use crate::collector::Collector;
+use crate::harness::alone;
 use crate::store::{MemoryStore, Store};
 
 fn library_line(file: &'static str, target: &str, text: &str) {
@@ -31,7 +31,7 @@ fn a_vendored_or_remapped_library_s_sql_stays_out() {
     let store = Arc::new(MemoryStore::new(10));
     // Naming them doesn't let them in either.
     let collector = Collector::new(Arc::clone(&store)).with_crates(["sqlx", "lettre"]);
-    let app = super::configure()
+    let app = crate::harness::configure()
         .with_logging(move |logging, _| {
             logging.layer(collector.clone());
         })

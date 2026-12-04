@@ -3,21 +3,19 @@
 //! The provider's collector joins the subscriber `init_logging` installs, once a process, so each
 //! test that serves a request runs again in a process of its own. Each runs a request and then a
 //! job: a job waits until everything before it is written, so whether the history holds both, or
-//! wasn't made at all, is known without waiting.
+//! wasn't made at all, is known without waiting. What it holds is read back the way the panel
+//! reads it, from `/_devtools/api`.
+// Test code: `clippy.toml`'s `allow-expect-in-tests` reaches a helper only inside `cfg(test)`.
+#![cfg(test)]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use laravel::queue::{Queueable, job};
 use laravel::testing::prelude::*;
+use laravel_rust_devtools::DevtoolsServiceProvider;
+use serde_json::Value;
 
-use super::alone;
-use crate::DevtoolsServiceProvider;
-#[cfg(debug_assertions)]
-use crate::file_store::FileStore;
-#[cfg(debug_assertions)]
-use crate::store::Store;
-#[cfg(debug_assertions)]
-use crate::trace::TraceKind;
+use crate::harness::{Root, alone};
 
 #[derive(Debug, Queueable)]
 struct SendInvoice {
@@ -44,7 +42,7 @@ fn create(root: &Path, envs: &[(&str, &str)]) -> Application {
 /// An application with the developer tools as `provider` sets them up.
 fn create_with(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProvider) -> Application {
     let _ = std::fs::remove_dir_all(root);
-    super::configure()
+    crate::harness::configure()
         .with_envs([("APP_BASE_PATH", root.to_string_lossy().as_ref())])
         .with_envs(envs.iter().copied())
         .with_providers(move |providers| {
@@ -70,29 +68,14 @@ fn create_with(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProv
         .create()
 }
 
-/// The root of a test's application, removed when the test ends, also when it fails.
-struct Root(PathBuf);
-
-impl Drop for Root {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-impl std::ops::Deref for Root {
-    type Target = Path;
-
-    fn deref(&self) -> &Path {
-        &self.0
-    }
-}
-
 fn root(test: &str) -> Root {
-    Root(super::scratch().join(format!("provider-{test}-{}", std::process::id())))
+    Root::named(&format!("provider-{test}"))
 }
 
-/// Serve `GET /orders` and run a job, as the application's process.
-fn serve(app: &Application) {
+/// Serve `GET /orders` and run a job, as the application's process, and the traces its history
+/// then holds, the newest first, as `/_devtools/api` gives them; none where it has no developer
+/// tools.
+fn serve(app: &Application) -> Vec<Value> {
     let _logger = app.init_logging().unwrap();
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -104,7 +87,16 @@ fn serve(app: &Application) {
             app.scope(async || SendInvoice { order: 7 }.dispatch_sync().await)
                 .await
                 .unwrap();
-        });
+            let listed = app.get("/_devtools/api/traces").await;
+            let mut traces = Vec::new();
+            if listed.status().is_success() {
+                for summary in listed.json().as_array().into_iter().flatten() {
+                    let id = summary["id"].as_str().unwrap();
+                    traces.push(app.get(format!("/_devtools/api/traces/{id}")).await.json());
+                }
+            }
+            traces
+        })
 }
 
 /// Whether the developer tools never made a history under `root`.
@@ -112,40 +104,30 @@ fn no_history(root: &Path) -> bool {
     !root.join("storage/devtools").exists()
 }
 
-/// The history the developer tools keep under `root`; `None` when they never made one.
+/// The kind and name of each of `traces`.
 #[cfg(debug_assertions)]
-fn history(root: &Path) -> Option<Vec<(TraceKind, String)>> {
-    let directory = root.join("storage/devtools");
-    directory.exists().then(|| {
-        FileStore::new(directory)
-            .list()
-            .unwrap()
-            .into_iter()
-            .map(|summary| (summary.kind, summary.name))
-            .collect()
-    })
+fn listed(traces: &[Value]) -> Vec<(&str, &str)> {
+    traces
+        .iter()
+        .map(|trace| (trace["kind"].as_str().unwrap(), trace["name"].as_str().unwrap()))
+        .collect()
 }
 
-/// The lines of the request in the history under `root`.
+/// The messages of the lines of the request among `traces`.
 #[cfg(debug_assertions)]
-fn request_lines(root: &Path) -> Vec<crate::trace::LogRecord> {
-    let store = FileStore::new(root.join("storage/devtools"));
-    let request = store
-        .list()
-        .unwrap()
+fn request_lines(traces: &[Value]) -> Vec<&Value> {
+    let request = traces.iter().find(|trace| trace["kind"] == "request").unwrap();
+    request["logs"].as_array().unwrap().iter().collect()
+}
+
+/// What the request's payment line among `traces` recorded of its error.
+#[cfg(debug_assertions)]
+fn payment_error(traces: &[Value]) -> &str {
+    let line = request_lines(traces)
         .into_iter()
-        .find(|summary| summary.kind == TraceKind::Request)
+        .find(|line| line["message"] == "payment failed")
         .unwrap();
-    store.get(request.id).unwrap().unwrap().logs
-}
-
-/// The payment line of the request in the history under `root`.
-#[cfg(debug_assertions)]
-fn payment_line(root: &Path) -> crate::trace::LogRecord {
-    request_lines(root)
-        .into_iter()
-        .find(|line| line.message == "payment failed")
-        .unwrap()
+    line["fields"]["error"].as_str().unwrap()
 }
 
 #[cfg(debug_assertions)]
@@ -155,17 +137,13 @@ fn a_local_application_records_into_its_storage() {
         return;
     }
     let root = root("local");
-    serve(&create(&root, &[("APP_ENV", "local")]));
+    let traces = serve(&create(&root, &[("APP_ENV", "local")]));
 
-    assert_eq!(
-        history(&root),
-        Some(vec![
-            (TraceKind::Job, format!("{}::SendInvoice", module_path!())),
-            (TraceKind::Request, "GET /orders".to_owned()),
-        ])
-    );
+    assert!(root.join("storage/devtools").is_dir());
+    let job = format!("{}::SendInvoice", module_path!());
+    assert_eq!(listed(&traces), [("job", job.as_str()), ("request", "GET /orders")]);
     // What an error says stays masked until the application asks for it.
-    assert_eq!(payment_line(&root).fields["error"], "[masked]");
+    assert_eq!(payment_error(&traces), "[masked]");
 }
 
 #[cfg(debug_assertions)]
@@ -175,12 +153,9 @@ fn an_application_may_ask_for_what_errors_say() {
         return;
     }
     let root = root("error-text");
-    serve(&create(&root, &[("APP_ENV", "local"), ("DEVTOOLS_ERROR_TEXT", "true")]));
+    let traces = serve(&create(&root, &[("APP_ENV", "local"), ("DEVTOOLS_ERROR_TEXT", "true")]));
 
-    assert_eq!(
-        payment_line(&root).fields["error"],
-        "card of top-secret@example.com declined"
-    );
+    assert_eq!(payment_error(&traces), "card of top-secret@example.com declined");
 }
 
 #[cfg(debug_assertions)]
@@ -190,14 +165,17 @@ fn an_application_may_name_downloaded_crates_to_record() {
         return;
     }
     let root = root("crates");
-    serve(&create_with(
+    let traces = serve(&create_with(
         &root,
         &[("APP_ENV", "local")],
         DevtoolsServiceProvider::new().with_crates(["laravel-rust-permissions"]),
     ));
 
-    let messages: Vec<String> = request_lines(&root).into_iter().map(|line| line.message).collect();
-    assert!(messages.contains(&"permission checked".to_owned()), "{messages:?}");
+    let messages: Vec<&Value> = request_lines(&traces)
+        .into_iter()
+        .map(|line| &line["message"])
+        .collect();
+    assert!(messages.contains(&&Value::from("permission checked")), "{messages:?}");
 }
 
 #[test]
@@ -206,8 +184,10 @@ fn a_local_application_may_turn_them_off() {
         return;
     }
     let root = root("off");
-    serve(&create(&root, &[("APP_ENV", "local"), ("DEVTOOLS_ENABLED", "false")]));
-
+    assert_eq!(
+        serve(&create(&root, &[("APP_ENV", "local"), ("DEVTOOLS_ENABLED", "false")])),
+        Vec::<Value>::new()
+    );
     assert!(no_history(&root));
     assert!(!root.exists(), "nothing of the application was written");
 }
@@ -218,8 +198,10 @@ fn an_application_s_tests_run_without_them_even_when_asked() {
         return;
     }
     let root = root("testing");
-    serve(&create(&root, &[("APP_ENV", "testing"), ("DEVTOOLS_ENABLED", "true")]));
-
+    assert_eq!(
+        serve(&create(&root, &[("APP_ENV", "testing"), ("DEVTOOLS_ENABLED", "true")])),
+        Vec::<Value>::new()
+    );
     assert!(no_history(&root));
     assert!(!root.exists(), "nothing of the application was written");
 }
@@ -230,8 +212,7 @@ fn a_production_application_runs_without_them() {
         return;
     }
     let root = root("production");
-    serve(&create(&root, &[("APP_ENV", "production")]));
-
+    assert_eq!(serve(&create(&root, &[("APP_ENV", "production")])), Vec::<Value>::new());
     assert!(no_history(&root));
     assert!(!root.exists(), "nothing of the application was written");
 }
@@ -296,7 +277,7 @@ fn an_application_may_ask_whether_they_run() {
 #[test]
 fn an_application_without_them_may_ask_whether_they_run() {
     for env in ["local", "testing", "production"] {
-        let app = super::configure()
+        let app = crate::harness::configure()
             .with_envs([("APP_ENV", env), ("DEVTOOLS_ENABLED", "true")])
             .create();
 
@@ -326,7 +307,7 @@ fn only_a_debug_build_holds_the_built_files() {
 struct Everyone;
 
 #[cfg(not(debug_assertions))]
-impl crate::DevtoolsGate for Everyone {
+impl laravel_rust_devtools::DevtoolsGate for Everyone {
     fn allows(&self, _request: &laravel::http::Request) -> impl Future<Output = laravel::Result<bool>> + Send {
         std::future::ready(Ok(true))
     }
@@ -342,7 +323,7 @@ fn a_release_build_has_none_of_them() {
         return;
     }
     let root = root("release");
-    serve(&create(&root, &[("APP_ENV", "local")]));
+    assert_eq!(serve(&create(&root, &[("APP_ENV", "local")])), Vec::<Value>::new());
     assert!(no_history(&root));
     assert!(!root.exists(), "nothing of the application was written");
 
@@ -371,4 +352,17 @@ fn a_release_build_has_none_of_them() {
             admitted.get("/_devtools").await.assert_not_found();
             admitted.get("/orders").await.assert_header_missing("x-devtools-trace");
         });
+}
+
+fn test_application() -> Application {
+    crate::harness::configure().create()
+}
+
+/// The test application reaches its database in a fresh checkout, without a `.env` file or a
+/// database server.
+#[laravel::test(app = test_application)]
+async fn the_test_application_queries_its_in_memory_database(_app: Application) -> laravel::Result<()> {
+    laravel::db::query!("SELECT 1").statement().await?;
+
+    Ok(())
 }

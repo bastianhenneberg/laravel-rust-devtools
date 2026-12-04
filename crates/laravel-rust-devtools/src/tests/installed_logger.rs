@@ -6,8 +6,8 @@ use std::sync::Arc;
 use laravel::db;
 use laravel::testing::prelude::*;
 
-use super::alone;
 use crate::collector::Collector;
+use crate::harness::alone;
 use crate::store::{MemoryStore, Store};
 use crate::trace::SpanKind;
 
@@ -18,7 +18,7 @@ fn the_logger_s_layer_records_requests() {
     }
     let store = Arc::new(MemoryStore::new(10));
     let collector = Collector::new(Arc::clone(&store));
-    let app = super::configure()
+    let app = crate::harness::configure()
         .with_envs([("RUST_LOG", "warn")])
         .with_logging(move |logging, _| {
             logging.layer(collector.clone());

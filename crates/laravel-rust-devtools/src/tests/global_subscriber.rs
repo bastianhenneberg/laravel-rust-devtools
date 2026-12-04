@@ -10,8 +10,8 @@ use laravel::testing::prelude::*;
 use tokio::sync::Notify;
 use tracing_subscriber::layer::SubscriberExt;
 
-use super::alone;
 use crate::collector::Collector;
+use crate::harness::alone;
 use crate::store::{MemoryStore, Store};
 use crate::trace::{SpanKind, Trace};
 
@@ -54,7 +54,7 @@ fn names(trace: &Trace) -> Vec<&str> {
 static RELEASE_BACKGROUND: Notify = Notify::const_new();
 
 fn create() -> Application {
-    super::configure()
+    crate::harness::configure()
         .with_routing(|routing, _| {
             routing.web(|route| {
                 route.get("/parallel/query", async || -> laravel::Result<&'static str> {

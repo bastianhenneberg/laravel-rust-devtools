@@ -12,8 +12,8 @@ use laravel::mail::{self, Message};
 use laravel::prelude::*;
 use laravel::testing::prelude::*;
 
-use super::alone;
 use crate::collector::Collector;
+use crate::harness::alone;
 use crate::store::{MemoryStore, Store};
 use crate::trace::{LogRecord, Trace};
 
@@ -50,7 +50,7 @@ fn record() -> Recorded {
         Collector::new(Arc::clone(&masked)),
         Collector::new(Arc::clone(&shown)).with_error_text(true),
     );
-    let app = super::configure()
+    let app = crate::harness::configure()
         // Outside debug mode, a schema that can't render is logged instead of failing the page.
         .with_envs([("APP_DEBUG", "false")])
         .with_logging(move |logging, _| {

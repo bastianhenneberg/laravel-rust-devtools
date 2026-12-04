@@ -10,8 +10,8 @@ use laravel::event::Event;
 use laravel::mail::{self, Message};
 use laravel::testing::prelude::*;
 
-use super::alone;
 use crate::collector::Collector;
+use crate::harness::alone;
 use crate::store::{MemoryStore, Store};
 use crate::trace::Trace;
 
@@ -46,7 +46,7 @@ fn traces() -> &'static [Trace] {
 fn record() -> Vec<Trace> {
     let store = Arc::new(MemoryStore::new(10));
     let collector = Collector::new(Arc::clone(&store));
-    let app = super::configure()
+    let app = crate::harness::configure()
         .with_envs([("BROADCAST_CONNECTION", "log"), ("QUEUE_CONNECTION", "sync")])
         .with_logging(move |logging, _| {
             logging.layer(collector.clone());

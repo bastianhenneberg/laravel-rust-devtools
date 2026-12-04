@@ -5,8 +5,7 @@
 //!
 //! The second process runs a real job with `dispatch_sync`, which opens the same framework span as
 //! `queue:work` does (`Payload::run_once`). What the store sees is a job's trace from another
-//! process, so polling a database queue would add nothing to the test but a jobs table. A real
-//! worker's path is checked when connect-manager-rust installs the toolbar.
+//! process, so polling a database queue would add nothing to the test but a jobs table.
 //!
 //! The worker records as an application does, with one subscriber for the whole process: SQLite's
 //! worker thread lets go of the job's query span after the job has returned, and only a subscriber
@@ -20,9 +19,9 @@ use laravel::testing::prelude::*;
 use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::layer::SubscriberExt;
 
-use super::test_name;
 use crate::collector::Collector;
 use crate::file_store::FileStore;
+use crate::harness::test_name;
 use crate::store::Store;
 use crate::trace::TraceKind;
 
@@ -44,7 +43,7 @@ impl SendInvoice {
 }
 
 fn create() -> Application {
-    super::configure()
+    crate::harness::configure()
         .with_routing(|routing, _| {
             routing.web(|route| {
                 route.get("/orders", async || "orders");
@@ -85,7 +84,7 @@ fn job_written(directory: &Path) -> bool {
 }
 
 fn directory() -> PathBuf {
-    let directory = super::scratch().join(format!("history-{}", std::process::id()));
+    let directory = crate::harness::scratch().join(format!("history-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     directory
 }
@@ -106,7 +105,7 @@ async fn a_worker_s_jobs_and_the_server_s_requests_share_one_history(app: Applic
     app.get("/orders").await.assert_ok();
     drop(recording);
 
-    let worker = super::child(
+    let worker = crate::harness::child(
         test_name!(a_worker_s_jobs_and_the_server_s_requests_share_one_history),
         &[(WORKER, directory.as_os_str())],
     );

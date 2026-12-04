@@ -31,6 +31,16 @@ mod http;
 mod provider;
 #[cfg(debug_assertions)]
 mod store;
+// The harness the public API's tests in `tests/devtools` run on, shared with the crate's own tests,
+// which name the crate as those do.
+#[cfg(all(test, debug_assertions))]
+#[path = "../tests/devtools/app.rs"]
+mod app;
+#[cfg(all(test, debug_assertions))]
+extern crate self as laravel_rust_devtools;
+#[cfg(all(test, debug_assertions))]
+#[path = "../tests/devtools/harness.rs"]
+mod harness;
 #[cfg(test)]
 mod tests;
 #[cfg(debug_assertions)]

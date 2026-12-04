@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.3.0 – 2026-12-04
+
+### Changed
+
+- Requires laravel-rust 0.2. An application on laravel-rust 0.1 stays on 0.2.1.
+
+### Removed
+
+- Reading a request's path written with `%`, as laravel-rust recorded it before 0.1.5.
+
 ## 0.2.1 – 2026-12-04
 
 ### Added

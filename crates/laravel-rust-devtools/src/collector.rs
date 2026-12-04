@@ -306,7 +306,7 @@ const TICK: &str = "laravel::tick";
 const UNTRACED: &str = "laravel::untraced";
 
 // The targets and the one message whose error text a trace masks: the framework writes every other
-// error's text in a field named `error`. Read from laravel-rust 0.1.4's and 0.1.5's sources: a later
+// error's text in a field named `error`. Read from laravel-rust 0.2.0's sources: a later
 // version may write an error's text elsewhere, and its tests in `error_text.rs` are the check.
 const ERRORS: &str = "laravel::errors";
 const COOKIE: &str = "laravel::cookie";
@@ -827,8 +827,6 @@ fn normalized(byte: u8) -> u8 {
 fn devtools_path(attrs: &Attributes<'_>) -> bool {
     struct Path(bool);
 
-    // laravel-rust records the path as a `&str` since 0.1.5 and with `%` before; `Debug` of a
-    // `&str` would quote it.
     impl Visit for Path {
         fn record_str(&mut self, field: &Field, value: &str) {
             if field.name() == "path" {
@@ -836,11 +834,7 @@ fn devtools_path(attrs: &Attributes<'_>) -> bool {
             }
         }
 
-        fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-            if field.name() == "path" {
-                self.0 = crate::http::is_own(&format!("{value:?}"));
-            }
-        }
+        fn record_debug(&mut self, _field: &Field, _value: &dyn fmt::Debug) {}
     }
 
     let mut path = Path(false);

@@ -395,10 +395,10 @@ async fn work_outside_a_unit_of_work_is_not_recorded(_app: Application) -> larav
     Ok(())
 }
 
-/// The framework recorded a request's path with `%` before 0.1.5, and as a `&str` since: the
-/// developer tools' own requests stay out either way, and only theirs.
+/// The framework records a request's path as a `&str`: the developer tools' own requests stay out,
+/// and only theirs.
 #[test]
-fn the_developer_tools_own_requests_stay_out_however_the_path_is_recorded() {
+fn the_developer_tools_own_requests_stay_out() {
     let (store, _recording) = recording(Limits::default());
 
     for path in [
@@ -409,13 +409,9 @@ fn the_developer_tools_own_requests_stay_out_however_the_path_is_recorded() {
         "/orders",
     ] {
         tracing::info_span!(target: "laravel::request", "request", method = "GET", path = path).in_scope(|| {});
-        tracing::info_span!(target: "laravel::request", "request", method = "GET", path = %path).in_scope(|| {});
     }
 
     let mut kept: Vec<String> = store.list().unwrap().into_iter().map(|summary| summary.name).collect();
     kept.sort();
-    assert_eq!(
-        kept,
-        ["GET /_devtoolsx", "GET /_devtoolsx", "GET /orders", "GET /orders"]
-    );
+    assert_eq!(kept, ["GET /_devtoolsx", "GET /orders"]);
 }

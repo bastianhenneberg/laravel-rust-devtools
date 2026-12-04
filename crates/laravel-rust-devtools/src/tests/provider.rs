@@ -284,10 +284,23 @@ fn an_application_may_ask_whether_they_run() {
         let app = create(&root, envs);
 
         assert_eq!(
-            DevtoolsServiceProvider::active(app.config()),
+            DevtoolsServiceProvider::is_active(app.config()),
             expected && cfg!(debug_assertions),
             "{envs:?}"
         );
+    }
+}
+
+/// An application without the provider, as one that adds it only in some builds, may ask too:
+/// the developer tools don't run there.
+#[test]
+fn an_application_without_them_may_ask_whether_they_run() {
+    for env in ["local", "testing", "production"] {
+        let app = super::configure()
+            .with_envs([("APP_ENV", env), ("DEVTOOLS_ENABLED", "true")])
+            .create();
+
+        assert!(!DevtoolsServiceProvider::is_active(app.config()), "{env}");
     }
 }
 

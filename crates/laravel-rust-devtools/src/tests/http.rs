@@ -1590,6 +1590,30 @@ async fn a_trace_too_large_for_its_file_sums_up_as_the_history_lists_it() {
     assert_eq!(summary.json(), listed);
 }
 
+/// Whom the key lets in can't be logged out from another site, nor with a token that isn't theirs.
+#[tokio::test]
+async fn logging_out_needs_the_page_s_own_word() {
+    let root = root("logout-forgery");
+    let app = create(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new());
+    let login = app
+        .post("/_devtools/login")
+        .with_ip(STRANGER)
+        .form([("key", KEY)])
+        .await;
+    let logout = || {
+        app.post("/_devtools/logout")
+            .with_ip(STRANGER)
+            .with_cookies_from(&login)
+            .header("sec-fetch-site", "cross-site")
+    };
+
+    for forged in [logout(), logout().header("x-xsrf-token", "forged")] {
+        let refused = forged.await;
+        refused.assert_status(419);
+        refused.assert_cookie_missing("devtools_key");
+    }
+}
+
 /// Over plain HTTP, and from older browsers, no `Sec-Fetch-Site` says a request is the page's own:
 /// clearing then needs the token the panel sends, the `XSRF-TOKEN` cookie the application's pages
 /// set, URL-decoded.

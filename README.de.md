@@ -150,10 +150,14 @@ route
     .without_middleware::<PreventRequestForgery>();
 ```
 
+Wer hineinkommt, durchläuft auf den Routen der DevTools die CSRF-Prüfung des Frameworks in ihrer
+Grundform, nicht eine, die die Anwendung an ihre Stelle gesetzt hat, etwa `origin_only`.
+
 Eine Anwendung, die selbst etwas zu den DevTools anbietet, etwa einen Schalter für ihr Gate, fragt
-vorher `DevtoolsServiceProvider::active(config)`, damit sie nichts davon zeigt, wo sie nicht
+vorher `DevtoolsServiceProvider::is_active(config)`, damit sie nichts davon zeigt, wo sie nicht
 laufen. In ihren Tests, die sie nie laufen lassen, macht `DEVTOOLS_ENABLED=true` die Antwort zu
-`true`.
+`true`. Das gehört dorthin, wo die Tests die Anwendung bauen, etwa in `with_envs`, nicht in die
+`.env`: Ohne `.env.testing` lesen die Tests die `.env`, und die Antwort hinge vom Rechner ab.
 
 | Variable | Standard | Wirkung |
 | --- | --- | --- |

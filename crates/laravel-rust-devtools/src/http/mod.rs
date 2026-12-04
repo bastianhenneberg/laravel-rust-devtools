@@ -172,7 +172,8 @@ fn under<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
 
 /// Answers `404` to whom the rules turn away, as the `Toolbar` in the `web` group found, and to
 /// every request it didn't see, before any CSRF check: the routes run without the `web` group's,
-/// and the `Guard` runs the framework's own, [`PreventRequestForgery::new`], for whom it lets in.
+/// and the `Guard` runs the framework's own, [`PreventRequestForgery::new`], for whom it lets in,
+/// whatever the application set in its place, such as `origin_only`.
 /// With a narrowing gate, `Hidden` has let in only those on this machine or with the key, and the
 /// answer hides what the developer tools hold, not that they are there. With an admitting gate,
 /// `Hidden` has let in everyone for the routes' methods, and the answer is the `404` a path that

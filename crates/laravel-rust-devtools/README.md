@@ -138,10 +138,14 @@ route
     .without_middleware::<PreventRequestForgery>();
 ```
 
+Those let in pass the framework's default CSRF check on the developer tools' routes, not one the
+application set in its place, such as `origin_only`.
+
 An application that offers something of its own about the developer tools, such as a switch for
-its gate, asks `DevtoolsServiceProvider::active(config)` first, so that it shows nothing where
+its gate, asks `DevtoolsServiceProvider::is_active(config)` first, so that it shows nothing where
 they don't run. In its tests, which never run them, `DEVTOOLS_ENABLED=true` makes the answer
-`true`.
+`true`. Set it where the tests build the application, such as with `with_envs`, not in `.env`:
+without a `.env.testing`, the tests read `.env`, and the answer would depend on the machine.
 
 | Variable | Default | What it does |
 | --- | --- | --- |

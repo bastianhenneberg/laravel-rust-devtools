@@ -117,17 +117,18 @@ impl DevtoolsServiceProvider {
     ///
     /// In the application's tests, with `APP_ENV=testing`, the developer tools never run, but
     /// `DEVTOOLS_ENABLED=true` makes the answer `true`, so that the tests can reach what the
-    /// application offers where they do.
+    /// application offers where they do. Without this provider among the application's, the
+    /// answer is `false`.
     ///
     /// ```
     /// use laravel_rust_devtools::DevtoolsServiceProvider;
     ///
     /// let app = laravel::Application::configure().create();
-    /// let offered = DevtoolsServiceProvider::active(app.config());
+    /// let offered = DevtoolsServiceProvider::is_active(app.config());
     /// # let _ = offered;
     /// ```
     #[must_use]
-    pub fn active(config: &Config) -> bool {
+    pub fn is_active(config: &Config) -> bool {
         #[cfg(debug_assertions)]
         {
             debug::runs(config) || debug::asked_in_tests(config)
@@ -341,12 +342,20 @@ mod debug {
 
     /// Whether the developer tools run: with `APP_ENV=local`, unless turned off.
     pub(super) fn runs(config: &Config) -> bool {
-        config.app.env.is_local() && config.section::<DevtoolsConfig>().enabled != Some(false)
+        config.app.env.is_local() && enabled(config) != Some(false)
     }
 
     /// Whether the application's tests ask for the developer tools, which don't run there.
     pub(super) fn asked_in_tests(config: &Config) -> bool {
-        config.app.env == Environment::Testing && config.section::<DevtoolsConfig>().enabled == Some(true)
+        config.app.env == Environment::Testing && enabled(config) == Some(true)
+    }
+
+    /// `DEVTOOLS_ENABLED`. Without the provider, the configuration has no section of theirs, and
+    /// that counts as turned off.
+    fn enabled(config: &Config) -> Option<bool> {
+        config
+            .get::<DevtoolsConfig>()
+            .map_or(Some(false), |section| section.enabled)
     }
 
     /// `DEVTOOLS_ENABLED=true` in an environment other than `local`, named here.

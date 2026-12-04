@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs `cargo deny` the way CI's Dependencies job does: in the image of the pinned
 # cargo-deny-action, with its toolchain and a fresh advisory database. A local `cargo deny check`
-# uses the local toolchain and can pass where CI fails (cargo 1.85 can't read .cargo/config.toml).
+# uses the local toolchain and a cached advisory database, and can pass where CI fails.
 set -euo pipefail
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)

@@ -17,8 +17,6 @@ concurrency:
 env:
     CARGO_TERM_COLOR: always
     CARGO_INCREMENTAL: 0
-    # .cargo/config.toml points the build dir at a shared local cache; CI keeps it in the workspace.
-    CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
 
 # Actions are pinned to commit SHAs; Dependabot (.github/dependabot.yml) proposes updates.
 #
@@ -63,12 +61,12 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
             - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
-                  node-version: 26
+                  node-version: 24
                   cache: npm
                   cache-dependency-path: frontend/package-lock.json
             - run: npm ci
             - run: npm audit
-            # Types, formatting (oxfmt, as connect-manager-rust's `vp fmt`) and lints.
+            # Types, formatting (oxfmt) and lints.
             - run: npm run check
             # The launcher, the panel and their licence notices in the crate are the ones the lockfile
             # builds; a file the build adds or drops counts as a change, too.
@@ -171,5 +169,5 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
             - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
               with:
-                  # The image brings Rust 1.85, whose cargo can't read .cargo/config.toml's include.
+                  # The image brings Rust 1.85, too old for edition 2024 crates.
                   rust-version: '1.99'

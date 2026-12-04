@@ -81,6 +81,10 @@ fn create_with(root: &Path, envs: &[(&str, &str)], provider: DevtoolsServiceProv
                     Ok(laravel::view::Html::raw("<html><body><h1>Orders</h1></body></html>"))
                 });
                 route.get("/json", async || Json(serde_json::json!({ "orders": [] })));
+                route.get("/sign-in", async |request: Request| -> laravel::Result<&'static str> {
+                    request.session()?.put("developer", true);
+                    Ok("signed in")
+                });
                 route.get("/tagged", async || {
                     let mut page =
                         laravel::http::Response::new(laravel::view::Html::raw("<html><body>orders</body></html>"));
@@ -205,6 +209,15 @@ struct Broken;
 impl DevtoolsGate for Broken {
     fn allows(&self, _request: &Request) -> impl Future<Output = laravel::Result<bool>> + Send {
         std::future::ready(Err(std::io::Error::other("the gate's database is down").into()))
+    }
+}
+
+/// Whoever signed in at `/sign-in`, as the session tells.
+struct Developer;
+
+impl DevtoolsGate for Developer {
+    fn allows(&self, request: &Request) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(request.session().map(|session| session.has("developer")))
     }
 }
 
@@ -351,6 +364,34 @@ fn a_gate_that_says_no_hides_the_toolbar() {
             let page = app.get("/page").await;
             page.assert_header_missing("x-devtools-trace");
             page.assert_dont_see("launcher.js");
+        },
+    );
+}
+
+/// Behind a proxy, without the key, whom an admitting gate lets in gets the toolbar, and whom it
+/// turns away an untouched page.
+#[test]
+fn an_admitting_gate_gives_the_toolbar_without_the_key() {
+    if !alone!(an_admitting_gate_gives_the_toolbar_without_the_key) {
+        return;
+    }
+    let root = root("admitting");
+    recording(
+        &root,
+        &create(
+            &root,
+            &[("DEVTOOLS_LOCAL", "false")],
+            DevtoolsServiceProvider::new().with_admitting_gate(Developer),
+        ),
+        async |app| {
+            let stranger = app.get("/page").with_ip(PROXY).await;
+            stranger.assert_header_missing("x-devtools-trace");
+            assert_eq!(stranger.text(), "<html><body><h1>Orders</h1></body></html>");
+
+            let signed_in = app.get("/sign-in").with_ip(PROXY).await;
+            let page = app.get("/page").with_ip(PROXY).with_cookies_from(&signed_in).await;
+            page.assert_header_present("x-devtools-trace");
+            page.assert_see_html("<h1>Orders</h1><script type=\"module\" src=\"/_devtools/launcher.js?v=");
         },
     );
 }
@@ -535,6 +576,72 @@ async fn the_gate_has_the_last_word() {
         .assert_not_found();
 }
 
+/// An admitting gate lets in whom it allows wherever their browser is, after the session has
+/// started, without the key: the panel, its files and the API, reading and clearing.
+#[tokio::test]
+async fn an_admitting_gate_lets_in_without_the_key() {
+    let root = root("admits");
+    let app = create(
+        &root,
+        &[("DEVTOOLS_LOCAL", "false")],
+        DevtoolsServiceProvider::new().with_admitting_gate(Developer),
+    );
+    let traces = seed(&root);
+    let signed_in = app.get("/sign-in").with_ip(PROXY).await;
+    let get = |path: String| app.get(path).with_ip(PROXY).with_cookies_from(&signed_in);
+
+    app.get("/_devtools/api/traces").with_ip(PROXY).await.assert_not_found();
+    app.get("/_devtools/api/traces").await.assert_not_found();
+
+    assert_eq!(names(&get("/_devtools/api/traces".into()).await).len(), 3);
+    get(format!("/_devtools/api/traces/{}", traces[0].id)).await.assert_ok();
+    get(format!("/_devtools/api/traces/{}/summary", traces[0].id))
+        .await
+        .assert_ok();
+    get("/_devtools".into()).await.assert_ok();
+    for (path, _, _) in BUILT {
+        get(path.into()).await.assert_ok();
+        app.request(Method::HEAD, path)
+            .with_ip(PROXY)
+            .with_cookies_from(&signed_in)
+            .await
+            .assert_ok();
+    }
+    app.delete("/_devtools/api/traces")
+        .with_ip(PROXY)
+        .with_cookies_from(&signed_in)
+        .await
+        .assert_no_content();
+    assert_eq!(names(&get("/_devtools/api/traces".into()).await), Vec::<String>::new());
+}
+
+/// Beside an admitting gate, this machine and the key still let in, whatever the gate says.
+#[tokio::test]
+async fn beside_an_admitting_gate_the_rules_still_let_in() {
+    let root = root("beside");
+    for gate in [
+        DevtoolsServiceProvider::new().with_admitting_gate(No),
+        DevtoolsServiceProvider::new().with_admitting_gate(Broken),
+    ] {
+        let app = create(&root, &[("DEVTOOLS_KEY", KEY)], gate);
+        app.get("/_devtools/api/traces").await.assert_ok();
+        app.get("/_devtools/api/traces")
+            .with_ip(STRANGER)
+            .await
+            .assert_not_found();
+        let login = app
+            .post("/_devtools/login")
+            .with_ip(STRANGER)
+            .form([("key", KEY)])
+            .await;
+        app.get("/_devtools/api/traces")
+            .with_ip(STRANGER)
+            .with_cookies_from(&login)
+            .await
+            .assert_ok();
+    }
+}
+
 // The key.
 
 #[tokio::test]
@@ -600,7 +707,10 @@ fn seen_in(response: &TestResponse) -> (u16, Vec<(String, String)>, String) {
 /// Whoever may not see the developer tools gets for each of their paths what the application gives
 /// the same request for a path that doesn't exist: the same status, body and headers, its fallback,
 /// session cookie, CSRF check and `Allow` header included. So does a request for the path where the
-/// routes really are.
+/// routes really are. Whom an admitting gate turns away, too, from an application whose fallback
+/// answers `laravel::abort(404)`, as new applications' does. Without one, the gate's answer is the
+/// `web` group's, where it is asked, such as the CSRF check's `419`: it holds nothing of the
+/// developer tools, but tells that they are there.
 #[tokio::test]
 async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
     const PATHS: [&str; 16] = [
@@ -625,13 +735,13 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
     let mut compared = 0;
     // What the application's own answers for an unknown path were like.
     let mut kinds = std::collections::BTreeSet::new();
-    for fallback in [false, true] {
-        let app = create_with(
-            &root,
-            &[("DEVTOOLS_KEY", KEY)],
-            DevtoolsServiceProvider::new(),
-            fallback,
-        );
+    for (fallback, admitting) in [(false, false), (true, false), (false, true), (true, true)] {
+        let provider = if admitting {
+            DevtoolsServiceProvider::new().with_admitting_gate(No)
+        } else {
+            DevtoolsServiceProvider::new()
+        };
+        let app = create_with(&root, &[("DEVTOOLS_KEY", KEY)], provider, fallback);
         // The launcher's own entity tag, as someone let in gets it.
         let tag = app
             .get("/_devtools/launcher.js")
@@ -685,10 +795,17 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
                         (![Method::GET, Method::HEAD, Method::POST].contains(&method)).then_some("/_devtools/login");
                     for path in PATHS.into_iter().chain(login) {
                         let answer = send(&method, path, site, stranger, condition).await;
-                        assert_eq!(
-                            answer, unknown,
-                            "{method} {path} {site} stranger={stranger} condition={condition:?} fallback={fallback}"
+                        let what = format!(
+                            "{method} {path} {site} stranger={stranger} condition={condition:?} \
+                             fallback={fallback} admitting={admitting}"
                         );
+                        if admitting && !fallback {
+                            assert!(matches!(answer.0, 404 | 419), "{what}: {}", answer.0);
+                            assert!(!answer.2.contains("devtools"), "{what}");
+                            compared += 1;
+                            continue;
+                        }
+                        assert_eq!(answer, unknown, "{what}");
                         compared += 1;
                     }
                 }
@@ -699,7 +816,7 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
         app.put("/page").with_ip(STRANGER).await.assert_status(405);
     }
     // GET and HEAD three times each: without a condition, with `*` and with the entity tag.
-    assert_eq!(compared, 2 * 2 * 2 * ((4 + 2 * 3) * PATHS.len() + 3));
+    assert_eq!(compared, 4 * 2 * 2 * ((4 + 2 * 3) * PATHS.len() + 3));
     // Among them a session cookie, the CSRF check's `419` and an `Allow` header.
     assert!(kinds.contains(&(404, true, false)), "{kinds:?}");
     assert!(kinds.iter().any(|kind| kind.0 == 419 && kind.1), "{kinds:?}");

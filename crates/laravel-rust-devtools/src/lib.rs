@@ -11,8 +11,8 @@
 //! workflow step and tick as a trace into `storage/devtools`, which the application's processes
 //! share, marks each page with its trace for whoever may see the developer tools, adds the pill's
 //! script to their pages, and serves the panel at `/_devtools` and the traces under
-//! `/_devtools/api`. A [`DevtoolsGate`] decides who that is, beyond the provider's own rules. These
-//! three are the crate's whole API.
+//! `/_devtools/api`. A [`DevtoolsGate`] decides who that is, beyond the provider's own rules or
+//! besides them. These three are the crate's whole API.
 #![warn(
     missing_docs,
     unreachable_pub,

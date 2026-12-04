@@ -79,7 +79,8 @@ keeps strangers out is this decision, not a secret path.
   name the host itself, `localhost` included), a Vite or Node dev proxy, `ssh -L`, `socat`, `kubectl port-forward`.
   Its requests come from a loopback address, and the framework removes the `Forwarded` and
   `X-Forwarded-*` headers of a proxy the application doesn't trust before any middleware runs.
-  Wherever such a proxy runs, set `DEVTOOLS_LOCAL=false`, so that only the key lets anyone in. Or
+  Wherever such a proxy runs, set `DEVTOOLS_LOCAL=false`, so that only the key, or an admitting
+  gate, lets anyone in. Or
   trust the proxy, `trust_proxies(["127.0.0.1"])`, and have it send `X-Forwarded-For` (in nginx,
   `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`): that header then stays and
   shuts its requests out.
@@ -112,6 +113,20 @@ impl DevtoolsGate for Administrators {
 }
 
 providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
+```
+
+- **An admitting gate** lets in on its own: whom it allows gets in besides those on this machine or
+  with the key, such as the application's administrators in a browser behind a proxy, without a
+  key. This machine and the key stay a second way in, whatever the gate says. Since the gate can
+  only be asked once the session has started, the developer tools' routes take everyone's
+  requests for the methods they have, and answer `404` to whom the gate turns away: the answer
+  the application gives a path that doesn't exist, as long as its `web` routes end with
+  `route.fallback(async || laravel::abort(404))`, as new applications' do. Without that
+  fallback, whom it turns away gets nothing the developer tools hold, but can tell that they are
+  there, as from the CSRF check's `419`:
+
+```rust
+providers.add(DevtoolsServiceProvider::new().with_admitting_gate(Administrators));
 ```
 
 | Variable | Default | What it does |

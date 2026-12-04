@@ -1,5 +1,5 @@
 //! Who may see the developer tools: someone on the application's own machine, or with the key,
-//! and in either case whom the application's gate lets in.
+//! and of those whom the application's gate lets in; or whom its admitting gate lets in.
 
 use std::fmt::Write as _;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -11,7 +11,7 @@ use laravel::http::{Request, header};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
-use crate::gate::AnyGate;
+use crate::gate::{AnyGate, Gate};
 
 /// The cookie that says someone entered the key: when, and a signature over that time and the key
 /// with the application's `APP_KEY`. The `web` group's `EncryptCookies` encrypts it as well.
@@ -44,11 +44,11 @@ const PROXY_HEADERS: [&str; 13] = [
 pub(crate) struct Access {
     pub(crate) key: Option<Arc<str>>,
     local: bool,
-    gate: Option<Arc<dyn AnyGate>>,
+    gate: Option<Gate>,
 }
 
 impl Access {
-    pub(crate) fn new(key: Option<&str>, local: bool, gate: Option<Arc<dyn AnyGate>>) -> Self {
+    pub(crate) fn new(key: Option<&str>, local: bool, gate: Option<Gate>) -> Self {
         Self {
             key: key.map(Arc::from),
             local,
@@ -58,17 +58,19 @@ impl Access {
 
     /// Whether `request` may see the developer tools. A gate that fails says no.
     pub(crate) async fn allows(&self, request: &Request) -> bool {
-        if !self.this_machine_or_key(request, Some) {
-            return false;
-        }
+        let by_the_rules = self.this_machine_or_key(request, Some);
 
         match &self.gate {
-            None => true,
-            Some(gate) => gate.allows(request).await.unwrap_or_else(|error| {
-                tracing::warn!(%error, "the developer tools' gate failed, so it counts as no");
-                false
-            }),
+            None => by_the_rules,
+            Some(Gate::Narrowing(gate)) => by_the_rules && asked(gate.as_ref(), request).await,
+            Some(Gate::Admitting(gate)) => by_the_rules || asked(gate.as_ref(), request).await,
         }
+    }
+
+    /// Whether the gate may let in whom the rules keep out, which only it can tell once the session
+    /// has started.
+    pub(crate) fn gate_admits(&self) -> bool {
+        matches!(self.gate, Some(Gate::Admitting(_)))
     }
 
     /// Whether `request` comes from this machine or with the key's cookie, before the `web` group
@@ -151,6 +153,14 @@ impl Access {
             .as_deref()
             .is_some_and(|key| bool::from(key.as_bytes().ct_eq(given.as_bytes())))
     }
+}
+
+/// What `gate` says of `request`, where failing says no.
+async fn asked(gate: &dyn AnyGate, request: &Request) -> bool {
+    gate.allows(request).await.unwrap_or_else(|error| {
+        tracing::warn!(%error, "the developer tools' gate failed, so it counts as no");
+        false
+    })
 }
 
 /// The address the connection comes from, as the server saw it: not a client a proxy names.

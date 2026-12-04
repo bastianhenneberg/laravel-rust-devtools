@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.2.0 – 2026-12-04
+
+### Added
+
+- **Admitting gate**: `DevtoolsServiceProvider::with_admitting_gate(..)` sets a `DevtoolsGate`
+  that lets in whom it allows besides those on the application's machine or with the key, such as
+  the application's administrators in a browser behind a proxy, without `DEVTOOLS_KEY`. The
+  machine and the key stay a second way in. The gate is asked after the session has started; for
+  the methods they have, the developer tools' routes take everyone's requests until then, and
+  answer whom it turns away with the `404` the application gives a path that doesn't exist, as long
+  as its `web` routes end with `route.fallback(async || laravel::abort(404))`. A build without
+  debug assertions drops the gate, as it does `with_gate(..)`'s.
+
+### Changed
+
+- A provider has one gate: `with_gate(..)` and `with_admitting_gate(..)` each replace a gate set
+  before. Its `Debug` output tells which kind it is.
+
 ## 0.1.0 – 2026-12-03
 
 The first release: developer tools for Laravel for Rust applications, with a pill on each page, a

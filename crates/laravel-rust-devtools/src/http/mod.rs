@@ -70,7 +70,9 @@ pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u6
 ///
 /// The login page is open to everyone when the application has a key, for the methods it has.
 /// Everything else needs this machine or the key's cookie; the gate, which may need the session,
-/// is the `Guard`'s.
+/// is the `Guard`'s. An admitting gate may let in anyone, so with one, each route behind the
+/// `Guard` is open to everyone for the methods it has, and the `Guard` decides: the methods it
+/// doesn't have go on as they came, so the router's `405` and `Allow` don't give the routes away.
 struct Hidden(Access);
 
 impl Middleware for Hidden {
@@ -82,7 +84,8 @@ impl Middleware for Hidden {
             let login = self.0.key.is_some()
                 && rest == "/login"
                 && matches!(*request.method(), Method::GET | Method::HEAD | Method::POST);
-            (login || self.0.admits(&request)).then(|| format!("{INTERNAL}{rest}"))
+            let guarded = self.0.gate_admits() && is_guarded(request.method(), rest);
+            (login || guarded || self.0.admits(&request)).then(|| format!("{INTERNAL}{rest}"))
         } else {
             None
         };
@@ -103,6 +106,26 @@ impl Middleware for Hidden {
     }
 }
 
+/// Whether a route behind the `Guard` takes `method` for `rest`, the path after the prefix, as
+/// `register` adds them.
+fn is_guarded(method: &Method, rest: &str) -> bool {
+    let read = matches!(*method, Method::GET | Method::HEAD);
+    match rest.strip_prefix("/api/traces") {
+        Some("") => read || *method == Method::DELETE,
+        Some(trace) => {
+            read && trace.strip_prefix('/').is_some_and(|trace| {
+                let id = trace.strip_suffix("/summary").unwrap_or(trace);
+                !id.is_empty() && !id.contains('/')
+            })
+        }
+        None => match rest {
+            "" | "/" | "/launcher.js" | "/panel.js" | "/panel.css" => read,
+            "/logout" => *method == Method::POST,
+            _ => false,
+        },
+    }
+}
+
 /// Whether `path` is one of the developer tools' own, as a request names it or as `Hidden` sends it on.
 pub(crate) fn is_own(path: &str) -> bool {
     under(path, PREFIX).is_some() || under(path, INTERNAL).is_some()
@@ -114,9 +137,11 @@ fn under<'a>(path: &'a str, prefix: &str) -> Option<&'a str> {
         .filter(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
-/// Answers `404` to whom the rules turn away, here only the application's gate: `Hidden` has let in
-/// only those on this machine or with the key. So the answer hides what the developer tools hold,
-/// not that they are there.
+/// Answers `404` to whom the rules turn away. With a narrowing gate, `Hidden` has let in only those
+/// on this machine or with the key, and the answer hides what the developer tools hold, not that
+/// they are there. With an admitting gate, `Hidden` has let in everyone for the routes' methods,
+/// and the answer is the `404` a path that doesn't exist gets from the application's own
+/// fallback, if that answers with `laravel::abort(404)`.
 struct Guard(Access);
 
 impl Middleware for Guard {
@@ -126,5 +151,45 @@ impl Middleware for Guard {
         }
 
         Ok(next.run(request).await)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use laravel::http::Method;
+
+    use super::is_guarded;
+
+    #[test]
+    fn only_a_guarded_route_s_own_methods_pass_before_the_gate() {
+        for (method, rest) in [
+            (Method::GET, ""),
+            (Method::HEAD, "/"),
+            (Method::GET, "/launcher.js"),
+            (Method::GET, "/panel.js"),
+            (Method::GET, "/panel.css"),
+            (Method::POST, "/logout"),
+            (Method::GET, "/api/traces"),
+            (Method::DELETE, "/api/traces"),
+            (Method::GET, "/api/traces/0123456789abcdef0123456789abcdef"),
+            (Method::HEAD, "/api/traces/0123456789abcdef0123456789abcdef/summary"),
+        ] {
+            assert!(is_guarded(&method, rest), "{method} {rest}");
+        }
+        for (method, rest) in [
+            (Method::POST, ""),
+            (Method::OPTIONS, "/"),
+            (Method::GET, "/login"),
+            (Method::GET, "/logout"),
+            (Method::PUT, "/api/traces"),
+            (Method::DELETE, "/api/traces/0123456789abcdef0123456789abcdef"),
+            (Method::GET, "/api/traces/"),
+            (Method::GET, "/api/traces/a/b"),
+            (Method::GET, "/api/traces//summary"),
+            (Method::GET, "/api/tracesx"),
+            (Method::GET, "/nothing"),
+        ] {
+            assert!(!is_guarded(&method, rest), "{method} {rest}");
+        }
     }
 }

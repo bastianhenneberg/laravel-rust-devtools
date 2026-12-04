@@ -7,9 +7,9 @@ use std::sync::Arc;
 use laravel::config::{Config, Env, Section};
 use laravel::foundation::ServiceProvider;
 
-#[cfg(debug_assertions)]
-use crate::gate::AnyGate;
 use crate::gate::DevtoolsGate;
+#[cfg(debug_assertions)]
+use crate::gate::Gate;
 
 /// The developer tools' settings, read from the environment.
 ///
@@ -79,7 +79,9 @@ impl fmt::Debug for DevtoolsConfig {
 ///
 /// Who sees them: a browser on the application's own machine, unless `DEVTOOLS_LOCAL=false`, and
 /// anyone else who entered `DEVTOOLS_KEY`; of those, only whom a [`DevtoolsGate`] lets in, if the
-/// application sets one. Everyone else gets neither the toolbar nor its routes, which answer `404`.
+/// application sets one with [`with_gate`](Self::with_gate). A gate set with
+/// [`with_admitting_gate`](Self::with_admitting_gate) lets in whom it allows besides them. Everyone
+/// else gets neither the toolbar nor its routes, which answer `404`.
 ///
 /// ```no_run
 /// use laravel_rust_devtools::DevtoolsServiceProvider;
@@ -92,7 +94,7 @@ impl fmt::Debug for DevtoolsConfig {
 #[must_use]
 pub struct DevtoolsServiceProvider {
     #[cfg(debug_assertions)]
-    gate: Option<Arc<dyn AnyGate>>,
+    gate: Option<Gate>,
     #[cfg(debug_assertions)]
     crates: Vec<String>,
 }
@@ -108,8 +110,8 @@ impl DevtoolsServiceProvider {
         Self::default()
     }
 
-    /// Let in only whom `gate` allows, of those the rules above let in. A build without debug
-    /// assertions has no developer tools, and drops the gate.
+    /// Let in only whom `gate` allows, of those the rules above let in. It replaces a gate set
+    /// before. A build without debug assertions has no developer tools, and drops the gate.
     ///
     /// ```
     /// use laravel::http::Request;
@@ -130,7 +132,48 @@ impl DevtoolsServiceProvider {
         #[cfg(debug_assertions)]
         {
             Self {
-                gate: Some(Arc::new(gate)),
+                gate: Some(Gate::Narrowing(Arc::new(gate))),
+                ..self
+            }
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            drop(gate);
+            self
+        }
+    }
+
+    /// Let in whom `gate` allows as well as whom the rules above let in, such as the application's
+    /// administrators in a browser behind a proxy, without the key. It replaces a gate set before.
+    ///
+    /// The gate is asked for every request the rules keep out, after the session has started.
+    /// Before then, the developer tools can't tell whom it will let in, so their routes take
+    /// everyone's requests for the methods they have, and answer `404` to whom the gate turns away:
+    /// the answer the application gives a path that doesn't exist, as long as its fallback
+    /// answers with `laravel::abort(404)`, as the framework's own does. A build without debug
+    /// assertions has no developer tools, and drops the gate.
+    ///
+    /// ```
+    /// use laravel::http::Request;
+    /// use laravel_rust_devtools::{DevtoolsGate, DevtoolsServiceProvider};
+    ///
+    /// /// Those logged in, wherever their browser is.
+    /// struct LoggedIn;
+    ///
+    /// impl DevtoolsGate for LoggedIn {
+    ///     async fn allows(&self, request: &Request) -> laravel::Result<bool> {
+    ///         request.authenticated().await
+    ///     }
+    /// }
+    ///
+    /// let provider = DevtoolsServiceProvider::new().with_admitting_gate(LoggedIn);
+    /// # let _ = provider;
+    /// ```
+    pub fn with_admitting_gate(self, gate: impl DevtoolsGate) -> Self {
+        #[cfg(debug_assertions)]
+        {
+            Self {
+                gate: Some(Gate::Admitting(Arc::new(gate))),
                 ..self
             }
         }
@@ -186,7 +229,13 @@ impl fmt::Debug for DevtoolsServiceProvider {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut debug = f.debug_struct("DevtoolsServiceProvider");
         #[cfg(debug_assertions)]
-        debug.field("gate", &self.gate.as_ref().map(|_| "[set]"));
+        debug.field(
+            "gate",
+            &self.gate.as_ref().map(|gate| match gate {
+                Gate::Narrowing(_) => "[narrowing]",
+                Gate::Admitting(_) => "[admitting]",
+            }),
+        );
         #[cfg(debug_assertions)]
         debug.field("crates", &self.crates);
         debug.finish()
@@ -221,14 +270,14 @@ mod debug {
     use super::{Arc, DevtoolsConfig};
     use crate::collector::Collector;
     use crate::file_store::FileStore;
-    use crate::gate::AnyGate;
+    use crate::gate::Gate;
     use crate::http::Access;
     use crate::store::Store;
 
     /// The key's shortest length, and its longest, which is the most a password field takes.
     const KEY_LENGTH: std::ops::RangeInclusive<usize> = 32..=laravel::hash::MAX_PASSWORD_BYTES;
 
-    pub(super) fn register(app: &mut Registrar, gate: Option<Arc<dyn AnyGate>>, crates: &[String]) {
+    pub(super) fn register(app: &mut Registrar, gate: Option<Gate>, crates: &[String]) {
         let config = app.config();
         if !runs(config) {
             return;

@@ -86,7 +86,8 @@ geheimer Pfad.
   Node-Proxy, `ssh -L`, `socat`, `kubectl port-forward`. Seine Anfragen kommen von einer
   Loopback-Adresse, und die Header `Forwarded` und `X-Forwarded-*` eines Proxys, dem die Anwendung
   nicht vertraut, entfernt das Framework, bevor eine Middleware läuft. Wo ein solcher Proxy läuft,
-  setze `DEVTOOLS_LOCAL=false`, dann lässt nur noch der Schlüssel jemanden hinein. Oder vertraue
+  setze `DEVTOOLS_LOCAL=false`, dann lassen nur noch der Schlüssel oder ein einlassendes Gate
+  jemanden hinein. Oder vertraue
   dem Proxy, `trust_proxies(["127.0.0.1"])`, und lass ihn `X-Forwarded-For` schicken (in nginx
   `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`): Dieser Header bleibt dann
   erhalten und schließt seine Anfragen aus.
@@ -123,6 +124,21 @@ impl DevtoolsGate for Administrators {
 }
 
 providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
+```
+
+- **Ein einlassendes Gate** lässt selbst hinein: Wen es erlaubt, der kommt zusätzlich zu denen auf
+  dem Rechner oder mit dem Schlüssel hinein, etwa die Administratoren der Anwendung in einem
+  Browser hinter einem Proxy, ohne Schlüssel. Der Rechner und der Schlüssel bleiben ein zweiter
+  Weg hinein, was immer das Gate sagt. Weil das Gate erst gefragt werden kann, wenn die Sitzung
+  begonnen hat, nehmen die Routen der DevTools die Anfragen aller an, für die Methoden, die sie
+  haben, und antworten dem, den das Gate abweist, mit `404`: mit der Antwort, die die Anwendung für
+  einen Pfad gibt, den es nicht gibt, solange ihre `web`-Routen mit
+  `route.fallback(async || laravel::abort(404))` enden, wie die neuer Anwendungen. Ohne diesen
+  Fallback bekommt, wen es abweist, nichts von dem, was die DevTools halten, kann aber erkennen,
+  dass es sie gibt, etwa an der `419` der CSRF-Prüfung:
+
+```rust
+providers.add(DevtoolsServiceProvider::new().with_admitting_gate(Administrators));
 ```
 
 | Variable | Standard | Wirkung |

@@ -282,8 +282,20 @@ fn only_a_debug_build_holds_the_built_files() {
     }
 }
 
-/// A release build has nothing of the developer tools: not with `APP_ENV=local`, and nothing to
-/// refuse when asked for them elsewhere. `cargo test --release` runs it.
+/// Lets everyone in, wherever they are.
+#[cfg(not(debug_assertions))]
+struct Everyone;
+
+#[cfg(not(debug_assertions))]
+impl crate::DevtoolsGate for Everyone {
+    fn allows(&self, _request: &laravel::http::Request) -> impl Future<Output = laravel::Result<bool>> + Send {
+        std::future::ready(Ok(true))
+    }
+}
+
+/// A release build has nothing of the developer tools: not with `APP_ENV=local`, not for whom an
+/// admitting gate lets in, and nothing to refuse when asked for them elsewhere. `cargo test
+/// --release` runs it.
 #[cfg(not(debug_assertions))]
 #[test]
 fn a_release_build_has_none_of_them() {
@@ -297,6 +309,11 @@ fn a_release_build_has_none_of_them() {
 
     let app = create(&root, &[("APP_ENV", "production"), ("DEVTOOLS_ENABLED", "true")]);
     let local = create(&root, &[("APP_ENV", "local"), ("DEVTOOLS_KEY", "k")]);
+    let admitted = create_with(
+        &root,
+        &[("APP_ENV", "local"), ("DEVTOOLS_LOCAL", "false")],
+        DevtoolsServiceProvider::new().with_admitting_gate(Everyone),
+    );
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -310,5 +327,9 @@ fn a_release_build_has_none_of_them() {
             local.get("/_devtools").await.assert_not_found();
             local.get("/_devtools/panel.js").await.assert_not_found();
             local.get("/orders").await.assert_header_missing("x-devtools-trace");
+            admitted.boot().await.unwrap();
+            admitted.get("/_devtools/api/traces").await.assert_not_found();
+            admitted.get("/_devtools").await.assert_not_found();
+            admitted.get("/orders").await.assert_header_missing("x-devtools-trace");
         });
 }

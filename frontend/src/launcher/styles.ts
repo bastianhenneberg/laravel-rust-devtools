@@ -32,10 +32,18 @@ export const STYLES = `
 .fold svg { transform: rotate(180deg); }
 .pill.vertical .fold svg { transform: rotate(270deg); }
 .pill.vertical.collapsed .fold svg { transform: rotate(90deg); }
-.pill.resting.bottom { transform: translateY(55%) scale(0.85); opacity: 0.6; }
-.pill.resting.top { transform: translateY(-55%) scale(0.85); opacity: 0.6; }
-.pill.resting.left { transform: translateX(-55%) scale(0.85); opacity: 0.6; }
-.pill.resting.right { transform: translateX(55%) scale(0.85); opacity: 0.6; }
+/* Resting, the pill shrinks toward its edge and keeps its distance from it, so the pointer doesn't move it. */
+.pill.resting { transform: scale(0.85); opacity: 0.6; }
+.pill.bottom { transform-origin: bottom; }
+.pill.top { transform-origin: top; }
+.pill.left { transform-origin: left; }
+.pill.right { transform-origin: right; }
+/* What the device covers at each edge, such as a phone's home indicator; the pill keeps clear of it. */
+.safe-area {
+    position: fixed; visibility: hidden; pointer-events: none;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+        env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
 .panel {
     position: fixed; left: 12px; right: 12px; box-sizing: border-box; display: flex; flex-direction: column;
     overflow: hidden; background: var(--solid); border: 1px solid var(--edge); border-radius: 12px;

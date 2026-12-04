@@ -203,7 +203,7 @@ test('the keyboard collapses, moves and hides the pill', async ({ page }) => {
     await expect(pill(page)).toBeVisible();
 });
 
-test('without the pointer, the pill rests half off its edge', async ({ page }) => {
+test('without the pointer, the pill rests smaller and paler', async ({ page }) => {
     await page.clock.install();
     await open(page);
 
@@ -214,6 +214,38 @@ test('without the pointer, the pill rests half off its edge', async ({ page }) =
     await pill(page).hover();
     await expect(pill(page)).not.toHaveClass(/resting/);
 });
+
+/** How far the pill's lower edge is from the window's, as the eye sees it, scaled while it rests. */
+const gapBelow = (page: Page) => pill(page).evaluate((element) => innerHeight - element.getBoundingClientRect().bottom);
+
+for (const [device, viewport] of [
+    ['desktop', { width: 1440, height: 900 }],
+    ['phone', { width: 390, height: 844 }],
+] as const) {
+    test(`on the ${device}, the pill keeps clear of the lower edge, with and without the pointer`, async ({
+        browser,
+    }) => {
+        const context = await browser.newContext({ viewport, deviceScaleFactor: device === 'phone' ? 3 : 1 });
+        const page = await context.newPage();
+        await page.clock.install();
+        await open(page);
+        await page.mouse.move(0, 0);
+
+        const awake = await gapBelow(page);
+        expect(awake).toBeGreaterThanOrEqual(12);
+        await page.clock.fastForward(6_000);
+        await expect(pill(page)).toHaveClass(/resting/);
+        // The pill shrinks over a quarter second, in the browser's own time.
+        await expect.poll(() => pill(page).evaluate((element) => element.getAnimations().length)).toBe(0);
+        expect(await gapBelow(page)).toBeCloseTo(awake, 0);
+        await page.screenshot({ path: `test-results/pill-gap-${device}.png` });
+        await pill(page).hover();
+        await expect(pill(page)).not.toHaveClass(/resting/);
+        await expect.poll(() => pill(page).evaluate((element) => element.getAnimations().length)).toBe(0);
+        expect(await gapBelow(page)).toBeCloseTo(awake, 0);
+        await context.close();
+    });
+}
 
 test("the pill speaks the page's language", async ({ page }) => {
     await open(page, 'de');

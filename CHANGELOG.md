@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
   CSRF check: no `419` for clearing the history or logging out, and no `XSRF-TOKEN` cookie. Those
   let in still need the CSRF token, by the framework's default check, not one the application set in
   its place. The README shows the fallback that answers a path that doesn't exist alike.
+- The pill keeps its distance from the window's edge while it rests, instead of sliding half off
+  it, and from what the device covers there, such as a phone's home indicator: the pointer no
+  longer moves it.
 
 ## 0.2.0 – 2026-12-04
 

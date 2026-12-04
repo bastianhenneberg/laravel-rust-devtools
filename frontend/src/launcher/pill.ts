@@ -18,7 +18,7 @@ const STORAGE = 'laravel-rust-devtools:pill';
 const MARGIN = 12;
 /** How close to an edge's middle the pill snaps to it, in pixels. */
 const SNAP = 48;
-/** How long the pill waits without the pointer before it rests half off the edge. */
+/** How long the pill waits without the pointer before it rests, smaller and paler. */
 const REST_AFTER = 5000;
 
 const ICONS = {
@@ -92,6 +92,7 @@ export class Pill {
     private rest = 0;
     private resting = false;
     private readonly frame: Frame;
+    private readonly safeArea: HTMLElement;
 
     constructor(host: HTMLElement) {
         // A page's styles reach the element itself, and inline declarations marked important beat
@@ -110,9 +111,11 @@ export class Pill {
             <span class="status"></span><span class="duration metric"></span>
             <span class="queries metric"><span>${ICONS.queries}</span><span></span></span>
             <span class="hints metric"><span>${ICONS.hints}</span><span></span></span>
-            <span class="more"></span><button class="fold" type="button">${ICONS.fold}</button></div>`;
+            <span class="more"></span><button class="fold" type="button">${ICONS.fold}</button></div>
+            <div class="safe-area"></div>`;
         const find = (selector: string) => root.querySelector(selector) as HTMLElement;
         this.pill = find('.pill');
+        this.safeArea = find('.safe-area');
         this.parts = {
             logo: find('.logo'),
             method: find('.method'),
@@ -264,26 +267,27 @@ export class Pill {
         this.position();
     }
 
-    /** Puts the pill on its edge, where along it the place says, and keeps it in the window. */
+    /** Puts the pill on its edge, where along it the place says, clear of what the device covers. */
     private position(): void {
         const { pill, place } = this;
         const width = pill.offsetWidth;
         const height = pill.offsetHeight;
+        const area = getComputedStyle(this.safeArea);
+        const top = MARGIN + parseFloat(area.paddingTop);
+        const right = innerWidth - width - MARGIN - parseFloat(area.paddingRight);
+        const bottom = innerHeight - height - MARGIN - parseFloat(area.paddingBottom);
+        const left = MARGIN + parseFloat(area.paddingLeft);
         const across = place.edge === 'top' || place.edge === 'bottom';
-        const x = across
-            ? clamp(place.at * innerWidth - width / 2, MARGIN, innerWidth - width - MARGIN)
-            : place.edge === 'left'
-              ? MARGIN
-              : innerWidth - width - MARGIN;
+        const x = across ? clamp(place.at * innerWidth - width / 2, left, right) : place.edge === 'left' ? left : right;
         const y = across
             ? place.edge === 'top'
-                ? MARGIN
-                : innerHeight - height - MARGIN
-            : clamp(place.at * innerHeight - height / 2, MARGIN, innerHeight - height - MARGIN);
+                ? top
+                : bottom
+            : clamp(place.at * innerHeight - height / 2, top, bottom);
         pill.style.left = `${x}px`;
         pill.style.top = `${y}px`;
         // The docked panel ends above a pill on the bottom edge.
-        this.frame.leave(place.edge === 'bottom' && !pill.hidden ? height + 2 * MARGIN : MARGIN);
+        this.frame.leave(place.edge === 'bottom' && !pill.hidden ? innerHeight - bottom + MARGIN : MARGIN);
     }
 
     /** Lets the pointer drag the pill to any edge; a short move is still a click. */

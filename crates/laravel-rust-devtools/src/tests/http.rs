@@ -449,6 +449,32 @@ async fn the_api_shows_one_trace() {
     }
 }
 
+/// A trace file that isn't one, as one changed by hand, is no trace: the API answers as for one
+/// it doesn't keep, and the panel says it can't load it.
+#[tokio::test]
+async fn a_trace_file_that_isn_t_a_trace_is_not_found() {
+    let root = root("not-a-trace");
+    let app = local(&root);
+    let traces = seed(&root);
+    let history = root.join("storage/devtools");
+    std::fs::write(history.join(format!("{}.json", traces[0].id)), "{").unwrap();
+    let foreign = serde_json::json!({ "id": traces[1].id.to_string(), "kind": "<script>", "start_us": "abc" });
+    std::fs::write(history.join(format!("{}.json", traces[1].id)), foreign.to_string()).unwrap();
+    std::fs::write(history.join(format!("{}.summary.json", traces[1].id)), "[]").unwrap();
+
+    for trace in &traces[..2] {
+        app.get(format!("/_devtools/api/traces/{}", trace.id))
+            .await
+            .assert_not_found();
+    }
+    app.get(format!("/_devtools/api/traces/{}/summary", traces[1].id))
+        .await
+        .assert_not_found();
+    app.get(format!("/_devtools/api/traces/{}", traces[2].id))
+        .await
+        .assert_ok();
+}
+
 #[tokio::test]
 async fn the_api_sums_one_trace_up() {
     let root = root("summary");

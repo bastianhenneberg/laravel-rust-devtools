@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write as _};
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
@@ -217,14 +218,26 @@ impl FileStore {
     }
 
     /// [`flush`](Self::flush), without holding up the runtime's other work: `schedule:run` runs its
-    /// tasks side by side on the multi-threaded runtime `Application::run` starts, which hands this
-    /// thread's other tasks to another thread while it waits. A current-thread runtime, as the
+    /// tasks side by side on the multi-threaded runtime `Application::run` starts, whose worker
+    /// hands its other tasks to another thread while it waits. A current-thread runtime, as the
     /// application's tests run on, has no other thread to hand them to, and neither has code outside
     /// any runtime: there it waits in place.
+    ///
+    /// Whether this thread is a worker of the multi-threaded runtime, Tokio tells only inside
+    /// `block_in_place`: a current-thread runtime that entered such a runtime's handle reports it as
+    /// the current one, yet `block_in_place` refuses there, with a panic, before it runs anything.
+    /// Then this waits in place too, and the process goes on; the panic hook still prints Tokio's
+    /// message once. A build with `panic = "abort"` can't catch it, but debug builds, the only ones
+    /// with the developer tools, unwind.
     fn flush_beside_the_runtime(&self) {
-        match Handle::try_current().map(|runtime| runtime.runtime_flavor()) {
-            Ok(RuntimeFlavor::MultiThread) => tokio::task::block_in_place(|| self.flush()),
-            _ => self.flush(),
+        let multi_threaded = matches!(
+            Handle::try_current().map(|runtime| runtime.runtime_flavor()),
+            Ok(RuntimeFlavor::MultiThread)
+        );
+        let beside = multi_threaded
+            && panic::catch_unwind(AssertUnwindSafe(|| tokio::task::block_in_place(|| self.flush()))).is_ok();
+        if !beside {
+            self.flush();
         }
     }
 
@@ -286,7 +299,7 @@ impl Store for FileStore {
             return Ok(None);
         }
         match fs::read(self.settings.directory.join(format!("{id}{TRACE}"))) {
-            Ok(json) => Ok(Some(serde_json::from_slice(&json)?)),
+            Ok(json) => Ok(serde_json::from_slice(&json).ok()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error.into()),
         }
@@ -298,7 +311,7 @@ impl Store for FileStore {
             return Ok(None);
         }
         match fs::read(self.settings.directory.join(format!("{id}{SUMMARY}"))) {
-            Ok(json) => Ok(Some(serde_json::from_slice(&json)?)),
+            Ok(json) => Ok(serde_json::from_slice(&json).ok()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error.into()),
         }
@@ -849,6 +862,30 @@ mod tests {
         drop(store);
     }
 
+    /// A current-thread runtime that entered a multi-threaded runtime's handle takes that one for
+    /// the current one, but its thread is no worker of it: the scheduled task still waits in place.
+    #[test]
+    fn a_scheduled_task_on_a_current_thread_runtime_in_a_multi_threaded_one_s_handle_waits_in_place() {
+        let directory = directory("entered");
+        let store = FileStore::new(&*directory);
+        let multi_threaded = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .build()
+            .unwrap();
+        let current_thread = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let mut task = trace(id(Duration::ZERO, 33), "prune");
+        task.kind = TraceKind::ScheduledTask;
+        let summary = format!("{}.summary.json", task.id);
+
+        current_thread.block_on(async {
+            let _entered = multi_threaded.handle().enter();
+            store.put(task);
+        });
+
+        assert!(file_names(&directory).contains(&summary));
+        drop(store);
+    }
+
     #[test]
     fn work_in_a_server_or_a_worker_never_waits_for_the_writer() {
         let directory = directory("no-wait");
@@ -1108,7 +1145,7 @@ mod tests {
         fs::write(directory.join("README.md"), "mine").unwrap();
 
         assert_eq!(names(&store), ["fine", "broken"]);
-        assert!(matches!(store.get(broken), Err(StoreError::Json(_))));
+        assert_eq!(store.get(broken).unwrap(), None);
         store.clear().unwrap();
 
         assert_eq!(names(&store), Vec::<String>::new());

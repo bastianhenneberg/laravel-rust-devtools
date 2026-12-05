@@ -146,7 +146,7 @@ async fn a_query_is_recorded_with_its_sanitized_text(app: Application) {
     assert_eq!(query.parent, None);
     assert_eq!(query.fields["db.query.text"], "SELECT ?");
     assert_eq!(query.fields["db.system.name"], "sqlite");
-    assert!(matches!(query.state, SpanState::Closed(_)), "{query:?}");
+    assert!(query.state.duration().is_some(), "{query:?}");
     assert!(!query.failed);
     assert_eq!(trace.summary().queries, 1);
 }

@@ -13,7 +13,7 @@ use tracing_subscriber::layer::SubscriberExt;
 use crate::collector::Collector;
 use crate::harness::alone;
 use crate::store::{MemoryStore, Store};
-use crate::trace::{SpanKind, Trace};
+use crate::trace::{SpanKind, SpanState, Trace};
 
 /// The process's subscriber and the store it records into, set up once in the test's own process.
 fn store() -> &'static MemoryStore {
@@ -163,10 +163,14 @@ fn background_work_doesn_t_keep_its_request_open() {
         app.get("/background").await.assert_ok();
 
         // The background work still waits, and holds the request's span: the request line ended it.
-        // Its span is marked open; its duration runs until it paused.
+        // Its span is still open: running, or left where it paused, if it got that far.
         let [trace] = traces("GET /background").try_into().unwrap();
         assert_eq!(names(&trace), ["background"]);
-        assert!(trace.spans[0].open);
+        assert!(
+            !matches!(trace.spans[0].state, SpanState::Closed(_)),
+            "{:?}",
+            trace.spans[0]
+        );
         assert!(trace.spans.iter().all(|span| span.kind != SpanKind::Query));
 
         RELEASE_BACKGROUND.notify_one();

@@ -13,7 +13,7 @@ use tracing_subscriber::layer::{Context, Layer};
 use tracing_subscriber::registry::{LookupSpan, SpanRef};
 
 use crate::store::Store;
-use crate::trace::{Dropped, Fields, Level, LogRecord, SpanKind, SpanRecord, Trace, TraceId, TraceKind};
+use crate::trace::{Dropped, Fields, Level, LogRecord, SpanKind, SpanRecord, SpanState, Trace, TraceId, TraceKind};
 
 /// How much one [`Trace`] may hold, so a runaway loop can't fill the memory. What doesn't fit is
 /// counted in [`Trace::dropped`].
@@ -181,9 +181,13 @@ impl Collector {
             (ERRORS, false) => &["error", "causes"],
             // A JSON-LD schema that couldn't serialize quotes the serializer's error.
             (HEAD, false) => &["error", "problem"],
-            (_, false) => &["error"],
-            (_, true) => &[],
+            _ => self.masked_in_spans(),
         }
+    }
+
+    /// The fields of a span that are recorded as `[masked]`, whatever its target.
+    fn masked_in_spans(&self) -> &'static [&'static str] {
+        if self.error_text { &[] } else { &["error"] }
     }
 
     /// The message of a line `target` wrote, with the error text it quotes masked unless errors'
@@ -245,7 +249,7 @@ pub(crate) fn running(key: u64) -> Option<Running> {
             Some(Running {
                 id: building.id,
                 queries: queries.clone().count(),
-                query_time: queries.filter_map(|open| open.record.duration).sum(),
+                query_time: queries.filter_map(|open| open.record.state.duration()).sum(),
                 elapsed: building.started.elapsed(),
             })
         })
@@ -473,7 +477,7 @@ where
         // A value's `Debug` is the application's code and may write a line into this same trace:
         // the fields are recorded before the trace is locked, as in `on_event`.
         let mut fields = Fields::new();
-        values.record(&mut Recorder::new(&mut fields, self.limits, self.masked("")));
+        values.record(&mut Recorder::new(&mut fields, self.limits, self.masked_in_spans()));
 
         let mut building = lock(&trace);
         match index {
@@ -586,7 +590,7 @@ where
             return;
         };
         if let Some(open) = lock(trace).spans.get_mut(*index) {
-            open.record.duration = Some(open.started.elapsed());
+            open.record.state = open.record.state.left(open.started.elapsed());
         }
     }
 
@@ -612,10 +616,7 @@ where
             // A span that was never entered lasts until it closes.
             Place::Span { trace, index } => {
                 if let Some(open) = lock(&trace).spans.get_mut(index) {
-                    open.record.open = false;
-                    if open.record.duration.is_none() {
-                        open.record.duration = Some(open.started.elapsed());
-                    }
+                    open.record.state = open.record.state.closed(open.started.elapsed());
                 }
             }
             Place::Hidden { .. } | Place::Untraced => {}
@@ -657,7 +658,7 @@ where
 impl Collector {
     fn start(&self, kind: TraceKind, attributes: &Attributes<'_>) -> Building {
         let mut fields = Fields::new();
-        attributes.record(&mut Recorder::new(&mut fields, self.limits, self.masked("")));
+        attributes.record(&mut Recorder::new(&mut fields, self.limits, self.masked_in_spans()));
 
         Building {
             id: TraceId::generate(),
@@ -681,17 +682,17 @@ impl Collector {
         parent: Option<usize>,
     ) -> Place {
         let now = Instant::now();
-        if !self.takes_span(&mut lock(&trace)) {
+        if !self.admit_span(&mut lock(&trace)) {
             return Place::Hidden { trace, parent };
         }
 
         // As in `on_record`: recorded before the trace is locked.
         let mut fields = Fields::new();
-        attributes.record(&mut Recorder::new(&mut fields, self.limits, self.masked("")));
+        attributes.record(&mut Recorder::new(&mut fields, self.limits, self.masked_in_spans()));
 
         let mut building = lock(&trace);
         // Other threads of the same work may have finished or filled the trace in the meantime.
-        if !self.takes_span(&mut building) {
+        if !self.admit_span(&mut building) {
             drop(building);
             return Place::Hidden { trace, parent };
         }
@@ -703,8 +704,7 @@ impl Collector {
                 name: metadata.name().to_owned(),
                 target: metadata.target().to_owned(),
                 start,
-                duration: None,
-                open: true,
+                state: SpanState::Running,
                 failed: false,
                 fields,
             },
@@ -716,8 +716,9 @@ impl Collector {
         Place::Span { trace, index }
     }
 
-    /// Whether `building` still takes a span; counts the span when only the limit keeps it out.
-    fn takes_span(&self, building: &mut Building) -> bool {
+    /// Whether `building` takes one more span. When only its limit keeps the span out, the span
+    /// counts as dropped.
+    fn admit_span(&self, building: &mut Building) -> bool {
         if building.finished {
             return false;
         }

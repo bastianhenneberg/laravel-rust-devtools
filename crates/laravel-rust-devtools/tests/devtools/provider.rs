@@ -2,9 +2,9 @@
 //!
 //! The provider's collector joins the subscriber `init_logging` installs, once a process, so each
 //! test that serves a request runs again in a process of its own. Each runs a request and then a
-//! job: a job waits until everything before it is written, so whether the history holds both, or
-//! wasn't made at all, is known without waiting. What it holds is read back the way the panel
-//! reads it, from `/_devtools/api`.
+//! job, and reads the history back the way the panel reads it, from `/_devtools/api`, which waits
+//! until everything before it is written: whether the history holds both, or wasn't made at all, is
+//! known without waiting longer.
 // Test code: `clippy.toml`'s `allow-expect-in-tests` reaches a helper only inside `cfg(test)`.
 #![cfg(test)]
 

@@ -330,7 +330,7 @@ mod debug {
         let section = config.section::<DevtoolsConfig>();
         let asked = section.enabled == Some(true);
         if asked && !matches!(environment, Environment::Local | Environment::Testing) {
-            return Err(EnabledOutsideLocal(environment.as_str().to_owned()).into());
+            return Err(EnabledOutsideLocal(environment.clone()).into());
         }
         let key = section.key.as_deref();
         if runs(config) && key.is_some_and(|key| !KEY_LENGTH.contains(&key.len())) {
@@ -360,7 +360,7 @@ mod debug {
 
     /// `DEVTOOLS_ENABLED=true` in an environment other than `local`, named here.
     #[derive(Debug)]
-    struct EnabledOutsideLocal(String);
+    struct EnabledOutsideLocal(Environment);
 
     impl fmt::Display for EnabledOutsideLocal {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -368,8 +368,8 @@ mod debug {
                 f,
                 "DEVTOOLS_ENABLED=true, but the developer tools only run with APP_ENV=local, and \
                  this application runs with APP_ENV={}{}. Remove DEVTOOLS_ENABLED or set it to false.",
-                self.0,
-                if self.0 == "production" {
+                self.0.as_str(),
+                if matches!(self.0, Environment::Production) {
                     " (also what an unset APP_ENV means)"
                 } else {
                     ""

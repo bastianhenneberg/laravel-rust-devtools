@@ -15,7 +15,7 @@ use tracing_subscriber::layer::SubscriberExt;
 
 use crate::collector::{Collector, Limits};
 
-use crate::trace::{Level, SpanKind, Trace, TraceKind};
+use crate::trace::{Level, SpanKind, SpanState, Trace, TraceKind};
 
 use crate::store::{MemoryStore, Store};
 
@@ -146,7 +146,7 @@ async fn a_query_is_recorded_with_its_sanitized_text(app: Application) {
     assert_eq!(query.parent, None);
     assert_eq!(query.fields["db.query.text"], "SELECT ?");
     assert_eq!(query.fields["db.system.name"], "sqlite");
-    assert!(query.duration.is_some());
+    assert!(matches!(query.state, SpanState::Closed(_)), "{query:?}");
     assert!(!query.failed);
     assert_eq!(trace.summary().queries, 1);
 }
@@ -220,8 +220,7 @@ async fn a_span_lasts_until_it_was_last_left_though_still_held(app: Application)
         panic!("expected one span, got {:?}", names(&trace));
     };
     assert_eq!(import.name, "import");
-    assert!(import.duration.is_some(), "{import:?}");
-    assert!(import.open, "{import:?}");
+    assert!(matches!(import.state, SpanState::Left(_)), "{import:?}");
 }
 
 #[laravel::test(app = create)]
@@ -271,7 +270,7 @@ async fn a_line_in_a_left_out_span_belongs_to_the_span_around_it(app: Applicatio
     let line = trace.logs.iter().find(|log| log.message == "inside").unwrap();
     assert_eq!(line.span, Some(0));
     // Closed before the request ended, as nothing else held it.
-    assert!(!trace.spans[0].open);
+    assert!(matches!(trace.spans[0].state, SpanState::Closed(_)));
 }
 
 #[laravel::test(app = create)]

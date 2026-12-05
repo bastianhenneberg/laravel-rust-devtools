@@ -1841,6 +1841,7 @@ name = "laravel-rust-devtools"
 version = "0.3.3"
 dependencies = [
  "axum",
+ "hex",
  "hmac",
  "laravel-rust",
  "log",

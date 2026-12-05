@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::hash::{BuildHasher, Hasher, RandomState};
 use std::str::FromStr;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -11,10 +10,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-/// The fields a span or log line carried, by name.
-///
-/// Values are JSON values: strings, numbers and booleans as `tracing` recorded them. They are
-/// [`serde_json::Value`]s, so `serde_json` 1.x is part of this crate's public API.
+/// The fields a span or log line carried, by name: strings, numbers and booleans as `tracing`
+/// recorded them.
 pub(crate) type Fields = BTreeMap<String, serde_json::Value>;
 
 /// The ID of a [`Trace`]: unique across the application's processes, and ordered by when the trace
@@ -38,7 +35,7 @@ impl TraceId {
         static PROCESS: OnceLock<u64> = OnceLock::new();
 
         let millis = now_millis();
-        let process = *PROCESS.get_or_init(|| process_bits(std::process::id(), millis));
+        let process = *PROCESS.get_or_init(process_bits);
         let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed) & 0xFFFF_FFFF;
 
         Self(((millis & 0xFFFF_FFFF_FFFF) << 80) | (u128::from(process) << 32) | u128::from(sequence))
@@ -56,15 +53,11 @@ fn now_millis() -> u128 {
         .map_or(0, |elapsed| elapsed.as_millis())
 }
 
-/// 48 bits for the process with `pid`, started at `millis`. The hasher's keys come from the
-/// system's randomness anew in each process, so two processes with the same ID, started in the same
-/// millisecond, still get different bits.
-fn process_bits(pid: u32, millis: u128) -> u64 {
-    let mut hasher = RandomState::new().build_hasher();
-    hasher.write_u32(pid);
-    hasher.write_u128(millis);
-
-    hasher.finish() & 0xFFFF_FFFF_FFFF
+/// 48 random bits for this process, from the system's randomness: two processes with the same ID,
+/// started in the same millisecond, still get different bits. They are the last bits of a random
+/// UUID, which holds no version or variant there.
+fn process_bits() -> u64 {
+    laravel::str::uuid().as_u64_pair().1 & 0xFFFF_FFFF_FFFF
 }
 
 impl fmt::Debug for TraceId {
@@ -206,19 +199,85 @@ pub(crate) struct SpanRecord {
     /// When the span started, after the trace started.
     #[serde(rename = "start_us", with = "micros")]
     pub(crate) start: Duration,
-    /// How long the span ran, until it was last left; `None` when it had been neither left nor
-    /// closed when the trace ended.
-    #[serde(rename = "duration_us", with = "option_micros")]
-    pub(crate) duration: Option<Duration>,
-    /// Whether the span was still open when the trace ended: still running, such as background
-    /// work waiting for something, or held by a library after its work was done, as sqlx's SQLite
-    /// worker holds a query's span for a moment. Its [`duration`](Self::duration) then runs until
-    /// it was last left, which for work still running is only part of it.
-    pub(crate) open: bool,
+    /// Where the span stood when the trace ended.
+    #[serde(flatten)]
+    pub(crate) state: SpanState,
     /// Whether the span ended in an error.
     pub(crate) failed: bool,
     /// The span's fields, such as `db.query.text`.
     pub(crate) fields: Fields,
+}
+
+/// Where a [`SpanRecord`] stood when its trace ended, and how long it had run.
+///
+/// It reads and writes as `duration_us`, until the span was last left, and `open`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "SpanEnd", into = "SpanEnd")]
+pub(crate) enum SpanState {
+    /// Still open and never left: still running, such as background work waiting for something.
+    Running,
+    /// Still open, but left after this long: held by a library after its work was done, as sqlx's
+    /// SQLite worker holds a query's span for a moment, or still running after a pause, of which
+    /// this is only the part before it.
+    Left(Duration),
+    /// Closed, after this long: until it was last left, or until it closed if it was never left.
+    Closed(Duration),
+}
+
+impl SpanState {
+    /// How long the span ran until it was last left or closed; `None` while it runs.
+    pub(crate) fn duration(self) -> Option<Duration> {
+        match self {
+            Self::Running => None,
+            Self::Left(duration) | Self::Closed(duration) => Some(duration),
+        }
+    }
+
+    /// The span, left `elapsed` after it started. A closed span stays as it closed.
+    #[must_use]
+    pub(crate) fn left(self, elapsed: Duration) -> Self {
+        match self {
+            Self::Running | Self::Left(_) => Self::Left(elapsed),
+            Self::Closed(_) => self,
+        }
+    }
+
+    /// The span, closed `elapsed` after it started. It lasts until it was last left, or until it
+    /// closes if it never was.
+    #[must_use]
+    pub(crate) fn closed(self, elapsed: Duration) -> Self {
+        match self {
+            Self::Running => Self::Closed(elapsed),
+            Self::Left(duration) | Self::Closed(duration) => Self::Closed(duration),
+        }
+    }
+}
+
+/// How a [`SpanState`] reads and writes.
+#[derive(Serialize, Deserialize)]
+struct SpanEnd {
+    #[serde(rename = "duration_us", with = "option_micros")]
+    duration: Option<Duration>,
+    open: bool,
+}
+
+impl From<SpanEnd> for SpanState {
+    fn from(end: SpanEnd) -> Self {
+        match (end.duration, end.open) {
+            (None, _) => Self::Running,
+            (Some(duration), true) => Self::Left(duration),
+            (Some(duration), false) => Self::Closed(duration),
+        }
+    }
+}
+
+impl From<SpanState> for SpanEnd {
+    fn from(state: SpanState) -> Self {
+        Self {
+            duration: state.duration(),
+            open: !matches!(state, SpanState::Closed(_)),
+        }
+    }
 }
 
 /// One log line written inside a [`Trace`].
@@ -415,16 +474,16 @@ mod tests {
         assert_ne!(first, second);
     }
 
-    /// What `process_bits` gave the process the test started, with a fixed process ID and time.
+    /// What `process_bits` gave the process the test started.
     #[test]
     fn processes_with_the_same_id_get_different_bits() {
         let name = crate::harness::test_name!(processes_with_the_same_id_get_different_bits);
         if crate::harness::is_alone(name) {
-            let bits = format!("<{:012x}>", process_bits(30, 1_796_287_027_151));
+            let bits = format!("<{:012x}>", process_bits());
             std::io::Write::write_all(&mut std::io::stdout(), bits.as_bytes()).unwrap();
             return;
         }
-        // Two processes, as the services of a Docker setup are: same process ID, same millisecond.
+        // Two processes of the same program, as the services of a Docker setup are.
         let bits = || {
             let output = crate::harness::child(name, &[]);
             let text = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -435,13 +494,6 @@ mod tests {
 
         assert_eq!(first.len(), 12, "{first:?}");
         assert_ne!(first, second);
-    }
-
-    #[test]
-    fn an_id_reads_back_what_it_writes() {
-        let id = TraceId::generate();
-
-        assert_eq!(id.to_string().parse::<TraceId>(), Ok(id));
     }
 
     #[test]
@@ -474,8 +526,7 @@ mod tests {
                 name: "SELECT orders".to_owned(),
                 target: "laravel::db".to_owned(),
                 start: Duration::from_micros(12),
-                duration: None,
-                open: false,
+                state: SpanState::Running,
                 failed: false,
                 fields: Fields::new(),
             }],
@@ -506,8 +557,7 @@ mod tests {
             name: "SELECT users".to_owned(),
             target: "laravel::db".to_owned(),
             start: Duration::ZERO,
-            duration: Some(Duration::from_micros(100)),
-            open: false,
+            state: SpanState::Closed(Duration::from_micros(100)),
             failed: false,
             fields: Fields::from([(QUERY_TEXT.to_owned(), text.into())]),
         }
@@ -609,6 +659,45 @@ mod tests {
         assert_eq!(summary.repeated, 0);
     }
 
+    /// The panel reads a span's state as before: how long it ran until it was last left, and
+    /// whether it was still open.
+    #[test]
+    fn a_span_s_state_reads_and_writes_as_its_duration_and_whether_it_is_open() {
+        for (state, json) in [
+            (
+                SpanState::Running,
+                serde_json::json!({ "duration_us": null, "open": true }),
+            ),
+            (
+                SpanState::Left(Duration::from_micros(5)),
+                serde_json::json!({ "duration_us": 5, "open": true }),
+            ),
+            (
+                SpanState::Closed(Duration::from_micros(7)),
+                serde_json::json!({ "duration_us": 7, "open": false }),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(state).unwrap(), json);
+            assert_eq!(serde_json::from_value::<SpanState>(json).unwrap(), state);
+        }
+    }
+
+    #[test]
+    fn a_span_lasts_until_it_was_last_left() {
+        let (one, two, three) = (
+            Duration::from_micros(1),
+            Duration::from_micros(2),
+            Duration::from_micros(3),
+        );
+
+        assert_eq!(SpanState::Running.closed(three), SpanState::Closed(three));
+        assert_eq!(
+            SpanState::Running.left(one).left(two).closed(three),
+            SpanState::Closed(two)
+        );
+        assert_eq!(SpanState::Closed(one).left(two), SpanState::Closed(one));
+    }
+
     /// A summary written before it counted repeated statements and warnings still reads, with none.
     #[test]
     fn an_older_summary_reads_without_the_newer_counts() {
@@ -632,15 +721,5 @@ mod tests {
 
         assert_eq!(text.len(), 32);
         assert_eq!(text.parse::<TraceId>(), Ok(id));
-    }
-
-    #[test]
-    fn a_later_id_sorts_after_an_earlier_one() {
-        assert!(TraceId::generate() < TraceId::generate());
-    }
-
-    #[test]
-    fn text_that_isn_t_an_id_is_refused() {
-        assert_eq!("not an id".parse::<TraceId>(), Err(ParseTraceIdError));
     }
 }

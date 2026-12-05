@@ -11,7 +11,7 @@ use super::access::Access;
 use crate::collector::{Running, running};
 
 /// The largest HTML page the toolbar is added to; a larger one passes untouched.
-const MAX_PAGE: u64 = 5 * 1024 * 1024;
+const MAX_PAGE: usize = 5 * 1024 * 1024;
 
 /// The header that names a response's trace.
 pub(crate) const TRACE_HEADER: &str = "x-devtools-trace";
@@ -81,8 +81,9 @@ async fn with_toolbar(response: Response, running: Running) -> Response {
         return response;
     }
     let (mut parts, body) = response.into_http().into_parts();
-    // The body is gone once it couldn't be read; there is no page left to send.
-    let Ok(page) = axum::body::to_bytes(body, usize::MAX).await else {
+    // The body is gone once it couldn't be read, or once it was larger than it said; there is no page
+    // left to send.
+    let Ok(page) = axum::body::to_bytes(body, MAX_PAGE).await else {
         return Response::new(StatusCode::INTERNAL_SERVER_ERROR);
     };
     let Some(at) = closing_body(&page) else {
@@ -119,7 +120,11 @@ fn takes_toolbar(response: &Response) -> bool {
         .get(header::CONTENT_DISPOSITION)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.trim_start().to_ascii_lowercase().starts_with("attachment"));
-    let sized = response.body().size_hint().exact().is_some_and(|size| size <= MAX_PAGE);
+    let sized = response
+        .body()
+        .size_hint()
+        .exact()
+        .is_some_and(|size| size <= MAX_PAGE as u64);
 
     html && !download
         && sized

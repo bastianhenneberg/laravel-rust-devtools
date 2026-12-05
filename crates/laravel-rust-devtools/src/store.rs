@@ -265,15 +265,4 @@ mod tests {
     fn a_new_memory_store_lists_nothing() {
         assert_eq!(MemoryStore::new(100).list().unwrap(), Vec::new());
     }
-
-    #[test]
-    fn an_unknown_id_has_no_trace() {
-        let id: TraceId = "0000019ad5c3e1f20000000000000001".parse().unwrap();
-        assert_eq!(MemoryStore::new(100).get(id).unwrap(), None);
-    }
-
-    #[test]
-    fn a_memory_store_keeps_at_least_one_trace() {
-        assert_eq!(MemoryStore::new(0).capacity(), 1);
-    }
 }

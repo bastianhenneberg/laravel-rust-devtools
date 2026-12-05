@@ -648,7 +648,7 @@ fn owner_only_file(path: &Path) -> io::Result<fs::File> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trace::{Dropped, Fields, Level, LogRecord, SpanKind, SpanRecord, TraceKind};
+    use crate::trace::{Dropped, Fields, Level, LogRecord, SpanKind, SpanRecord, SpanState, TraceKind};
 
     #[derive(Clone, Default)]
     struct Captured(Arc<Mutex<Vec<u8>>>);
@@ -686,27 +686,10 @@ mod tests {
         assert_eq!(store.discarded(), 4);
     }
 
-    /// An empty directory of the test's own, removed when the test ends, also when it fails.
-    struct Directory(PathBuf);
-
-    impl Drop for Directory {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    impl std::ops::Deref for Directory {
-        type Target = Path;
-
-        fn deref(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    fn directory(name: &str) -> Directory {
-        let directory = std::env::temp_dir().join(format!("laravel-rust-devtools-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&directory);
-        Directory(directory)
+    /// A directory of the test's own, under the build's scratch directory, removed when the test
+    /// ends, also when it fails.
+    fn directory(name: &str) -> crate::harness::Root {
+        crate::harness::Root::named(&format!("file-store-{name}"))
     }
 
     /// The ID of a trace that started `ago`, the `n`th of its millisecond.
@@ -884,8 +867,7 @@ mod tests {
                 name: format!("span {n}"),
                 target: "app".to_owned(),
                 start: at,
-                duration: None,
-                open: false,
+                state: SpanState::Closed(Duration::ZERO),
                 failed: false,
                 fields: Fields::from([("text".to_owned(), "x".repeat(100).into())]),
             });
@@ -939,8 +921,7 @@ mod tests {
             name: "span".to_owned(),
             target: "app".to_owned(),
             start: Duration::from_millis(1),
-            duration: None,
-            open: false,
+            state: SpanState::Closed(Duration::ZERO),
             failed: false,
             fields: Fields::from([("text".to_owned(), "x".repeat(1024).into())]),
         };
@@ -1160,8 +1141,11 @@ mod tests {
                     name: "span".to_owned(),
                     target: "app".to_owned(),
                     start,
-                    duration: self.chance(9).then_some(Duration::MAX),
-                    open: false,
+                    state: if self.chance(9) {
+                        SpanState::Closed(Duration::MAX)
+                    } else {
+                        SpanState::Running
+                    },
                     failed: false,
                     fields: self.fields(),
                 });
@@ -1254,8 +1238,7 @@ mod tests {
             name: "span".to_owned(),
             target: "app".to_owned(),
             start: Duration::from_millis(1 + n),
-            duration: None,
-            open: false,
+            state: SpanState::Closed(Duration::ZERO),
             failed: false,
             fields: Fields::new(),
         };

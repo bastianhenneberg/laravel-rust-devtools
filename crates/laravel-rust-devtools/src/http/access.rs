@@ -1,14 +1,13 @@
 //! Who may see the developer tools: someone on the application's own machine, or with the key,
 //! and of those whom the application's gate lets in; or whom its admitting gate lets in.
 
-use std::fmt::Write as _;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 
 use axum::extract::ConnectInfo;
 use hmac::{Hmac, KeyInit, Mac};
 use laravel::http::{Request, header};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::gate::{AnyGate, Gate};
@@ -78,9 +77,10 @@ impl Access {
     /// need the session.
     pub(crate) fn admits(&self, request: &Request) -> bool {
         self.this_machine_or_key(request, |cookie| {
-            // `EncryptCookies` puts a MAC of the cookie's name before the value. A value that
-            // doesn't decrypt is taken as it came, as from an application that leaves the cookie
-            // unencrypted: either way, its own signature proves it.
+            // `EncryptCookies` puts a MAC of the cookie's name before the value; laravel-rust 0.2
+            // decrypts cookies this way only inside the framework. A value that doesn't decrypt is
+            // taken as it came, as from an application that leaves the cookie unencrypted: either
+            // way, its own signature proves it.
             let encrypter = request.encrypter().ok()?;
             Some(
                 encrypter
@@ -104,12 +104,12 @@ impl Access {
     }
 
     /// The cookie's content for someone who entered the key: when, and the signature under
-    /// `app_key` of that time and the key. It holds nothing that gives the key away, and a new key
-    /// shuts out every cookie made with the old one.
-    pub(crate) fn cookie(&self, app_key: &[u8]) -> Option<String> {
+    /// `app_key` of that time and the key, in hex. It holds nothing that gives the key away, and a
+    /// new key shuts out every cookie made with the old one.
+    pub(crate) fn cookie(&self, app_key: &[u8]) -> laravel::Result<String> {
         let issued = laravel::now().timestamp().as_second().to_string();
-        let signature = self.signature(app_key, &issued)?;
-        Some(format!("{issued}.{signature}"))
+        let signature = self.mac(app_key, &issued)?.finalize().into_bytes();
+        Ok(format!("{issued}.{}", hex::encode(signature)))
     }
 
     /// Whether the cookie's content was made with the current key and `app_key` less than
@@ -122,36 +122,36 @@ impl Access {
         let fresh = issued
             .parse::<i64>()
             .is_ok_and(|issued| issued <= now && now - issued < COOKIE_HOURS * 60 * 60);
-        let signed = self.key.is_some()
-            && self
-                .signature(app_key, issued)
-                .is_some_and(|expected| bool::from(expected.as_bytes().ct_eq(signature.as_bytes())));
-        fresh && signed
+        fresh && self.is_signed(app_key, issued, signature)
     }
 
-    /// HMAC-SHA256 under `app_key` of the time a cookie was issued and the key, in hex. `None`
-    /// only if the HMAC refused the key, which it does for no length.
-    fn signature(&self, app_key: &[u8], issued: &str) -> Option<String> {
-        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(app_key).ok()?;
+    /// Whether `signature`, in hex, is the signature under `app_key` of `issued` and the current
+    /// key. Without a key, nothing is.
+    fn is_signed(&self, app_key: &[u8], issued: &str, signature: &str) -> bool {
+        self.key.is_some()
+            && hex::decode(signature).is_ok_and(|signature| {
+                self.mac(app_key, issued)
+                    .is_ok_and(|mac| mac.verify_slice(&signature).is_ok())
+            })
+    }
+
+    /// HMAC-SHA256 under `app_key` of the time a cookie was issued and the key. HMAC takes a key
+    /// of any length, so it fails for none.
+    fn mac(&self, app_key: &[u8], issued: &str) -> Result<Hmac<Sha256>, hmac::digest::InvalidLength> {
+        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(app_key)?;
         mac.update(issued.as_bytes());
         mac.update(b".");
         mac.update(self.key.as_deref().unwrap_or_default().as_bytes());
-        Some(
-            mac.finalize()
-                .into_bytes()
-                .iter()
-                .fold(String::with_capacity(64), |mut hex, byte| {
-                    let _ = write!(hex, "{byte:02x}");
-                    hex
-                }),
-        )
+        Ok(mac)
     }
 
-    /// Whether `given` is the key, compared in constant time. Without a key, nothing is.
+    /// Whether `given` is the key. Their digests are compared in constant time, so that neither how
+    /// much of the key a guess got right nor how long the key is shows in the time it takes. Without
+    /// a key, nothing is.
     pub(crate) fn is_key(&self, given: &str) -> bool {
         self.key
             .as_deref()
-            .is_some_and(|key| bool::from(key.as_bytes().ct_eq(given.as_bytes())))
+            .is_some_and(|key| bool::from(Sha256::digest(key).ct_eq(&Sha256::digest(given))))
     }
 }
 
@@ -287,15 +287,20 @@ mod tests {
         let key = "k".repeat(32);
         let access = Access::new(Some(key.as_str()), true, None);
         let app_key = [7; 32];
-        let signature = |access: &Access, app_key: &[u8], issued: &str| access.signature(app_key, issued).unwrap();
-        let cookie = signature(&access, &app_key, "1700000000");
+        let issued = "1700000000";
+        let signature = hex::encode(access.mac(&app_key, issued).unwrap().finalize().into_bytes());
 
-        assert_eq!(cookie.len(), 64);
-        assert!(!cookie.contains(&key));
-        assert_ne!(cookie, signature(&access, &[8; 32], "1700000000"));
-        assert_ne!(cookie, signature(&access, &app_key, "1700000001"));
+        assert_eq!(signature.len(), 64);
+        assert!(!signature.contains(&key));
+        assert!(access.is_signed(&app_key, issued, &signature));
+        assert!(!access.is_signed(&[8; 32], issued, &signature));
+        assert!(!access.is_signed(&app_key, "1700000001", &signature));
         let other = Access::new(Some("j".repeat(32).as_str()), true, None);
-        assert_ne!(cookie, signature(&other, &app_key, "1700000000"));
+        assert!(!other.is_signed(&app_key, issued, &signature));
+        assert!(!Access::new(None, true, None).is_signed(&app_key, issued, &signature));
+        for broken in [&signature[..63], &signature[..62], "zz", ""] {
+            assert!(!access.is_signed(&app_key, issued, broken), "{broken:?}");
+        }
     }
 
     #[test]

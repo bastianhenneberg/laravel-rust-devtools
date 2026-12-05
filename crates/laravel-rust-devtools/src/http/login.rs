@@ -45,10 +45,7 @@ pub(crate) async fn store(access: Inject<Access>, login: ValidRequest<Login>) ->
     }
     rate_limit::clear(&attempts).await?;
 
-    let Some(value) = access.cookie(request.encrypter()?.key()) else {
-        laravel::abort!(500);
-    };
-    let cookie = Cookie::new(COOKIE, value)
+    let cookie = Cookie::new(COOKIE, access.cookie(request.encrypter()?.key())?)
         .path("/")
         .same_site(SameSite::Strict)
         .secure(request.is_secure())
@@ -106,9 +103,11 @@ fn texts(request: &Request) -> &'static Texts {
     if german { &GERMAN } else { &ENGLISH }
 }
 
+/// The form. Its texts are the crate's own; the one value from elsewhere, the session's CSRF token,
+/// comes escaped in the framework's `csrf_field`.
 fn page(request: &Request, status: StatusCode, notice: Option<Notice>) -> laravel::Result<Response> {
     let texts = texts(request);
-    let token = laravel::session::csrf_token()?;
+    let csrf_field = laravel::session::csrf_field()?;
     let notice = match notice {
         None => String::new(),
         Some(Notice::Wrong) => format!("<p role=\"alert\">{}</p>", texts.wrong),
@@ -120,7 +119,7 @@ fn page(request: &Request, status: StatusCode, notice: Option<Notice>) -> larave
          <meta name=\"color-scheme\" content=\"light dark\">\n\
          <meta name=\"robots\" content=\"noindex\">\n<title>{title}</title>\n</head>\n<body>\n\
          <main>\n<h1>{title}</h1>\n{notice}\n<form method=\"POST\" action=\"{prefix}/login\">\n\
-         <input type=\"hidden\" name=\"_token\" value=\"{token}\">\n\
+         {csrf_field}\n\
          <label for=\"key\">{label}</label>\n\
          <input id=\"key\" name=\"key\" type=\"password\" autocomplete=\"current-password\" required autofocus>\n\
          <button type=\"submit\">{submit}</button>\n</form>\n</main>\n</body>\n</html>\n",
@@ -129,7 +128,6 @@ fn page(request: &Request, status: StatusCode, notice: Option<Notice>) -> larave
         label = texts.label,
         submit = texts.submit,
         prefix = super::PREFIX,
-        token = escape(&token),
     );
 
     // The page holds the session's CSRF token.
@@ -138,13 +136,4 @@ fn page(request: &Request, status: StatusCode, notice: Option<Notice>) -> larave
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(response)
-}
-
-/// `value` as HTML attribute text.
-fn escape(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('"', "&quot;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }

@@ -29,11 +29,17 @@ const ICONS = {
     fold: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
 };
 
+const across = (edge: Edge) => edge === 'top' || edge === 'bottom';
+
+/**
+ * The edge the pill shows on. On a phone a pill along the upper or lower edge sits on the bars and
+ * buttons a page begins and ends with, even folded, whatever edge the browser keeps from a wider
+ * window or an older version; on the side it covers only what scrolls past.
+ */
+const shownEdge = (edge: Edge, narrow: boolean): Edge => (narrow && across(edge) ? 'right' : edge);
+
 function load(): Place {
-    // On a phone a pill along the lower edge would sit on the buttons a page ends with; on the side
-    // it covers only what scrolls past.
-    const edge = matchMedia(NARROW).matches ? 'right' : 'bottom';
-    const place: Place = { edge, at: 0.5, collapsed: false, hidden: false };
+    const place: Place = { edge: 'bottom', at: 0.5, collapsed: false, hidden: false };
     try {
         const kept = JSON.parse(localStorage.getItem(STORAGE) ?? '{}') as Partial<Place>;
         if (kept.edge && ['top', 'right', 'bottom', 'left'].includes(kept.edge)) {
@@ -239,8 +245,9 @@ export class Pill {
         // A panel that fills the window covers the pill; its own button closes it.
         pill.hidden = place.hidden || (this.frame.isOpen && this.frame.fills());
         pill.setAttribute('aria-label', t.toolbar);
-        pill.className = `pill ${place.edge}`;
-        pill.classList.toggle('vertical', place.edge === 'left' || place.edge === 'right');
+        const edge = shownEdge(place.edge, this.narrow.matches);
+        pill.className = `pill ${edge}`;
+        pill.classList.toggle('vertical', !across(edge));
         pill.classList.toggle('collapsed', place.collapsed);
         // Across a phone, a pill at full length covers the page's buttons; resting, it keeps to its logo.
         pill.classList.toggle('folded', this.resting && this.narrow.matches);
@@ -281,6 +288,7 @@ export class Pill {
     /** Puts the pill on its edge, where along it the place says, clear of what the device covers. */
     private position(): void {
         const { pill, place } = this;
+        const edge = shownEdge(place.edge, this.narrow.matches);
         const width = pill.offsetWidth;
         const height = pill.offsetHeight;
         const area = getComputedStyle(this.safeArea);
@@ -288,17 +296,16 @@ export class Pill {
         const right = innerWidth - width - MARGIN - parseFloat(area.paddingRight);
         const bottom = innerHeight - height - MARGIN - parseFloat(area.paddingBottom);
         const left = MARGIN + parseFloat(area.paddingLeft);
-        const across = place.edge === 'top' || place.edge === 'bottom';
-        const x = across ? clamp(place.at * innerWidth - width / 2, left, right) : place.edge === 'left' ? left : right;
-        const y = across
-            ? place.edge === 'top'
+        const x = across(edge) ? clamp(place.at * innerWidth - width / 2, left, right) : edge === 'left' ? left : right;
+        const y = across(edge)
+            ? edge === 'top'
                 ? top
                 : bottom
             : clamp(place.at * innerHeight - height / 2, top, bottom);
         pill.style.left = `${x}px`;
         pill.style.top = `${y}px`;
         // The docked panel ends above a pill on the bottom edge.
-        this.frame.leave(place.edge === 'bottom' && !pill.hidden ? innerHeight - bottom + MARGIN : MARGIN);
+        this.frame.leave(edge === 'bottom' && !pill.hidden ? innerHeight - bottom + MARGIN : MARGIN);
     }
 
     /** Lets the pointer drag the pill to any edge; a short move is still a click. */
@@ -350,8 +357,10 @@ export class Pill {
                 ['bottom', innerHeight - y],
                 ['left', x],
             ];
-            const [edge] = distances.reduce((nearest, next) => (next[1] < nearest[1] ? next : nearest));
-            const along = edge === 'top' || edge === 'bottom' ? [x, innerWidth] : [y, innerHeight];
+            const [edge] = distances
+                .filter(([side]) => shownEdge(side, this.narrow.matches) === side)
+                .reduce((nearest, next) => (next[1] < nearest[1] ? next : nearest));
+            const along = across(edge) ? [x, innerWidth] : [y, innerHeight];
             const [position = 0, length = 1] = along;
             const at = Math.abs(position - length / 2) < SNAP ? 0.5 : clamp(position / length, 0, 1);
             this.update({ edge, at });

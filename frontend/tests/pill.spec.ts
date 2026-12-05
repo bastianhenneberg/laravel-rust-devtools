@@ -251,38 +251,27 @@ test('without the pointer, the pill rests smaller and paler', async ({ page }) =
 /** How far the pill's lower edge is from the window's, as the eye sees it, scaled while it rests. */
 const gapBelow = (page: Page) => pill(page).evaluate((element) => innerHeight - element.getBoundingClientRect().bottom);
 
-for (const [device, viewport] of [
-    ['desktop', { width: 1440, height: 900 }],
-    ['phone', { width: 390, height: 844 }],
-] as const) {
-    test(`on the ${device}, the pill keeps clear of the lower edge, with and without the pointer`, async ({
-        browser,
-    }) => {
-        const context = await browser.newContext({ viewport, deviceScaleFactor: device === 'phone' ? 3 : 1 });
-        const page = await context.newPage();
-        // On a phone the pill starts on the side; here it was put on the lower edge.
-        await page.addInitScript(() =>
-            localStorage.setItem('laravel-rust-devtools:pill', JSON.stringify({ edge: 'bottom', at: 0.5 })),
-        );
-        await page.clock.install();
-        await open(page);
-        await page.mouse.move(0, 0);
+test('the pill keeps clear of the lower edge, with and without the pointer', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    await page.clock.install();
+    await open(page);
+    await page.mouse.move(0, 0);
 
-        const awake = await gapBelow(page);
-        expect(awake).toBeGreaterThanOrEqual(12);
-        await page.clock.fastForward(6_000);
-        await expect(pill(page)).toHaveClass(/resting/);
-        // The pill shrinks over a quarter second, in the browser's own time.
-        await expect.poll(() => pill(page).evaluate((element) => element.getAnimations().length)).toBe(0);
-        expect(await gapBelow(page)).toBeCloseTo(awake, 0);
-        await page.screenshot({ path: `test-results/pill-gap-${device}.png` });
-        await pill(page).hover();
-        await expect(pill(page)).not.toHaveClass(/resting/);
-        await expect.poll(() => pill(page).evaluate((element) => element.getAnimations().length)).toBe(0);
-        expect(await gapBelow(page)).toBeCloseTo(awake, 0);
-        await context.close();
-    });
-}
+    const awake = await gapBelow(page);
+    expect(awake).toBeGreaterThanOrEqual(12);
+    await page.clock.fastForward(6_000);
+    await expect(pill(page)).toHaveClass(/resting/);
+    // The pill shrinks over a quarter second, in the browser's own time.
+    await expect.poll(() => pill(page).evaluate((element) => element.getAnimations().length)).toBe(0);
+    expect(await gapBelow(page)).toBeCloseTo(awake, 0);
+    await page.screenshot({ path: 'test-results/pill-gap-desktop.png' });
+    await pill(page).hover();
+    await expect(pill(page)).not.toHaveClass(/resting/);
+    await expect.poll(() => pill(page).evaluate((element) => element.getAnimations().length)).toBe(0);
+    expect(await gapBelow(page)).toBeCloseTo(awake, 0);
+    await context.close();
+});
 
 /** A form that ends in its buttons across the window's lower edge, as a phone shows it. */
 const FORM = `<main style="font: 16px system-ui; box-sizing: border-box; display: flex; flex-direction: column;
@@ -343,6 +332,66 @@ for (const lang of ['en', 'de']) {
         });
     }
 }
+
+for (const edge of ['bottom', 'top'] as const) {
+    test(`on a phone, a pill the browser keeps on the ${edge} edge shows on the side, clear of the page's buttons`, async ({
+        browser,
+    }) => {
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+        const page = await context.newPage();
+        // As a wider window or a version before the side was a phone's place left it.
+        const kept = JSON.stringify({ edge, at: 0.5, collapsed: false, hidden: false });
+        await page.addInitScript((place) => localStorage.setItem('laravel-rust-devtools:pill', place), kept);
+        await serve(page, {
+            pages: { '/roles/create': html(FORM) },
+            traces: { page: { name: 'GET /roles/create', queries: ['select a'] } },
+        });
+        await page.goto(`${ORIGIN}/roles/create`);
+        await expect(pill(page).locator('.duration')).not.toBeEmpty();
+
+        await expect(pill(page)).toHaveClass(/right/);
+        await expect(pill(page)).toHaveClass(/vertical/);
+        const shown = await pill(page).evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
+        expect(shown.right).toBe(390 - 12);
+        for (const button of await page.locator('footer button').all()) {
+            const box = await button.evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
+            expect(overlaps(shown, box), await button.innerText()).toBe(false);
+        }
+        // The browser keeps the edge it was given: in a wide window the pill is there again.
+        expect(await page.evaluate(() => localStorage.getItem('laravel-rust-devtools:pill'))).toBe(kept);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await expect(pill(page)).toHaveClass(new RegExp(edge));
+        await expect(pill(page)).not.toHaveClass(/vertical/);
+        await context.close();
+    });
+}
+
+test('on a phone, the pill dragged toward the lower edge lands on the nearer side', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+    const page = await context.newPage();
+    await serve(page, {
+        pages: { '/roles/create': html(FORM) },
+        traces: { page: { name: 'GET /roles/create', queries: ['select a'] } },
+    });
+    await page.goto(`${ORIGIN}/roles/create`);
+    const box = await pill(page).boundingBox();
+    if (!box) {
+        throw new Error('no pill');
+    }
+
+    await page.mouse.move(box.x + box.width / 2, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(100, 830, { steps: 8 });
+    await page.mouse.up();
+
+    await expect(pill(page)).toHaveClass(/left/);
+    const left = await pill(page).boundingBox();
+    expect(left?.x).toBe(12);
+    expect(
+        JSON.parse((await page.evaluate(() => localStorage.getItem('laravel-rust-devtools:pill'))) ?? '{}').edge,
+    ).toBe('left');
+    await context.close();
+});
 
 test('on a touch screen, one tap on the resting logo opens the panel', async ({ browser }) => {
     const context = await browser.newContext({

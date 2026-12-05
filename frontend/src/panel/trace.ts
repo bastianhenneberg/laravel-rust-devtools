@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
-import { KINDS, load, type RawTrace, type TraceKind } from './api';
-
-export type SpanKind = 'query' | 'cache' | 'redis' | 'http' | 'mail' | 'sms' | 'work' | 'other';
-export type Level = 'debug' | 'info' | 'warn' | 'error';
-
-export const SPAN_KINDS: readonly SpanKind[] = ['query', 'cache', 'redis', 'http', 'mail', 'sms', 'work', 'other'];
-export const LEVELS: readonly Level[] = ['debug', 'info', 'warn', 'error'];
+import { load, type RawTrace } from './api';
+import {
+    BOUNDARIES,
+    KINDS,
+    LEVELS,
+    SPAN_KINDS,
+    type Boundary,
+    type Level,
+    type SpanKind,
+    type TraceKind,
+} from './wire';
 
 export type Fields = Record<string, unknown>;
 
@@ -22,6 +26,8 @@ export interface Span {
     /** `null` when the span had been neither left nor closed when the trace ended. */
     duration_us: number | null;
     open: boolean;
+    /** For a query, whether it begins or ends a transaction or savepoint. */
+    boundary: Boundary | null;
     failed: boolean;
     fields: Fields;
 }
@@ -92,6 +98,7 @@ function checked(raw: RawTrace): Trace {
             start_us: time(span.start_us),
             duration_us: duration === null || duration === undefined ? null : time(duration),
             open: span.open === true,
+            boundary: BOUNDARIES.includes(span.boundary as Boundary) ? (span.boundary as Boundary) : null,
             failed: span.failed === true,
             fields: object(span.fields),
         });

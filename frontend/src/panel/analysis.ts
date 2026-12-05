@@ -1,4 +1,5 @@
 import type { Span, Trace } from './trace';
+import type { Boundary } from './wire';
 
 /** A query at least this long, in microseconds, is marked slow. */
 export const SLOW_US = 100_000;
@@ -8,25 +9,11 @@ const N_PLUS_ONE = 3;
 const UNCOVERED_SHARE = 0.2;
 const UNCOVERED_US = 1_000;
 
-export type Boundary = 'begin' | 'commit' | 'rollback' | 'savepoint' | 'release';
-
-const BOUNDARIES: Record<string, Boundary> = {
-    BEGIN: 'begin',
-    COMMIT: 'commit',
-    ROLLBACK: 'rollback',
-    SAVEPOINT: 'savepoint',
-    RELEASE: 'release',
-};
-
 /** What a query ran: its SQL as the framework wrote it, literals already `?`. */
 function statement(span: Span): string | null {
     const sql = span.fields['db.query.text'];
     return typeof sql === 'string' && sql !== '' ? sql : null;
 }
-
-/** A transaction's beginning or end, by the first word the framework names its span with. */
-const boundary = (span: Span): Boundary | null =>
-    BOUNDARIES[span.name.trim().split(/\s/, 1)[0]?.toUpperCase() ?? ''] ?? null;
 
 export interface QueryRow {
     span: Span;
@@ -71,7 +58,7 @@ export function queries(trace: Trace): Queries {
     for (const span of spans) {
         const sql = statement(span);
         // Every transaction runs them: beginning and ending two is no statement run twice, as the history counts it too.
-        if (sql === null || boundary(span) !== null) {
+        if (sql === null || span.boundary !== null) {
             continue;
         }
         const group = byStatement.get(sql) ?? { statement: sql, spans: [], total_us: 0 };
@@ -92,7 +79,7 @@ export function queries(trace: Trace): Queries {
     let depth = 0;
     const rows = spans.map((span): QueryRow => {
         const sql = statement(span);
-        const ends = boundary(span);
+        const ends = span.boundary;
         if (ends === 'commit' || ends === 'rollback' || ends === 'release') {
             depth = Math.max(0, depth - 1);
         }

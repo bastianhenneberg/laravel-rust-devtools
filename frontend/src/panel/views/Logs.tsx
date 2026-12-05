@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { Texts } from '@/texts';
-import { LEVELS, type Trace } from '@/trace';
+import type { Trace } from '@/trace';
+import { LEVELS } from '@/wire';
 import { LogLine } from './LogLine';
 
 interface Props {

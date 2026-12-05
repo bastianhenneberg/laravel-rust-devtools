@@ -6,14 +6,14 @@ const ORDERS = listed('c1', { name: 'POST /orders', status: 500, failed: true, q
 
 const SPANS = [
     span('handle orders', { kind: 'other', target: 'shop::orders', start_us: 1_000, duration_us: 200_000 }),
-    span('BEGIN', { parent: 0, start_us: 2_000, duration_us: 100 }),
+    span('BEGIN', { boundary: 'begin', parent: 0, start_us: 2_000, duration_us: 100 }),
     span('INSERT orders', {
         parent: 0,
         start_us: 2_200,
         duration_us: 500,
         fields: { 'db.query.text': 'insert into "orders" ("total") values (?)' },
     }),
-    span('ROLLBACK', { parent: 0, start_us: 2_800, duration_us: 100 }),
+    span('ROLLBACK', { boundary: 'rollback', parent: 0, start_us: 2_800, duration_us: 100 }),
     span('render', { parent: 0, kind: 'other', target: 'shop::views', start_us: 3_000, duration_us: 20_000 }),
     ...Array.from({ length: 8 }, (_, n) =>
         span('SELECT users', {
@@ -181,12 +181,12 @@ test('the same SELECT in each call of a function, as tracing::instrument wraps i
 
 test('transactions begun and committed more than once are no repeated statement', async ({ page }) => {
     const spans = [0, 1].flatMap((n) => [
-        span('BEGIN', { start_us: n * 100, fields: { 'db.query.text': 'BEGIN' } }),
+        span('BEGIN', { boundary: 'begin', start_us: n * 100, fields: { 'db.query.text': 'BEGIN' } }),
         span('INSERT orders', {
             start_us: n * 100 + 10,
             fields: { 'db.query.text': `insert into "t${n}" values (?)` },
         }),
-        span('COMMIT', { start_us: n * 100 + 20, fields: { 'db.query.text': 'COMMIT' } }),
+        span('COMMIT', { boundary: 'commit', start_us: n * 100 + 20, fields: { 'db.query.text': 'COMMIT' } }),
     ]);
     await open(page, api({ spans, logs: [] }));
     await tab(page, /^SQL/).click();

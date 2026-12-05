@@ -13,7 +13,9 @@ use tracing_subscriber::layer::{Context, Layer};
 use tracing_subscriber::registry::{LookupSpan, SpanRef};
 
 use crate::store::Store;
-use crate::trace::{Dropped, Fields, Level, LogRecord, SpanKind, SpanRecord, SpanState, Trace, TraceId, TraceKind};
+use crate::trace::{
+    Boundary, Dropped, Fields, Level, LogRecord, SpanKind, SpanRecord, SpanState, Trace, TraceId, TraceKind,
+};
 
 /// How much one [`Trace`] may hold, so a runaway loop can't fill the memory. What doesn't fit is
 /// counted in [`Trace::dropped`].
@@ -705,6 +707,7 @@ impl Collector {
                 target: metadata.target().to_owned(),
                 start,
                 state: SpanState::Running,
+                boundary: None,
                 failed: false,
                 fields,
             },
@@ -756,6 +759,9 @@ fn finish(building: &mut Building) -> Trace {
             let (name, failed) = take_otel(&mut record.fields);
             if let Some(name) = name {
                 record.name = name;
+            }
+            if record.kind == SpanKind::Query {
+                record.boundary = Boundary::of(&record.name);
             }
             record.failed = failed;
             record

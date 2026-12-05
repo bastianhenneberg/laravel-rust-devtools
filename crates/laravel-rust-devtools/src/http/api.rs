@@ -17,6 +17,7 @@ pub(crate) struct History(pub(crate) Arc<dyn Store>);
 pub(crate) struct TraceFilter {
     kind: Option<TraceKind>,
     #[default = 100]
+    // At most the panel's `MAX_LIST` in `frontend/src/panel/wire.ts`, which asks for that many.
     #[validate(min_value(1), max_value(1000))]
     limit: usize,
 }

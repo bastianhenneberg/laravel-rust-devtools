@@ -1,7 +1,4 @@
-/** What kind of work a trace recorded, as the API names it. */
-export type TraceKind = 'request' | 'command' | 'job' | 'scheduled_task' | 'workflow' | 'tick';
-
-export const KINDS: readonly TraceKind[] = ['request', 'command', 'job', 'scheduled_task', 'workflow', 'tick'];
+import { MAX_LIST, type TraceKind } from './wire';
 
 /** A trace as `/_devtools/api/traces` lists it. */
 export interface TraceSummary {
@@ -27,7 +24,7 @@ const API = '/_devtools/api/traces';
 export async function list(): Promise<TraceSummary[] | Failure> {
     let response: Response;
     try {
-        response = await fetch(`${API}?limit=1000`, { headers: { accept: 'application/json' } });
+        response = await fetch(`${API}?limit=${MAX_LIST}`, { headers: { accept: 'application/json' } });
     } catch {
         return 'failed';
     }

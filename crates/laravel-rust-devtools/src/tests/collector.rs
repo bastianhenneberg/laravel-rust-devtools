@@ -15,7 +15,7 @@ use tracing_subscriber::layer::SubscriberExt;
 
 use crate::collector::{Collector, Limits};
 
-use crate::trace::{Level, SpanKind, SpanState, Trace, TraceKind};
+use crate::trace::{Boundary, Level, SpanKind, SpanState, Trace, TraceKind};
 
 use crate::store::{MemoryStore, Store};
 
@@ -160,6 +160,8 @@ async fn a_transaction_is_recorded_and_its_request_still_ends(app: Application) 
     let trace = the_trace(&store);
     assert_eq!(names(&trace), ["BEGIN", "SELECT", "COMMIT"]);
     assert!(trace.spans.iter().all(|span| span.kind == SpanKind::Query));
+    let boundaries: Vec<_> = trace.spans.iter().map(|span| span.boundary).collect();
+    assert_eq!(boundaries, [Some(Boundary::Begin), None, Some(Boundary::Commit)]);
 }
 
 #[laravel::test(app = create)]

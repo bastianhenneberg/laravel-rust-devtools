@@ -1,6 +1,5 @@
 import { ClockIcon, GlobeIcon, LayersIcon, type LucideIcon, TerminalIcon, TimerIcon, WorkflowIcon } from 'lucide-react';
-import type { TraceKind } from '@/api';
-import type { Level, SpanKind } from '@/trace';
+import type { Level, SpanKind, TraceKind } from '@/wire';
 
 /** The symbol of each kind of work. */
 export const KIND_ICONS: Record<TraceKind, LucideIcon> = {

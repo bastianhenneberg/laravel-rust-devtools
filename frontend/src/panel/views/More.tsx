@@ -1,5 +1,6 @@
 import type { Texts } from '@/texts';
-import { type SpanKind, SPAN_KINDS, type Trace } from '@/trace';
+import type { Trace } from '@/trace';
+import { type SpanKind, SPAN_KINDS } from '@/wire';
 import { SpanLine } from './SpanLink';
 
 const OTHERS: readonly SpanKind[] = SPAN_KINDS.filter((kind) => kind !== 'query');

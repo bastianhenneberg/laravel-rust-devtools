@@ -37,7 +37,7 @@ const TRACES = [
 const STORE = TRACES[2]!;
 const STORE_SPANS = [
     span('validate', { kind: 'other', target: 'shop::orders', start_us: 800, duration_us: 1_900 }),
-    span('BEGIN', { start_us: 3_000, duration_us: 300 }),
+    span('BEGIN', { boundary: 'begin', start_us: 3_000, duration_us: 300 }),
     span('INSERT orders', {
         start_us: 3_400,
         duration_us: 2_100,
@@ -52,7 +52,7 @@ const STORE_SPANS = [
         failed: true,
         fields: { 'db.query.text': 'select * from "customers" where "id" = $1', 'error.type': '22P02' },
     }),
-    span('COMMIT', { start_us: 7_200, duration_us: 400 }),
+    span('COMMIT', { boundary: 'commit', start_us: 7_200, duration_us: 400 }),
     span('cache forget', { kind: 'cache', target: 'laravel::cache', start_us: 7_900, duration_us: 150 }),
     span('mail OrderPlaced', { kind: 'mail', target: 'laravel::mail', start_us: 8_200, duration_us: 3_400 }),
     span('render', { parent: 6, kind: 'other', target: 'shop::mail', start_us: 8_400, duration_us: 2_600 }),

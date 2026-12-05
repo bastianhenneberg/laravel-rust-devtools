@@ -1,6 +1,7 @@
 import { FilterIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { hinted, KINDS, type TraceKind } from '@/api';
+import { hinted } from '@/api';
+import { KINDS, type TraceKind } from '@/wire';
 import {
     AlertDialog,
     AlertDialogAction,

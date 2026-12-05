@@ -1,6 +1,4 @@
-import type { TraceKind } from './api';
-import type { Boundary } from './analysis';
-import type { Level, SpanKind } from './trace';
+import type { Boundary, Level, SpanKind, TraceKind } from './wire';
 
 /** Every text the panel shows or reads out, in German and English. */
 export interface Texts {

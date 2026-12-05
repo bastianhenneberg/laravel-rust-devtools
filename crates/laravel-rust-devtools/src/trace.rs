@@ -202,6 +202,10 @@ pub(crate) struct SpanRecord {
     /// Where the span stood when the trace ended.
     #[serde(flatten)]
     pub(crate) state: SpanState,
+    /// For a query, whether it begins or ends a transaction or savepoint. A trace written before
+    /// 0.3.4 has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) boundary: Option<Boundary>,
     /// Whether the span ended in an error.
     pub(crate) failed: bool,
     /// The span's fields, such as `db.query.text`.
@@ -346,7 +350,7 @@ impl Trace {
         let mut statements: BTreeMap<&str, usize> = BTreeMap::new();
         for statement in queries
             .iter()
-            .filter(|query| !ends_or_begins_a_transaction(&query.name))
+            .filter(|query| query.boundary.is_none())
             .filter_map(|query| query.fields.get(QUERY_TEXT)?.as_str())
         {
             *statements.entry(statement).or_default() += 1;
@@ -368,13 +372,38 @@ impl Trace {
     }
 }
 
-/// Whether a query's span, which the framework names by its statement's first word, begins or ends
-/// a transaction or savepoint: a statement every transaction runs, not one the application repeats.
-fn ends_or_begins_a_transaction(name: &str) -> bool {
-    let word = name.split_whitespace().next().unwrap_or_default();
-    ["BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT", "RELEASE"]
-        .iter()
-        .any(|boundary| boundary.eq_ignore_ascii_case(word))
+/// Where a transaction or savepoint begins or ends: a statement every transaction runs, not one the
+/// application repeats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Boundary {
+    /// `BEGIN`.
+    Begin,
+    /// `COMMIT`.
+    Commit,
+    /// `ROLLBACK`, also to a savepoint.
+    Rollback,
+    /// `SAVEPOINT`.
+    Savepoint,
+    /// `RELEASE`, of a savepoint.
+    Release,
+}
+
+impl Boundary {
+    /// The boundary a query's span is, by the first word the framework names it with; `None` for any
+    /// other statement.
+    pub(crate) fn of(name: &str) -> Option<Self> {
+        let word = name.split_whitespace().next().unwrap_or_default();
+        [
+            ("BEGIN", Self::Begin),
+            ("COMMIT", Self::Commit),
+            ("ROLLBACK", Self::Rollback),
+            ("SAVEPOINT", Self::Savepoint),
+            ("RELEASE", Self::Release),
+        ]
+        .into_iter()
+        .find_map(|(first, boundary)| first.eq_ignore_ascii_case(word).then_some(boundary))
+    }
 }
 
 /// What a list of traces shows about each, without its spans and log lines.
@@ -527,6 +556,7 @@ mod tests {
                 target: "laravel::db".to_owned(),
                 start: Duration::from_micros(12),
                 state: SpanState::Running,
+                boundary: None,
                 failed: false,
                 fields: Fields::new(),
             }],
@@ -558,6 +588,7 @@ mod tests {
             target: "laravel::db".to_owned(),
             start: Duration::ZERO,
             state: SpanState::Closed(Duration::from_micros(100)),
+            boundary: None,
             failed: false,
             fields: Fields::from([(QUERY_TEXT.to_owned(), text.into())]),
         }
@@ -618,6 +649,22 @@ mod tests {
         assert_eq!(summary.warnings, 3);
     }
 
+    #[test]
+    fn a_query_s_first_word_says_whether_it_begins_or_ends_a_transaction() {
+        for (name, boundary) in [
+            ("BEGIN", Some(Boundary::Begin)),
+            ("commit", Some(Boundary::Commit)),
+            ("ROLLBACK TO SAVEPOINT laravel_cursor", Some(Boundary::Rollback)),
+            ("SAVEPOINT laravel_cursor", Some(Boundary::Savepoint)),
+            ("RELEASE SAVEPOINT laravel_cursor", Some(Boundary::Release)),
+            ("SELECT users", None),
+            ("BEGINNING", None),
+            ("", None),
+        ] {
+            assert_eq!(Boundary::of(name), boundary, "{name:?}");
+        }
+    }
+
     /// A transaction's statements are queries, but beginning and ending one twice is no statement
     /// run more than once: the panel's SQL view counts them the same way.
     #[test]
@@ -625,6 +672,7 @@ mod tests {
         let boundary = |name: &str, text: &str| {
             let mut span = query(text);
             name.clone_into(&mut span.name);
+            span.boundary = Boundary::of(name);
             span
         };
         let mut spans = Vec::new();

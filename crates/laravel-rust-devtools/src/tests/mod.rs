@@ -23,3 +23,5 @@ mod reentrancy;
 mod store_warnings;
 #[cfg(debug_assertions)]
 mod vendored;
+#[cfg(debug_assertions)]
+mod wire;

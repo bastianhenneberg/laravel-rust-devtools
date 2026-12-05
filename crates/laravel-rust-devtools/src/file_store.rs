@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use tokio::runtime::{Handle, RuntimeFlavor};
+
 use crate::store::{Store, StoreError};
 use crate::trace::{Trace, TraceId, TraceSummary};
 
@@ -41,7 +43,8 @@ const TEMPORARY: &str = ".tmp";
 /// The files are written on a thread of their own. Requests, jobs, workflows and ticks hand their
 /// trace over and never wait: they run inside a server or a queue worker, which goes on. A console
 /// command or a task run by `schedule:run` ends its process, so it waits up to two seconds for its
-/// trace to be written once it is handed over. That happens when the work's span closes, which a
+/// trace to be written once it is handed over; on a multi-threaded runtime, the thread's other tasks
+/// run on meanwhile. That happens when the work's span closes, which a
 /// database library can delay until after the work has returned: sqlx's SQLite worker thread lets go
 /// of a query's span only after the query's caller has moved on. A process that ends right after its
 /// work may then, rarely, lose that work's trace. When more traces wait than the writer can keep up
@@ -213,6 +216,18 @@ impl FileStore {
         }
     }
 
+    /// [`flush`](Self::flush), without holding up the runtime's other work: `schedule:run` runs its
+    /// tasks side by side on the multi-threaded runtime `Application::run` starts, which hands this
+    /// thread's other tasks to another thread while it waits. A current-thread runtime, as the
+    /// application's tests run on, has no other thread to hand them to, and neither has code outside
+    /// any runtime: there it waits in place.
+    fn flush_beside_the_runtime(&self) {
+        match Handle::try_current().map(|runtime| runtime.runtime_flavor()) {
+            Ok(RuntimeFlavor::MultiThread) => tokio::task::block_in_place(|| self.flush()),
+            _ => self.flush(),
+        }
+    }
+
     fn ids(&self) -> Result<Vec<TraceId>, StoreError> {
         let oldest = oldest_kept(self.settings.max_age);
         let mut ids: Vec<TraceId> = files(&self.settings.directory)?
@@ -239,7 +254,7 @@ impl Store for FileStore {
         // Counted before it is sent, so the writer never counts it down first.
         self.waiting.fetch_add(1, Ordering::Relaxed);
         match writer.try_send(Message::Write(Box::new(trace))) {
-            Ok(()) if wait => self.flush(),
+            Ok(()) if wait => self.flush_beside_the_runtime(),
             Ok(()) => {}
             Err(error) => {
                 self.waiting.fetch_sub(1, Ordering::Relaxed);
@@ -774,6 +789,66 @@ mod tests {
         drop(store);
     }
 
+    /// `schedule:run` runs its tasks side by side: one waiting for its trace leaves the others
+    /// running, even on a runtime with one worker thread.
+    #[test]
+    fn a_scheduled_task_waiting_for_its_trace_holds_up_no_other_task() {
+        let directory = directory("beside");
+        let store = FileStore::new(&*directory);
+        // Enough for the writer to be busy for a while.
+        for n in 1..=16 {
+            let mut request = trace(id(Duration::ZERO, n), "GET /");
+            request.kind = TraceKind::Request;
+            request.fields.insert("body".to_owned(), "x".repeat(256 * 1024).into());
+            store.put(request);
+        }
+        let store = Arc::new(store);
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .build()
+            .unwrap();
+
+        let ran_meanwhile = runtime.block_on(async {
+            let other_ran = Arc::new(AtomicBool::new(false));
+            let waiting = {
+                let other_ran = Arc::clone(&other_ran);
+                tokio::spawn(async move {
+                    // Queued on this worker, which only another thread can run while it waits.
+                    let other = tokio::spawn({
+                        let other_ran = Arc::clone(&other_ran);
+                        async move { other_ran.store(true, Ordering::SeqCst) }
+                    });
+                    let mut task = trace(id(Duration::ZERO, 33), "prune");
+                    task.kind = TraceKind::ScheduledTask;
+                    store.put(task);
+                    let ran = other_ran.load(Ordering::SeqCst);
+                    other.await.unwrap();
+                    ran
+                })
+            };
+            waiting.await.unwrap()
+        });
+
+        assert!(ran_meanwhile, "the other task waited for the trace");
+    }
+
+    /// On a current-thread runtime, as an application's tests run on, a scheduled task still waits
+    /// for its trace, in place.
+    #[test]
+    fn a_scheduled_task_on_a_current_thread_runtime_waits_in_place() {
+        let directory = directory("in-place");
+        let store = FileStore::new(&*directory);
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let mut task = trace(id(Duration::ZERO, 33), "prune");
+        task.kind = TraceKind::ScheduledTask;
+        let summary = format!("{}.summary.json", task.id);
+
+        runtime.block_on(async { store.put(task) });
+
+        assert!(file_names(&directory).contains(&summary));
+        drop(store);
+    }
+
     #[test]
     fn work_in_a_server_or_a_worker_never_waits_for_the_writer() {
         let directory = directory("no-wait");
@@ -868,6 +943,7 @@ mod tests {
                 target: "app".to_owned(),
                 start: at,
                 state: SpanState::Closed(Duration::ZERO),
+                boundary: None,
                 failed: false,
                 fields: Fields::from([("text".to_owned(), "x".repeat(100).into())]),
             });
@@ -922,6 +998,7 @@ mod tests {
             target: "app".to_owned(),
             start: Duration::from_millis(1),
             state: SpanState::Closed(Duration::ZERO),
+            boundary: None,
             failed: false,
             fields: Fields::from([("text".to_owned(), "x".repeat(1024).into())]),
         };
@@ -1146,6 +1223,7 @@ mod tests {
                     } else {
                         SpanState::Running
                     },
+                    boundary: None,
                     failed: false,
                     fields: self.fields(),
                 });
@@ -1239,6 +1317,7 @@ mod tests {
             target: "app".to_owned(),
             start: Duration::from_millis(1 + n),
             state: SpanState::Closed(Duration::ZERO),
+            boundary: None,
             failed: false,
             fields: Fields::new(),
         };

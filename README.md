@@ -188,6 +188,8 @@ Everywhere else the provider adds nothing: not in the application's tests, and n
 without debug assertions, such as `cargo build --release` by default, which contains none of the
 developer tools: no recording, no routes, no toolbar, no script. Only `DevtoolsConfig` stays, with
 the names of its settings, so that an application that sets them in `src/app.rs` builds either way.
+Such a build starts even with `DEVTOOLS_ENABLED=true` or `DEVTOOLS_KEY` set, and logs a warning for
+each: they are ignored, and the warning says where to remove them.
 What decides is `debug-assertions`, not the profile's name: a profile that turns them on, release or
 not, compiles the developer tools in, and then only `APP_ENV=local` keeps them off.
 
@@ -328,9 +330,9 @@ page of its own. An application that builds its own view of the history reads it
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `DEVTOOLS_ENABLED` | unset | `false` turns the developer tools off. `true` asks for them: a build with debug assertions that runs with any `APP_ENV` other than `local`, except in its tests, then refuses to start. A build without them has nothing to start, and ignores it. |
+| `DEVTOOLS_ENABLED` | unset | `false` turns the developer tools off. `true` asks for them: a build with debug assertions that runs with any `APP_ENV` other than `local`, except in its tests, then refuses to start. A build without them has nothing to start: it ignores the setting and logs a warning. Any value but a yes or a no stops the application. |
 | `DEVTOOLS_ERROR_TEXT` | `false` | Records what errors say, which may quote a value. Everyone who can read the traces sees those texts, as the developer tools' API at `/_devtools/api` gives them. |
-| `DEVTOOLS_KEY` | unset | The key that lets in a browser on another machine, 32 to 72 bytes; `openssl rand -hex 24` makes one. A build with debug assertions doesn't start with a shorter or longer one. Unset, there is no login page. |
+| `DEVTOOLS_KEY` | unset | The key that lets in a browser on another machine, 32 to 72 bytes; `openssl rand -hex 24` makes one. A build with debug assertions doesn't start with a shorter or longer one. Unset, there is no login page. A build without debug assertions ignores the key and logs a warning that it is set: it belongs in no environment such a build runs in. |
 | `DEVTOOLS_LOCAL` | `true` | `false` stops letting in a browser on the application's own machine without the key. |
 
 ## Limitations

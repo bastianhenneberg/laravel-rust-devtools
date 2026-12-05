@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.4.0 – 2026-12-05
+
+### Changed
+
+- `DevtoolsConfig::enabled` is an `Enabled`: `Auto` while `DEVTOOLS_ENABLED` is unset, `Off` for
+  `false` and `Required` for `true`, instead of an `Option<bool>` whose `None`, `Some(false)` and
+  `Some(true)` said the same. `DEVTOOLS_ENABLED` reads as before.
+- `DevtoolsConfig::key` is an `Option<DevtoolsKey>` instead of an `Option<String>`. The key shows
+  as `[masked]` in debug output and has no `Display`, so it can't reach a log line; an application
+  that sets it in `src/app.rs` writes `DevtoolsKey::new(key)`. A build without debug assertions
+  doesn't keep it.
+- A build without debug assertions logs a warning when it starts with `DEVTOOLS_ENABLED=true` or
+  `DEVTOOLS_KEY` set: it has no developer tools, ignores both and starts, and the warning says to
+  remove them from that environment. Before, it ignored them without a word.
+
+### Upgrading from 0.3
+
+- An application that reads `enabled` compares with `Enabled::Required` or `Enabled::Off` instead
+  of `Some(true)` or `Some(false)`, and one that sets `key` writes `Some(DevtoolsKey::new(key))`.
+  One that only sets the variables changes nothing.
+
 ## 0.3.4 – 2026-12-05
 
 ### Fixed

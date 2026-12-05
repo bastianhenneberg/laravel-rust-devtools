@@ -1,7 +1,7 @@
 //! The service provider that turns the developer tools on in an application.
 
 use std::fmt;
-#[cfg(debug_assertions)]
+use std::str::FromStr;
 use std::sync::Arc;
 
 use laravel::config::{Config, Env, Section};
@@ -25,13 +25,9 @@ use crate::gate::Gate;
 #[derive(Clone, Section)]
 #[non_exhaustive]
 pub struct DevtoolsConfig {
-    /// `DEVTOOLS_ENABLED`: `false` turns the developer tools off where they would run. Unset, they
-    /// run in a build with debug assertions with `APP_ENV=local`. `true` asks for them: such a
-    /// build that runs anywhere else, except in the application's tests, then refuses to start
-    /// rather than run without them unnoticed. A build without debug assertions has none of the
-    /// developer tools and ignores it.
+    /// `DEVTOOLS_ENABLED`: whether the developer tools run where they may, as [`Enabled`] says.
     #[env("DEVTOOLS_ENABLED")]
-    pub enabled: Option<bool>,
+    pub enabled: Enabled,
     /// `DEVTOOLS_ERROR_TEXT`: whether traces record what an error says, which may quote a value.
     /// Off by default: a trace then keeps an error's kind, where it was raised and when, and records
     /// its text as `[masked]`, in a reported error, a job that will be retried and every field
@@ -43,10 +39,11 @@ pub struct DevtoolsConfig {
     /// application's own machine, such as a browser behind a proxy. They enter it once at
     /// `/_devtools/login`, and a cookie signed with `APP_KEY` lets them in for 12 hours, which the
     /// application checks itself; a new key shuts out every cookie made with the old one. Between
-    /// 32 and 72 bytes: the application doesn't start with a shorter or longer one. Unset, only the
-    /// machine itself gets in.
+    /// 32 and 72 bytes: a build with debug assertions doesn't start with a shorter or longer one.
+    /// Unset, only the machine itself gets in. A build without debug assertions has none of the
+    /// developer tools, ignores the key and logs a warning that it is set.
     #[env("DEVTOOLS_KEY")]
-    pub key: Option<String>,
+    pub key: Option<DevtoolsKey>,
     /// `DEVTOOLS_LOCAL`: whether a browser on the application's own machine gets in without the
     /// key. On by default; turn it off where a proxy or tunnel on the same machine forwards to the
     /// application, such as nginx with `proxy_pass http://127.0.0.1:8000`: its requests look
@@ -55,13 +52,108 @@ pub struct DevtoolsConfig {
     pub local: bool,
 }
 
-/// The key stays out of logs and error messages.
+/// `DEVTOOLS_ENABLED`, read as `true` or `false`, or the framework's other ways to write them,
+/// such as `1` or `off`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Enabled {
+    /// Unset: the developer tools run in a build with debug assertions with `APP_ENV=local`.
+    #[default]
+    Auto,
+    /// `false`: they don't run, wherever they would.
+    Off,
+    /// `true`: they must run. A build with debug assertions that runs with any `APP_ENV` but
+    /// `local` then refuses to start rather than run without them unnoticed, except in the
+    /// application's tests. A build without debug assertions has none of the developer tools: it
+    /// starts without them and logs a warning that they were asked for.
+    Required,
+}
+
+impl FromStr for Enabled {
+    type Err = ParseEnabledError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "true" => Ok(Self::Required),
+            "false" => Ok(Self::Off),
+            _ => Err(ParseEnabledError),
+        }
+    }
+}
+
+/// `DEVTOOLS_ENABLED` is neither `true` nor `false`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ParseEnabledError;
+
+impl fmt::Display for ParseEnabledError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("expected `true` or `false`, or leave it unset")
+    }
+}
+
+impl std::error::Error for ParseEnabledError {}
+
+/// `DEVTOOLS_KEY`, the key that opens the developer tools to a browser on another machine.
+///
+/// It shows as `[masked]` in debug output and has no `Display`, so it stays out of logs and error
+/// messages. A build without debug assertions has no developer tools, and drops the key.
+///
+/// ```
+/// use laravel_rust_devtools::{DevtoolsConfig, DevtoolsKey};
+///
+/// laravel::Application::configure().with_config(|config, _| {
+///     config.section_mut::<DevtoolsConfig>().key = Some(DevtoolsKey::new("a key from a secret store"));
+/// });
+/// ```
+#[derive(Clone)]
+pub struct DevtoolsKey {
+    #[cfg(debug_assertions)]
+    key: Arc<str>,
+}
+
+impl DevtoolsKey {
+    /// The key `key`.
+    pub fn new(key: impl Into<Arc<str>>) -> Self {
+        #[cfg(debug_assertions)]
+        {
+            Self { key: key.into() }
+        }
+        #[cfg(not(debug_assertions))]
+        {
+            drop(key);
+            Self {}
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn expose(&self) -> &str {
+        &self.key
+    }
+}
+
+/// Any text is a key: its length is checked where the developer tools run, when the application
+/// boots, so that a build without them never refuses to start for it.
+impl FromStr for DevtoolsKey {
+    type Err = std::convert::Infallible;
+
+    fn from_str(key: &str) -> Result<Self, Self::Err> {
+        Ok(Self::new(key))
+    }
+}
+
+impl fmt::Debug for DevtoolsKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("DevtoolsKey([masked])")
+    }
+}
+
 impl fmt::Debug for DevtoolsConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("DevtoolsConfig")
             .field("enabled", &self.enabled)
             .field("error_text", &self.error_text)
-            .field("key", &self.key.as_ref().map(|_| "[masked]"))
+            .field("key", &self.key)
             .field("local", &self.local)
             .finish()
     }
@@ -288,6 +380,31 @@ impl ServiceProvider for DevtoolsServiceProvider {
     fn boot(&self, app: &laravel::container::Container) -> impl Future<Output = laravel::Result<()>> + Send {
         std::future::ready(debug::boot(app.config()))
     }
+
+    #[cfg(not(debug_assertions))]
+    fn boot(&self, app: &laravel::container::Container) -> impl Future<Output = laravel::Result<()>> + Send {
+        warn_of_what_this_build_ignores(app.config().section::<DevtoolsConfig>());
+        std::future::ready(Ok(()))
+    }
+}
+
+/// A build without debug assertions has no developer tools to start. What asks for them is
+/// ignored, and the log says so, since it may be meant for another build or leak where it doesn't
+/// belong.
+#[cfg(not(debug_assertions))]
+fn warn_of_what_this_build_ignores(section: &DevtoolsConfig) {
+    if section.enabled == Enabled::Required {
+        tracing::warn!(
+            "DEVTOOLS_ENABLED=true is ignored: this build has no developer tools, as it was built \
+             without debug assertions. Remove DEVTOOLS_ENABLED from this environment."
+        );
+    }
+    if section.key.is_some() {
+        tracing::warn!(
+            "DEVTOOLS_KEY is ignored: this build has no developer tools, as it was built without \
+             debug assertions. Remove the key from this environment."
+        );
+    }
 }
 
 /// What the provider does in a build with debug assertions; a build without them has none of it.
@@ -299,7 +416,7 @@ mod debug {
     use laravel::config::app::Environment;
     use laravel::container::Registrar;
 
-    use super::{Arc, DevtoolsConfig};
+    use super::{Arc, DevtoolsConfig, DevtoolsKey, Enabled};
     use crate::collector::Collector;
     use crate::file_store::FileStore;
     use crate::gate::Gate;
@@ -319,7 +436,7 @@ mod debug {
         let collector = Collector::shared(Arc::clone(&store) as Arc<dyn Store>)
             .with_error_text(section.error_text)
             .with_crates(crates.iter().cloned());
-        let access = Access::new(section.key.as_deref(), section.local, gate);
+        let access = Access::new(section.key.clone(), section.local, gate);
 
         crate::http::register(app, store, collector.key(), access);
         app.logging().layer(collector);
@@ -328,11 +445,11 @@ mod debug {
     pub(super) fn boot(config: &Config) -> laravel::Result<()> {
         let environment = &config.app.env;
         let section = config.section::<DevtoolsConfig>();
-        let asked = section.enabled == Some(true);
-        if asked && !matches!(environment, Environment::Local | Environment::Testing) {
+        let required = section.enabled == Enabled::Required;
+        if required && !matches!(environment, Environment::Local | Environment::Testing) {
             return Err(EnabledOutsideLocal(environment.clone()).into());
         }
-        let key = section.key.as_deref();
+        let key = section.key.as_ref().map(DevtoolsKey::expose);
         if runs(config) && key.is_some_and(|key| !KEY_LENGTH.contains(&key.len())) {
             return Err(KeyLength.into());
         }
@@ -342,20 +459,20 @@ mod debug {
 
     /// Whether the developer tools run: with `APP_ENV=local`, unless turned off.
     pub(super) fn runs(config: &Config) -> bool {
-        config.app.env.is_local() && enabled(config) != Some(false)
+        config.app.env.is_local() && enabled(config) != Enabled::Off
     }
 
     /// Whether the application's tests ask for the developer tools, which don't run there.
     pub(super) fn asked_in_tests(config: &Config) -> bool {
-        config.app.env == Environment::Testing && enabled(config) == Some(true)
+        config.app.env == Environment::Testing && enabled(config) == Enabled::Required
     }
 
     /// `DEVTOOLS_ENABLED`. Without the provider, the configuration has no section of theirs, and
     /// that counts as turned off.
-    fn enabled(config: &Config) -> Option<bool> {
+    fn enabled(config: &Config) -> Enabled {
         config
             .get::<DevtoolsConfig>()
-            .map_or(Some(false), |section| section.enabled)
+            .map_or(Enabled::Off, |section| section.enabled)
     }
 
     /// `DEVTOOLS_ENABLED=true` in an environment other than `local`, named here.

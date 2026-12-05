@@ -12,7 +12,7 @@ use std::path::Path;
 
 use laravel::queue::{Queueable, job};
 use laravel::testing::prelude::*;
-use laravel_rust_devtools::DevtoolsServiceProvider;
+use laravel_rust_devtools::{DevtoolsConfig, DevtoolsServiceProvider, Enabled};
 use serde_json::Value;
 
 use crate::harness::{Root, alone};
@@ -285,6 +285,58 @@ fn an_application_without_them_may_ask_whether_they_run() {
     }
 }
 
+/// `DEVTOOLS_ENABLED` is a yes or a no, written any way the framework reads one; unset, the rules
+/// decide. Anything else stops the application, in a release build too: a typo would turn the
+/// developer tools on or off unnoticed.
+#[test]
+fn devtools_enabled_is_a_yes_a_no_or_unset() {
+    for (value, expected) in [
+        (None, Some(Enabled::Auto)),
+        (Some("true"), Some(Enabled::Required)),
+        (Some("yes"), Some(Enabled::Required)),
+        (Some("1"), Some(Enabled::Required)),
+        (Some("false"), Some(Enabled::Off)),
+        (Some("off"), Some(Enabled::Off)),
+        (Some("maybe"), None),
+    ] {
+        let envs: &[(&str, &str)] = match value {
+            Some(value) => &[("DEVTOOLS_ENABLED", value)],
+            None => &[],
+        };
+        let created = crate::harness::configure()
+            .with_envs(envs.iter().copied())
+            .with_providers(|providers| {
+                providers.add(DevtoolsServiceProvider::new());
+            })
+            .try_create();
+
+        match (created, expected) {
+            (Ok(app), Some(expected)) => {
+                assert_eq!(app.config().section::<DevtoolsConfig>().enabled, expected, "{value:?}");
+            }
+            (Err(error), None) => {
+                let message = error.to_string();
+                assert!(message.contains("`DEVTOOLS_ENABLED` is set to `maybe`"), "{message}");
+                assert!(message.contains("expected `true` or `false`"), "{message}");
+            }
+            (created, _) => panic!("{value:?}: {:?}", created.err().map(|error| error.to_string())),
+        }
+    }
+}
+
+/// The key never shows in the configuration's debug output, in any build.
+#[test]
+fn the_key_stays_out_of_debug_output() {
+    let key = "a-key-of-thirty-two-or-more-bytes-0123";
+    let root = root("masked");
+    let app = create(&root, &[("DEVTOOLS_KEY", key)]);
+
+    let shown = format!("{:?}", app.config().section::<DevtoolsConfig>());
+
+    assert!(!shown.contains(key), "{shown}");
+    assert!(shown.contains("key: Some(DevtoolsKey([masked]))"), "{shown}");
+}
+
 /// The launcher, the panel's script and its styles are compiled into a debug build, and a release
 /// build has none of them: the test's own executable, built either way, holds their bytes or doesn't.
 #[test]
@@ -313,9 +365,43 @@ impl laravel_rust_devtools::DevtoolsGate for Everyone {
     }
 }
 
+/// What a test runs logs at `WARN`, on this thread, by message.
+#[cfg(not(debug_assertions))]
+#[derive(Clone, Default)]
+struct Warnings(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+#[cfg(not(debug_assertions))]
+impl Warnings {
+    fn of<T>(&self, work: impl FnOnce() -> T) -> T {
+        use tracing_subscriber::layer::SubscriberExt as _;
+
+        let subscriber = tracing_subscriber::registry().with(self.clone());
+        tracing::subscriber::with_default(subscriber, work)
+    }
+
+    fn logged(&self) -> Vec<String> {
+        std::mem::take(&mut self.0.lock().unwrap())
+    }
+}
+
+#[cfg(not(debug_assertions))]
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Warnings {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        if *event.metadata().level() == tracing::Level::WARN {
+            let mut message = String::new();
+            event.record(&mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
+                if field.name() == "message" {
+                    message = format!("{value:?}");
+                }
+            });
+            self.0.lock().unwrap().push(message);
+        }
+    }
+}
+
 /// A release build has nothing of the developer tools: not with `APP_ENV=local`, not for whom an
-/// admitting gate lets in, and nothing to refuse when asked for them elsewhere. `cargo test
-/// --release` runs it.
+/// admitting gate lets in, and nothing to refuse when asked for them elsewhere. What asks for them
+/// is ignored, and the log says so. `cargo test --release` runs it.
 #[cfg(not(debug_assertions))]
 #[test]
 fn a_release_build_has_none_of_them() {
@@ -334,24 +420,38 @@ fn a_release_build_has_none_of_them() {
         &[("APP_ENV", "local"), ("DEVTOOLS_LOCAL", "false")],
         DevtoolsServiceProvider::new().with_admitting_gate(Everyone),
     );
-    tokio::runtime::Builder::new_current_thread()
+    let warnings = Warnings::default();
+    let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .unwrap()
-        .block_on(async {
-            app.boot().await.unwrap();
-            // No routes, no headers, and a key too short to start a debug build is never looked at.
-            local.boot().await.unwrap();
-            local.get("/_devtools/api/traces").await.assert_not_found();
-            local.get("/_devtools/login").await.assert_not_found();
-            local.get("/_devtools").await.assert_not_found();
-            local.get("/_devtools/panel.js").await.assert_not_found();
-            local.get("/orders").await.assert_header_missing("x-devtools-trace");
-            admitted.boot().await.unwrap();
-            admitted.get("/_devtools/api/traces").await.assert_not_found();
-            admitted.get("/_devtools").await.assert_not_found();
-            admitted.get("/orders").await.assert_header_missing("x-devtools-trace");
-        });
+        .unwrap();
+    warnings.of(|| runtime.block_on(app.boot())).unwrap();
+    let logged = warnings.logged();
+    assert!(
+        matches!(&*logged, [one] if one.starts_with("DEVTOOLS_ENABLED=true is ignored")),
+        "{logged:?}"
+    );
+    // A key too short to start a debug build is never looked at, but its being set is logged.
+    warnings.of(|| runtime.block_on(local.boot())).unwrap();
+    let logged = warnings.logged();
+    assert!(
+        matches!(&*logged, [one] if one.starts_with("DEVTOOLS_KEY is ignored")),
+        "{logged:?}"
+    );
+    warnings.of(|| runtime.block_on(admitted.boot())).unwrap();
+    assert_eq!(warnings.logged(), Vec::<String>::new());
+
+    runtime.block_on(async {
+        // No routes and no headers.
+        local.get("/_devtools/api/traces").await.assert_not_found();
+        local.get("/_devtools/login").await.assert_not_found();
+        local.get("/_devtools").await.assert_not_found();
+        local.get("/_devtools/panel.js").await.assert_not_found();
+        local.get("/orders").await.assert_header_missing("x-devtools-trace");
+        admitted.get("/_devtools/api/traces").await.assert_not_found();
+        admitted.get("/_devtools").await.assert_not_found();
+        admitted.get("/orders").await.assert_header_missing("x-devtools-trace");
+    });
 }
 
 fn test_application() -> Application {

@@ -47,4 +47,4 @@ mod tests;
 mod trace;
 
 pub use gate::DevtoolsGate;
-pub use provider::{DevtoolsConfig, DevtoolsServiceProvider};
+pub use provider::{DevtoolsConfig, DevtoolsKey, DevtoolsServiceProvider, Enabled, ParseEnabledError};

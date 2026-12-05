@@ -2,7 +2,6 @@
 //! and of those whom the application's gate lets in; or whom its admitting gate lets in.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::sync::Arc;
 
 use axum::extract::ConnectInfo;
 use hmac::{Hmac, KeyInit, Mac};
@@ -11,6 +10,7 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
 use crate::gate::{AnyGate, Gate};
+use crate::provider::DevtoolsKey;
 
 /// The cookie that says someone entered the key: when, and a signature over that time and the key
 /// with the application's `APP_KEY`. The `web` group's `EncryptCookies` encrypts it as well.
@@ -41,18 +41,14 @@ const PROXY_HEADERS: [&str; 13] = [
 /// The rules, as the application's configuration sets them.
 #[derive(Clone)]
 pub(crate) struct Access {
-    pub(crate) key: Option<Arc<str>>,
+    pub(crate) key: Option<DevtoolsKey>,
     local: bool,
     gate: Option<Gate>,
 }
 
 impl Access {
-    pub(crate) fn new(key: Option<&str>, local: bool, gate: Option<Gate>) -> Self {
-        Self {
-            key: key.map(Arc::from),
-            local,
-            gate,
-        }
+    pub(crate) fn new(key: Option<DevtoolsKey>, local: bool, gate: Option<Gate>) -> Self {
+        Self { key, local, gate }
     }
 
     /// Whether `request` may see the developer tools. A gate that fails says no.
@@ -141,7 +137,7 @@ impl Access {
         let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(app_key)?;
         mac.update(issued.as_bytes());
         mac.update(b".");
-        mac.update(self.key.as_deref().unwrap_or_default().as_bytes());
+        mac.update(self.key.as_ref().map_or("", DevtoolsKey::expose).as_bytes());
         Ok(mac)
     }
 
@@ -150,8 +146,8 @@ impl Access {
     /// a key, nothing is.
     pub(crate) fn is_key(&self, given: &str) -> bool {
         self.key
-            .as_deref()
-            .is_some_and(|key| bool::from(Sha256::digest(key).ct_eq(&Sha256::digest(given))))
+            .as_ref()
+            .is_some_and(|key| bool::from(Sha256::digest(key.expose()).ct_eq(&Sha256::digest(given))))
     }
 }
 
@@ -285,7 +281,7 @@ mod tests {
     #[test]
     fn a_cookie_holds_a_signature_not_the_key() {
         let key = "k".repeat(32);
-        let access = Access::new(Some(key.as_str()), true, None);
+        let access = Access::new(Some(DevtoolsKey::new(key.as_str())), true, None);
         let app_key = [7; 32];
         let issued = "1700000000";
         let signature = hex::encode(access.mac(&app_key, issued).unwrap().finalize().into_bytes());
@@ -295,7 +291,7 @@ mod tests {
         assert!(access.is_signed(&app_key, issued, &signature));
         assert!(!access.is_signed(&[8; 32], issued, &signature));
         assert!(!access.is_signed(&app_key, "1700000001", &signature));
-        let other = Access::new(Some("j".repeat(32).as_str()), true, None);
+        let other = Access::new(Some(DevtoolsKey::new("j".repeat(32))), true, None);
         assert!(!other.is_signed(&app_key, issued, &signature));
         assert!(!Access::new(None, true, None).is_signed(&app_key, issued, &signature));
         for broken in [&signature[..63], &signature[..62], "zz", ""] {
@@ -305,7 +301,7 @@ mod tests {
 
     #[test]
     fn only_the_key_itself_is_the_key() {
-        let access = Access::new(Some("k".repeat(32).as_str()), true, None);
+        let access = Access::new(Some(DevtoolsKey::new("k".repeat(32))), true, None);
 
         assert!(access.is_key(&"k".repeat(32)));
         assert!(!access.is_key(&"k".repeat(31)));

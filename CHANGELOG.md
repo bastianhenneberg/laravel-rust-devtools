@@ -15,15 +15,19 @@ All notable changes to this project are documented here. The format follows
   as `[masked]` in debug output and has no `Display`, so it can't reach a log line; an application
   that sets it in `src/app.rs` writes `DevtoolsKey::new(key)`. A build without debug assertions
   doesn't keep it.
-- A build without debug assertions logs a warning when it starts with `DEVTOOLS_ENABLED=true` or
-  `DEVTOOLS_KEY` set: it has no developer tools, ignores both and starts, and the warning says to
-  remove them from that environment. Before, it ignored them without a word.
+- A build without debug assertions logs a warning each time it starts with `DEVTOOLS_ENABLED=true`
+  or `DEVTOOLS_KEY` set, for every console command too: it has no developer tools, ignores both and
+  starts, and the warning says to remove them from that environment. Before, it ignored them
+  without a word.
 
 ### Upgrading from 0.3
 
 - An application that reads `enabled` compares with `Enabled::Required` or `Enabled::Off` instead
   of `Some(true)` or `Some(false)`, and one that sets `key` writes `Some(DevtoolsKey::new(key))`.
   One that only sets the variables changes nothing.
+- The key can't be read back: `DevtoolsKey` gives it to no one but the developer tools, and has no
+  `PartialEq`, `Eq`, `Hash` or `Default`. Code that read `config.key` or compared it with a string
+  keeps the key where it came from instead, such as its own setting or the environment.
 
 ## 0.3.4 – 2026-12-05
 

@@ -189,7 +189,8 @@ without debug assertions, such as `cargo build --release` by default, which cont
 developer tools: no recording, no routes, no toolbar, no script. Only `DevtoolsConfig` stays, with
 the names of its settings, so that an application that sets them in `src/app.rs` builds either way.
 Such a build starts even with `DEVTOOLS_ENABLED=true` or `DEVTOOLS_KEY` set, and logs a warning for
-each: they are ignored, and the warning says where to remove them.
+each each time the application starts, so for every console command too, such as `schedule:run`
+every minute: they are ignored, and the warning says where to remove them.
 What decides is `debug-assertions`, not the profile's name: a profile that turns them on, release or
 not, compiles the developer tools in, and then only `APP_ENV=local` keeps them off.
 

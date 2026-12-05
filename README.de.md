@@ -198,7 +198,10 @@ Konsolenbefehl, jeden Job und jede geplante Aufgabe auf.
 Build ohne Debug-Assertions, wie ihn `cargo build --release` standardmäßig baut, der nichts von den
 DevTools enthält: keine Aufzeichnung, keine Routen, keine Leiste, kein Skript. Nur `DevtoolsConfig`
 bleibt, mit den Namen ihrer Einstellungen, damit eine Anwendung, die sie in `src/app.rs` setzt, in
-beiden Builds baut. Es entscheidet `debug-assertions`, nicht der Name des Profils: Ein Profil, das sie
+beiden Builds baut. Ein solcher Build startet auch mit `DEVTOOLS_ENABLED=true` oder gesetztem
+`DEVTOOLS_KEY` und schreibt für jede eine Warnung ins Log, bei jedem Start der Anwendung, also auch
+bei jedem Konsolenbefehl wie `schedule:run` jede Minute: Sie werden übergangen, und die Warnung sagt,
+wo sie zu entfernen sind. Es entscheidet `debug-assertions`, nicht der Name des Profils: Ein Profil, das sie
 einschaltet, ob Release oder nicht, kompiliert die DevTools ein. Dann hält sie nur noch
 `APP_ENV=local` aus.
 
@@ -342,9 +345,9 @@ unter `/_devtools/api/traces`.
 
 | Variable | Standard | Wirkung |
 | --- | --- | --- |
-| `DEVTOOLS_ENABLED` | nicht gesetzt | `false` schaltet die DevTools ab. `true` verlangt sie: Läuft ein Build mit Debug-Assertions dann mit einem anderen `APP_ENV` als `local`, startet er nicht; die Tests der Anwendung sind ausgenommen. Ein Build ohne sie enthält nichts, das starten könnte, und übergeht die Variable. |
+| `DEVTOOLS_ENABLED` | nicht gesetzt | `false` schaltet die DevTools ab. `true` verlangt sie: Läuft ein Build mit Debug-Assertions dann mit einem anderen `APP_ENV` als `local`, startet er nicht; die Tests der Anwendung sind ausgenommen. Ein Build ohne sie enthält nichts, das starten könnte: Er übergeht die Variable und schreibt eine Warnung ins Log. Jeder andere Wert als ein Ja oder ein Nein hält die Anwendung an. |
 | `DEVTOOLS_ERROR_TEXT` | `false` | Zeichnet auf, was Fehler sagen; das kann Werte zitieren. Diese Texte sieht jeder, der die Traces lesen kann, so wie die API der DevTools unter `/_devtools/api` sie ausgibt. |
-| `DEVTOOLS_KEY` | nicht gesetzt | Der Schlüssel, der einen Browser auf einem anderen Rechner hineinlässt, 32 bis 72 Bytes; `openssl rand -hex 24` erzeugt einen. Ein Build mit Debug-Assertions startet mit einem kürzeren oder längeren nicht. Ohne ihn gibt es keine Login-Seite. |
+| `DEVTOOLS_KEY` | nicht gesetzt | Der Schlüssel, der einen Browser auf einem anderen Rechner hineinlässt, 32 bis 72 Bytes; `openssl rand -hex 24` erzeugt einen. Ein Build mit Debug-Assertions startet mit einem kürzeren oder längeren nicht. Ohne ihn gibt es keine Login-Seite. Ein Build ohne Debug-Assertions übergeht den Schlüssel und warnt im Log, dass er gesetzt ist: Er gehört in keine Umgebung, in der ein solcher Build läuft. |
 | `DEVTOOLS_LOCAL` | `true` | `false` lässt auch einen Browser auf dem Rechner der Anwendung nur noch mit dem Schlüssel hinein. |
 
 ## Grenzen

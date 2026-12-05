@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.3.4 – 2026-12-05
+
+### Fixed
+
+- On a phone, the pill no longer lies across the window when the browser keeps it on the upper or
+  lower edge, from a wider window or from a version before 0.3.1: there it covered the bar and the
+  buttons a page ends with. In a window narrower than 768 pixels it shows on the right edge instead,
+  and dragged, it lands on the left or the right one. The edge the browser keeps stays, and counts
+  again once the window is wide.
+- A console command or a task run by `schedule:run` that waits for its trace no longer holds up the
+  other tasks of its thread: on the multi-threaded runtime `Application::run` starts, they move to
+  another thread while it waits. `schedule:run` runs its tasks side by side, and the wait took up to
+  300 ms. On a current-thread runtime, as an application's tests run on, it still waits in place.
+
+### Changed
+
+- A query span in a trace says whether it begins or ends a transaction or a savepoint, in its new
+  `boundary` field; the panel reads it instead of working it out again. In a trace written before,
+  which has none, the panel's SQL view counts `BEGIN` and `COMMIT` among the statements; the
+  history's counts, written with the trace, stay as they were.
+- The login page takes its CSRF field from laravel-rust, and the access cookie's signature is
+  checked with the HMAC's own constant-time comparison. Nothing changes for the application.
+
 ## 0.3.3 – 2026-12-05
 
 ### Fixed

@@ -464,23 +464,25 @@ where
 
     fn on_record(&self, id: &Id, values: &Record<'_>, ctx: Context<'_, S>) {
         let Some(span) = ctx.span(id) else { return };
-        let extensions = span.extensions();
-        match extensions.get::<Places>().and_then(|places| places.get(self.id)) {
-            Some(Place::Root(trace)) => values.record(&mut Recorder::new(
-                &mut lock(trace).fields,
-                self.limits,
-                self.masked(""),
-            )),
-            Some(Place::Span { trace, index }) => {
-                if let Some(open) = lock(trace).spans.get_mut(*index) {
-                    values.record(&mut Recorder::new(
-                        &mut open.record.fields,
-                        self.limits,
-                        self.masked(""),
-                    ));
+        let (trace, index) = match span.extensions().get::<Places>().and_then(|places| places.get(self.id)) {
+            Some(Place::Root(trace)) => (Arc::clone(trace), None),
+            Some(Place::Span { trace, index }) => (Arc::clone(trace), Some(*index)),
+            Some(Place::Hidden { .. } | Place::Untraced) | None => return,
+        };
+
+        // A value's `Debug` is the application's code and may write a line into this same trace:
+        // the fields are recorded before the trace is locked, as in `on_event`.
+        let mut fields = Fields::new();
+        values.record(&mut Recorder::new(&mut fields, self.limits, self.masked("")));
+
+        let mut building = lock(&trace);
+        match index {
+            None => building.fields.extend(fields),
+            Some(index) => {
+                if let Some(open) = building.spans.get_mut(index) {
+                    open.record.fields.extend(fields);
                 }
             }
-            Some(Place::Hidden { .. } | Place::Untraced) | None => {}
         }
     }
 
@@ -678,20 +680,21 @@ impl Collector {
         trace: Arc<Mutex<Building>>,
         parent: Option<usize>,
     ) -> Place {
-        let mut building = lock(&trace);
-        if building.finished {
-            drop(building);
-            return Place::Hidden { trace, parent };
-        }
-        if building.spans.len() >= self.limits.spans {
-            building.dropped.spans += 1;
-            drop(building);
+        let now = Instant::now();
+        if !self.takes_span(&mut lock(&trace)) {
             return Place::Hidden { trace, parent };
         }
 
+        // As in `on_record`: recorded before the trace is locked.
         let mut fields = Fields::new();
         attributes.record(&mut Recorder::new(&mut fields, self.limits, self.masked("")));
-        let now = Instant::now();
+
+        let mut building = lock(&trace);
+        // Other threads of the same work may have finished or filled the trace in the meantime.
+        if !self.takes_span(&mut building) {
+            drop(building);
+            return Place::Hidden { trace, parent };
+        }
         let start = now.duration_since(building.started);
         building.spans.push(OpenSpan {
             record: SpanRecord {
@@ -711,6 +714,18 @@ impl Collector {
         drop(building);
 
         Place::Span { trace, index }
+    }
+
+    /// Whether `building` still takes a span; counts the span when only the limit keeps it out.
+    fn takes_span(&self, building: &mut Building) -> bool {
+        if building.finished {
+            return false;
+        }
+        if building.spans.len() >= self.limits.spans {
+            building.dropped.spans += 1;
+            return false;
+        }
+        true
     }
 }
 

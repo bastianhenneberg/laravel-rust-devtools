@@ -141,6 +141,18 @@ pub(crate) enum TraceKind {
     Tick,
 }
 
+impl TraceKind {
+    /// Whether the process usually ends with the work, as it does after a console command or a
+    /// task run by `schedule:run`. Its trace is written before the work returns; any other work
+    /// runs inside a server or a queue worker, whose threads must not wait for a file.
+    pub(crate) fn ends_its_process(self) -> bool {
+        match self {
+            Self::Command | Self::ScheduledTask => true,
+            Self::Request | Self::Job | Self::Workflow | Self::Tick => false,
+        }
+    }
+}
+
 /// What a [`SpanRecord`] measured, from the framework's span targets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

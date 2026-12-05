@@ -11,12 +11,13 @@ use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::store::{Store, StoreError};
-use crate::trace::{Trace, TraceId, TraceKind, TraceSummary};
+use crate::trace::{Trace, TraceId, TraceSummary};
 
 /// How many traces may wait for the writer before new ones are discarded.
 const BACKLOG: usize = 256;
 
-/// How long work other than a request waits for its trace to be written.
+/// How long the store waits for its writer: a console command for its trace, a read for what the
+/// store was handed before, a dropped store for what is still waiting.
 const WAIT: Duration = Duration::from_secs(2);
 
 /// How old a file left half-written, by a process that ended while writing it, may get.
@@ -37,13 +38,14 @@ const TEMPORARY: &str = ".tmp";
 /// shape of its queries. A directory that already exists keeps its permissions; its files are
 /// still readable only by their owner, but anyone who can list the directory sees the traces' IDs.
 ///
-/// The files are written on a thread of their own. A request hands its trace over and never waits.
-/// Other work, such as a console command, waits up to two seconds for its trace to be written once
-/// it is handed over. That happens when the work's span closes, which a database library can delay
-/// until after the work has returned: sqlx's SQLite worker thread lets go of a query's span only
-/// after the query's caller has moved on. A process that ends right after its work may then, rarely,
-/// lose that work's trace. When more traces wait than the writer can keep up with, new ones are
-/// discarded, and the log says so once for each reason.
+/// The files are written on a thread of their own. Requests, jobs, workflows and ticks hand their
+/// trace over and never wait: they run inside a server or a queue worker, which goes on. A console
+/// command or a task run by `schedule:run` ends its process, so it waits up to two seconds for its
+/// trace to be written once it is handed over. That happens when the work's span closes, which a
+/// database library can delay until after the work has returned: sqlx's SQLite worker thread lets go
+/// of a query's span only after the query's caller has moved on. A process that ends right after its
+/// work may then, rarely, lose that work's trace. When more traces wait than the writer can keep up
+/// with, new ones are discarded, and the log says so once for each reason.
 ///
 /// [`list`](Store::list), [`get`](Store::get) and [`clear`](Store::clear) first wait, up to two
 /// seconds, for what this store was handed to be written, and then read the directory: they block,
@@ -229,7 +231,7 @@ impl FileStore {
 
 impl Store for FileStore {
     fn put(&self, trace: Trace) {
-        let wait = trace.kind != TraceKind::Request;
+        let wait = trace.kind.ends_its_process();
         let Some(writer) = self.writer() else {
             self.discarded.fetch_add(1, Ordering::Relaxed);
             return;
@@ -646,7 +648,7 @@ fn owner_only_file(path: &Path) -> io::Result<fs::File> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trace::{Dropped, Fields, Level, LogRecord, SpanKind, SpanRecord};
+    use crate::trace::{Dropped, Fields, Level, LogRecord, SpanKind, SpanRecord, TraceKind};
 
     #[derive(Clone, Default)]
     struct Captured(Arc<Mutex<Vec<u8>>>);
@@ -766,17 +768,52 @@ mod tests {
     }
 
     #[test]
-    fn work_other_than_a_request_waits_until_its_trace_is_written() {
+    fn work_that_ends_its_process_waits_until_its_trace_is_written() {
         let directory = directory("wait");
         let store = FileStore::new(&*directory);
-        let job = id(Duration::ZERO, 1);
-        store.put(trace(job, "job"));
+        let mut command = trace(id(Duration::ZERO, 1), "migrate");
+        command.kind = TraceKind::Command;
+        store.put(command.clone());
+        let mut task = trace(id(Duration::ZERO, 2), "prune");
+        task.kind = TraceKind::ScheduledTask;
+        store.put(task.clone());
 
         // Read from the disk without the store, which would wait for its writer first.
         assert_eq!(
             file_names(&directory),
-            [format!("{job}.json"), format!("{job}.summary.json")]
+            [
+                format!("{}.json", command.id),
+                format!("{}.summary.json", command.id),
+                format!("{}.json", task.id),
+                format!("{}.summary.json", task.id),
+            ]
         );
+        drop(store);
+    }
+
+    #[test]
+    fn work_in_a_server_or_a_worker_never_waits_for_the_writer() {
+        let directory = directory("no-wait");
+        let store = FileStore::new(&*directory);
+        // Enough for the writer to be busy for a while.
+        for n in 1..=8 {
+            let mut request = trace(id(Duration::ZERO, n), "GET /");
+            request.kind = TraceKind::Request;
+            request.fields.insert("body".to_owned(), "x".repeat(128 * 1024).into());
+            store.put(request);
+        }
+
+        for (n, kind) in (9..).zip([TraceKind::Job, TraceKind::Workflow, TraceKind::Tick]) {
+            let mut work = trace(id(Duration::ZERO, n), "work");
+            work.kind = kind;
+            store.put(work);
+            assert!(
+                store.waiting.load(Ordering::Relaxed) > 0,
+                "{kind:?} waited until the writer had written everything"
+            );
+        }
+
+        assert_eq!(store.list().unwrap().len(), 11);
         drop(store);
     }
 
@@ -959,6 +996,7 @@ mod tests {
 
         let store = FileStore::new(&*directory);
         store.put(trace(id(Duration::ZERO, 3), "job"));
+        assert_eq!(names(&store), ["job"]);
         assert!(writing.exists());
         assert!(!left.exists());
         store.clear().unwrap();
@@ -1005,6 +1043,8 @@ mod tests {
         let broken = id(Duration::ZERO, 1);
         store.put(trace(broken, "broken"));
         store.put(trace(id(Duration::ZERO, 2), "fine"));
+        // Both are written before one of them is broken.
+        store.list().unwrap();
         fs::write(directory.join(format!("{broken}.json")), "{").unwrap();
         fs::write(directory.join(format!("{}.summary.json", id(Duration::ZERO, 3))), "{").unwrap();
         fs::write(directory.join("README.md"), "mine").unwrap();
@@ -1039,6 +1079,7 @@ mod tests {
         for id in &ids {
             store.put(trace(*id, "job"));
         }
+        assert_eq!(names(&store), ["job"]);
         let mut kept = stuck.clone();
         kept.extend([format!("{}.json", ids[2]), format!("{}.summary.json", ids[2])]);
         assert_eq!(file_names(&directory), kept);

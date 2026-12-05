@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.3.3 – 2026-12-05
+
+### Fixed
+
+- A thread no longer hangs when the value of a span's field writes a log line while it is
+  formatted, such as a `Debug` that logs: the developer tools recorded the field while they held
+  the trace, and the line waited for it on the same thread. They now record a span's fields first
+  and take the trace afterwards, when a span starts and when a field is recorded later.
+- A job, a workflow or a tick no longer holds a thread of the server or the queue worker while its
+  trace is written: only a console command and a task run by `schedule:run`, whose process ends
+  with them, still wait for it, up to two seconds.
+
 ## 0.3.2 – 2026-12-05
 
 ### Fixed

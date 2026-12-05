@@ -18,6 +18,8 @@ mod installed_logger;
 #[cfg(debug_assertions)]
 mod log_bridge;
 #[cfg(debug_assertions)]
+mod reentrancy;
+#[cfg(debug_assertions)]
 mod store_warnings;
 #[cfg(debug_assertions)]
 mod vendored;

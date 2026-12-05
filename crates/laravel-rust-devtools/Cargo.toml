@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-devtools"
-version = "0.3.2"
+version = "0.3.3"
 description = "Developer tools for Laravel for Rust applications: an app inspector and request debugger in a floating toolbar."
 keywords = ["laravel", "devtools", "debugbar", "tracing", "inertia"]
 categories = ["development-tools::debugging", "web-programming"]

@@ -31,7 +31,8 @@ pub(crate) trait Store: fmt::Debug + Send + Sync {
     /// Returns an error when the store can't be read.
     fn list(&self) -> Result<Vec<TraceSummary>, StoreError>;
 
-    /// The trace with this ID, if the store still keeps it.
+    /// The trace with this ID, if the store still keeps it and can read it: a file that isn't a
+    /// trace, as one changed by hand, counts as none.
     ///
     /// # Errors
     ///
@@ -39,7 +40,7 @@ pub(crate) trait Store: fmt::Debug + Send + Sync {
     fn get(&self, id: TraceId) -> Result<Option<Trace>, StoreError>;
 
     /// The summary of the trace with this ID, as [`list`](Self::list) gives it: of the whole work,
-    /// also when the kept trace left part of it out.
+    /// also when the kept trace left part of it out. One that can't be read counts as none.
     ///
     /// # Errors
     ///
@@ -83,7 +84,7 @@ impl<S: Store + ?Sized> Store for std::sync::Arc<S> {
 pub(crate) enum StoreError {
     /// Reading or writing the store's files failed.
     Io(std::io::Error),
-    /// A trace couldn't be written as JSON, or a kept trace couldn't be read back from it.
+    /// A trace couldn't be written as JSON.
     Json(serde_json::Error),
 }
 
@@ -91,7 +92,7 @@ impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(_) => f.write_str("the devtools history couldn't be read or written"),
-            Self::Json(_) => f.write_str("a trace in the devtools history isn't valid JSON"),
+            Self::Json(_) => f.write_str("a trace couldn't be written to the devtools history"),
         }
     }
 }

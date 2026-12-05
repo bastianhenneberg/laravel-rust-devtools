@@ -37,7 +37,11 @@ All notable changes to this project are documented here. The format follows
 - A console command or a task run by `schedule:run` that waits for its trace no longer holds up the
   other tasks of its thread: on the multi-threaded runtime `Application::run` starts, they move to
   another thread while it waits. `schedule:run` runs its tasks side by side, and the wait took up to
-  300 ms. On a current-thread runtime, as an application's tests run on, it still waits in place.
+  300 ms. On a current-thread runtime, as an application's tests run on, it still waits in place,
+  also when that runtime entered a multi-threaded runtime's handle.
+- A trace file in `storage/devtools` that isn't a trace, as one changed by hand, no longer makes
+  `/_devtools/api/traces/{id}` and its summary answer `500`: they answer `404`, as for a trace the
+  history doesn't keep, and the panel says it can't load it.
 
 ### Changed
 

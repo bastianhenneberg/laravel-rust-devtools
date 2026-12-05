@@ -27,10 +27,10 @@ export const STYLES = `
 .pill.vertical { flex-direction: column; height: auto; width: 34px; padding: 4px 0 10px; }
 .pill.vertical .request { display: none; }
 .pill.vertical .duration { white-space: normal; text-align: center; line-height: 1.2; }
-.pill.collapsed { padding: 0; gap: 0; width: 34px; height: 34px; }
+/* Short, the pill is as long as the buttons it keeps, so each sits in the middle of its own circle. */
+.pill.collapsed, .pill.folded { padding: 3px; gap: 0; }
 .pill.collapsed > :not(.logo, .fold) { display: none; }
 .pill.collapsed .fold svg { transform: none; }
-.pill.folded { padding: 0; gap: 0; width: 34px; height: 34px; }
 .pill.folded > :not(.logo) { display: none; }
 .fold svg { transform: rotate(180deg); }
 .pill.vertical .fold svg { transform: rotate(270deg); }

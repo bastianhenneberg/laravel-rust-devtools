@@ -203,6 +203,39 @@ test('the keyboard collapses, moves and hides the pill', async ({ page }) => {
     await expect(pill(page)).toBeVisible();
 });
 
+/** How far `name` keeps from each side of the pill, in pixels. */
+const insets = (page: Page, name: string) =>
+    part(page, name).evaluate((button) => {
+        const outer = button.parentElement!.getBoundingClientRect();
+        const inner = button.getBoundingClientRect();
+        return {
+            top: inner.top - outer.top,
+            right: outer.right - inner.right,
+            bottom: outer.bottom - inner.bottom,
+            left: inner.left - outer.left,
+        };
+    });
+
+for (const edge of ['bottom', 'right'] as const) {
+    test(`collapsed on the ${edge} edge, the logo and the fold each sit in the middle of one end`, async ({ page }) => {
+        await page.addInitScript(
+            (place) => localStorage.setItem('laravel-rust-devtools:pill', place),
+            JSON.stringify({ edge, at: 0.5, collapsed: true, hidden: false }),
+        );
+        await open(page);
+
+        const logo = await insets(page, 'logo');
+        const fold = await insets(page, 'fold');
+        const [start, end] = edge === 'bottom' ? (['left', 'right'] as const) : (['top', 'bottom'] as const);
+        const [side, otherSide] = edge === 'bottom' ? (['top', 'bottom'] as const) : (['left', 'right'] as const);
+        expect(logo[start]).toBe(logo[side]);
+        expect(fold[end]).toBe(fold[side]);
+        for (const button of [logo, fold]) {
+            expect(button[side]).toBe(button[otherSide]);
+        }
+    });
+}
+
 test('without the pointer, the pill rests smaller and paler', async ({ page }) => {
     await page.clock.install();
     await open(page);
@@ -291,6 +324,8 @@ for (const lang of ['en', 'de']) {
             await expect(pill(page)).toHaveClass(/folded/);
             await expect(pill(page).locator('.fold')).toBeHidden();
             await expect.poll(() => pill(page).evaluate((element) => element.getAnimations().length)).toBe(0);
+            const logo = await insets(page, 'logo');
+            expect(new Set([logo.top, logo.right, logo.bottom, logo.left]).size).toBe(1);
             const resting = await pill(page).evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
             for (const button of await page.locator('footer button').all()) {
                 const box = await button.evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);

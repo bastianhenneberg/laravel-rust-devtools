@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.3.2 – 2026-12-05
+
+### Fixed
+
+- The collapsed pill no longer squeezes its two buttons into a circle the size of one, which put the
+  logo off its middle and left the arrow outside the pill: it is as long as the buttons it keeps,
+  and each sits in the middle of its end. The pill a phone rests to, its logo alone, keeps the logo
+  in its middle.
+
 ## 0.3.1 – 2026-12-04
 
 ### Fixed

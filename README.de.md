@@ -72,8 +72,9 @@ für diesen Pfad geht ebenfalls als unbekannte weiter: Fremde hält diese Entsch
 geheimer Pfad. Keine Seite, Datei und kein API-Abruf der DevTools wird die Seite, die sich die
 Sitzung merkt: `Redirect::back()` ohne `Referer` kehrt zur letzten Seite der Anwendung zurück, nie
 zum Panel oder zum JSON der Leiste. Dafür kennzeichnen die DevTools die `GET`- und
-`HEAD`-Anfragen, die sie durchlassen, mit `Sec-Purpose: prefetch`; einen Prefetch merkt sich die
-Sitzung nie.
+`HEAD`-Anfragen, die sie zu ihren Routen durchlassen, mit `Sec-Purpose: prefetch`; einen Prefetch
+merkt sich die Sitzung nie. Wen das Gate abweist, behandelt die Sitzung wie auf einem Pfad, den
+keine Route nimmt.
 
 - **Ein Browser auf dem Rechner der Anwendung** kommt hinein: eine Anfrage, deren Verbindung von
   einer Loopback-Adresse kommt, mit einem `Host`-Header, der `localhost`, einen Namen darunter oder

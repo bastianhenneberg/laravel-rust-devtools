@@ -70,8 +70,9 @@ really live under `/_devtools-routes`, and a request for that path is sent on as
 keeps strangers out is this decision, not a secret path. None of the developer tools' pages, files
 or API calls becomes the page the session remembers, so `Redirect::back()` without a `Referer`
 returns to the application's last page, never to the panel or the toolbar's JSON: the developer
-tools mark the `GET` and `HEAD` requests they let through with `Sec-Purpose: prefetch`, which the
-session doesn't remember, as it doesn't remember any prefetch.
+tools mark the `GET` and `HEAD` requests they let through to their routes with
+`Sec-Purpose: prefetch`, which the session doesn't remember, as it doesn't remember any prefetch.
+Whom the gate turns away, the session treats as on a path no route takes.
 
 - **A browser on the application's own machine** gets in: a request whose connection comes from a
   loopback address, with a `Host` header that names `localhost`, a name under it or a loopback

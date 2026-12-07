@@ -14,8 +14,10 @@ All notable changes to this project are documented here. The format follows
   `Referrer-Policy: no-referrer`, sent the browser to the toolbar's JSON or to the panel instead of
   back to the application's page; Inertia then showed its dialog for a plain JSON response. The
   developer tools now mark the `GET` and `HEAD` requests they let through to their routes with
-  `Sec-Purpose: prefetch`, which the session doesn't remember. The framework reads that mark
-  nowhere else: the answers, error pages and checks stay as they were.
+  `Sec-Purpose: prefetch`, which the session doesn't remember. Of laravel-rust, only the session
+  reads that mark: the answers, error pages and checks stay as they were. Whom an admitting gate
+  turns away, the session still remembers on the route, as it remembers a path no route takes, so
+  the page it goes back to doesn't tell a stranger which routes are there.
 
 ## 0.4.0 – 2026-12-05
 

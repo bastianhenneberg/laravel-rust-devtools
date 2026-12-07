@@ -30,6 +30,17 @@ const INTERNAL: &str = "/_devtools-routes";
 /// The header a browser marks a prefetch with.
 const SEC_PURPOSE: HeaderName = HeaderName::from_static("sec-purpose");
 
+/// Where the session keeps the page [`Session::previous_url`](laravel::session::Session::previous_url)
+/// gives. laravel-rust has no public way to set it, and the `Guard` needs one: see [`Unremembered`].
+const PREVIOUS_URL: &str = "_previous.url";
+
+/// A `GET` the session would have remembered as the page `Redirect::back()` returns to, had `Hidden`
+/// not marked it as a prefetch. Whom the `Guard` turns away, it remembers it for, as the session
+/// remembers a path no route takes: otherwise the page left standing would tell a stranger that a
+/// route of the developer tools is there.
+#[derive(Clone, Copy)]
+struct Unremembered;
+
 /// A route behind the `Guard`: its method and its path after the prefix, where `{..}` stands for
 /// one segment. A `GET` route takes `HEAD` too.
 type Guarded = (Method, &'static str);
@@ -112,22 +123,23 @@ struct Hidden(Access);
 impl Middleware for Hidden {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
         let path = request.uri().path();
-        let target = if let Some(rest) = under(path, INTERNAL) {
-            Some(format!("{PREFIX}{rest}"))
+        let (target, is_route) = if let Some(rest) = under(path, INTERNAL) {
+            (Some(format!("{PREFIX}{rest}")), false)
         } else if let Some(rest) = under(path, PREFIX) {
             let login = self.0.key.is_some()
                 && rest == "/login"
                 && matches!(*request.method(), Method::GET | Method::HEAD | Method::POST);
-            let guarded = self.0.gate_admits() && is_guarded(request.method(), rest);
-            (login || guarded || self.0.admits(&request)).then(|| format!("{INTERNAL}{rest}"))
+            let is_guarded = is_guarded(request.method(), rest);
+            let admitted = login || (self.0.gate_admits() && is_guarded) || self.0.admits(&request);
+            (admitted.then(|| format!("{INTERNAL}{rest}")), login || is_guarded)
         } else {
-            None
+            (None, false)
         };
         let Some(target) = target else {
             return Ok(next.run(request).await);
         };
 
-        let to_routes = under(&target, INTERNAL).is_some();
+        let remembered = *request.method() == Method::GET && !request.ajax() && !request.prefetch();
         let mut request = request.into_http();
         let uri = match request.uri().query() {
             Some(query) => format!("{target}?{query}"),
@@ -137,11 +149,15 @@ impl Middleware for Hidden {
         if let Ok(uri) = uri.parse::<Uri>() {
             *request.uri_mut() = uri;
         }
-        // The session remembers no prefetch for `Redirect::back()`, and reads the mark nowhere else.
-        if to_routes && matches!(*request.method(), Method::GET | Method::HEAD) {
+        // Of laravel-rust, only the session reads the mark: it remembers no prefetch for
+        // `Redirect::back()`.
+        if is_route && matches!(*request.method(), Method::GET | Method::HEAD) {
             request
                 .headers_mut()
                 .insert(SEC_PURPOSE, HeaderValue::from_static("prefetch"));
+            if remembered {
+                request.extensions_mut().insert(Unremembered);
+            }
         }
         Ok(next.run(Request::from_http(request)).await)
     }
@@ -194,6 +210,11 @@ struct Guard;
 impl Middleware for Guard {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
         if !matches!(request.extension(), Some(toolbar::Allowed(true))) {
+            if request.extension::<Unremembered>().is_some()
+                && let Ok(session) = request.session()
+            {
+                session.put(PREVIOUS_URL, request.full_url());
+            }
             laravel::abort!(404);
         }
 

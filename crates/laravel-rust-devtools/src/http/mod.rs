@@ -31,21 +31,23 @@ const INTERNAL: &str = "/_devtools-routes";
 const SEC_PURPOSE: HeaderName = HeaderName::from_static("sec-purpose");
 
 /// Where the session keeps the page [`Session::previous_url`](laravel::session::Session::previous_url)
-/// gives. laravel-rust has no public way to set it, and the `Guard` needs one: see [`Unremembered`].
+/// gives. laravel-rust has no public way to set it, and the `Guard` needs one: see
+/// [`RememberIfTurnedAway`].
 const PREVIOUS_URL: &str = "_previous.url";
 
-/// A `GET` the session would have remembered as the page `Redirect::back()` returns to, had `Hidden`
-/// not marked it as a prefetch. Whom the `Guard` turns away, it remembers it for, as the session
-/// remembers a path no route takes: otherwise the page left standing would tell a stranger that a
-/// route of the developer tools is there.
+/// Marks a `GET` that the session would have remembered as the page `Redirect::back()` returns to,
+/// had `Hidden` not marked it as a prefetch. If the `Guard` turns the request away, it remembers the
+/// page itself, as the session remembers a path no route takes. Otherwise the page the session kept
+/// would tell a stranger that a route of the developer tools is there.
 #[derive(Clone, Copy)]
-struct Unremembered;
+struct RememberIfTurnedAway;
 
 /// A route behind the `Guard`: its method and its path after the prefix, where `{..}` stands for
-/// one segment. A `GET` route takes `HEAD` too.
+/// one segment. A `GET` route takes `HEAD` too. The router takes exactly these paths, without a
+/// slash at the end, and so does `is_guarded`: the panel is the prefix itself, not `/_devtools/`.
 type Guarded = (Method, &'static str);
 
-const PANEL: Guarded = (Method::GET, "/");
+const PANEL: Guarded = (Method::GET, "");
 const LAUNCHER: Guarded = (Method::GET, "/launcher.js");
 const PANEL_SCRIPT: Guarded = (Method::GET, "/panel.js");
 const PANEL_STYLES: Guarded = (Method::GET, "/panel.css");
@@ -156,16 +158,16 @@ impl Middleware for Hidden {
                 .headers_mut()
                 .insert(SEC_PURPOSE, HeaderValue::from_static("prefetch"));
             if remembered {
-                request.extensions_mut().insert(Unremembered);
+                request.extensions_mut().insert(RememberIfTurnedAway);
             }
         }
         Ok(next.run(Request::from_http(request)).await)
     }
 }
 
-/// Whether a route behind the `Guard` takes `method` for `rest`, the path after the prefix.
+/// Whether a route behind the `Guard` takes `method` for `rest`, the path after the prefix, as the
+/// router does.
 fn is_guarded(method: &Method, rest: &str) -> bool {
-    let rest = if rest.is_empty() { "/" } else { rest };
     GUARDED.iter().any(|(takes, path)| {
         let method_fits = takes == method || (*takes == Method::GET && *method == Method::HEAD);
         method_fits && fits(path, rest)
@@ -210,7 +212,7 @@ struct Guard;
 impl Middleware for Guard {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
         if !matches!(request.extension(), Some(toolbar::Allowed(true))) {
-            if request.extension::<Unremembered>().is_some()
+            if request.extension::<RememberIfTurnedAway>().is_some()
                 && let Ok(session) = request.session()
             {
                 session.put(PREVIOUS_URL, request.full_url());
@@ -232,7 +234,7 @@ mod tests {
     fn only_a_guarded_route_s_own_methods_pass_before_the_gate() {
         for (method, rest) in [
             (Method::GET, ""),
-            (Method::HEAD, "/"),
+            (Method::HEAD, ""),
             (Method::GET, "/launcher.js"),
             (Method::GET, "/panel.js"),
             (Method::GET, "/panel.css"),
@@ -246,7 +248,9 @@ mod tests {
         }
         for (method, rest) in [
             (Method::POST, ""),
-            (Method::OPTIONS, "/"),
+            (Method::OPTIONS, ""),
+            (Method::GET, "/"),
+            (Method::HEAD, "/"),
             (Method::GET, "/login"),
             (Method::GET, "/logout"),
             (Method::PUT, "/api/traces"),

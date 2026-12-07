@@ -52,3 +52,40 @@ async fn back_returns_to_the_application_s_page_not_to_the_developer_tools() {
             .assert_redirect_to("http://localhost:8000/page");
     }
 }
+
+#[tokio::test]
+async fn the_mark_changes_nothing_but_what_the_session_remembers() {
+    let root = Root::named("session-answers");
+    let app = create_with(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new(), |_| {});
+
+    // As a `<script>` tag or a `fetch` without headers asks: for anything.
+    let launcher = app.get("/_devtools/launcher.js").header("accept", "*/*").await;
+    launcher.assert_ok();
+    launcher.assert_header("content-type", "text/javascript; charset=utf-8");
+    launcher.assert_cookie_present("laravel_session");
+
+    let traces = app.get("/_devtools/api/traces").header("accept", "*/*").await;
+    traces.assert_ok();
+    traces.assert_header("content-type", "application/json");
+
+    // An error stays the application's HTML error page, as for a request that isn't marked.
+    let missing = app
+        .get("/_devtools/api/traces/0123456789abcdef0123456789abcdef")
+        .header("accept", "*/*")
+        .await;
+    missing.assert_not_found();
+    missing.assert_header("content-type", "text/html; charset=utf-8");
+    let unknown = app.get("/nothing").header("accept", "*/*").await;
+    unknown.assert_not_found();
+    assert_eq!(missing.text(), unknown.text());
+
+    // A form of the developer tools isn't marked: a wrong key goes back with its error.
+    let login = app.get("/_devtools/login").await;
+    login.assert_ok();
+    app.post("/_devtools/login")
+        .with_cookies_from(&login)
+        .header("referer", "http://localhost:8000/_devtools/login")
+        .form([("key", "")])
+        .await
+        .assert_redirect_to("http://localhost:8000/_devtools/login");
+}

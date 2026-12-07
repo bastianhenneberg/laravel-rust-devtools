@@ -137,8 +137,7 @@ impl Middleware for Hidden {
         if let Ok(uri) = uri.parse::<Uri>() {
             *request.uri_mut() = uri;
         }
-        // No page of the developer tools is one of the application's: the session doesn't
-        // remember a prefetch as the page `Redirect::back()` returns to.
+        // The session remembers no prefetch for `Redirect::back()`, and reads the mark nowhere else.
         if to_routes && matches!(*request.method(), Method::GET | Method::HEAD) {
             request
                 .headers_mut()

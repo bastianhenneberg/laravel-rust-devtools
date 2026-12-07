@@ -69,7 +69,11 @@ Anfrage sie erreicht, und jede andere geht unverändert weiter. Die Anwendung be
 jeden Pfad, den keine Route nimmt, mit ihrer eigenen Fallback, ihren Cookies, ihrer CSRF-Prüfung
 und ihrem `Allow`-Header. Die Routen liegen in Wahrheit unter `/_devtools-routes`, und eine Anfrage
 für diesen Pfad geht ebenfalls als unbekannte weiter: Fremde hält diese Entscheidung draußen, kein
-geheimer Pfad.
+geheimer Pfad. Keine Seite, Datei und kein API-Abruf der DevTools wird die Seite, die sich die
+Sitzung merkt: `Redirect::back()` ohne `Referer` kehrt zur letzten Seite der Anwendung zurück, nie
+zum Panel oder zum JSON der Leiste. Dafür kennzeichnen die DevTools die `GET`- und
+`HEAD`-Anfragen, die sie durchlassen, mit `Sec-Purpose: prefetch`; einen Prefetch merkt sich die
+Sitzung nie.
 
 - **Ein Browser auf dem Rechner der Anwendung** kommt hinein: eine Anfrage, deren Verbindung von
   einer Loopback-Adresse kommt, mit einem `Host`-Header, der `localhost`, einen Namen darunter oder

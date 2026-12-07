@@ -10,7 +10,7 @@ mod toolbar;
 
 use std::sync::Arc;
 
-use axum::http::Uri;
+use axum::http::{HeaderValue, Uri, header::HeaderName};
 use laravel::container::Registrar;
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::http::{Method, Middleware, Next, Request, Response};
@@ -26,6 +26,9 @@ pub(crate) const PREFIX: &str = "/_devtools";
 /// this path itself on as unknown, so the path needs no secret: only no route of the application
 /// may take it.
 const INTERNAL: &str = "/_devtools-routes";
+
+/// The header a browser marks a prefetch with.
+const SEC_PURPOSE: HeaderName = HeaderName::from_static("sec-purpose");
 
 /// A route behind the `Guard`: its method and its path after the prefix, where `{..}` stands for
 /// one segment. A `GET` route takes `HEAD` too.
@@ -124,6 +127,7 @@ impl Middleware for Hidden {
             return Ok(next.run(request).await);
         };
 
+        let to_routes = under(&target, INTERNAL).is_some();
         let mut request = request.into_http();
         let uri = match request.uri().query() {
             Some(query) => format!("{target}?{query}"),
@@ -132,6 +136,13 @@ impl Middleware for Hidden {
         // A path that isn't one goes on unchanged, to no route.
         if let Ok(uri) = uri.parse::<Uri>() {
             *request.uri_mut() = uri;
+        }
+        // No page of the developer tools is one of the application's: the session doesn't
+        // remember a prefetch as the page `Redirect::back()` returns to.
+        if to_routes && matches!(*request.method(), Method::GET | Method::HEAD) {
+            request
+                .headers_mut()
+                .insert(SEC_PURPOSE, HeaderValue::from_static("prefetch"));
         }
         Ok(next.run(Request::from_http(request)).await)
     }

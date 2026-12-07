@@ -7,3 +7,5 @@ mod access;
 #[cfg(debug_assertions)]
 mod app;
 mod provider;
+#[cfg(debug_assertions)]
+mod session;

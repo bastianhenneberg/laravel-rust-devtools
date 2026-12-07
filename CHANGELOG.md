@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.4.1 – 2026-12-07
+
+### Fixed
+
+- No request of the developer tools becomes the page the session remembers. Before, the toolbar's
+  call for a trace's summary after each page, the panel, its files and the login page did, so an
+  application's `Redirect::back()` on a request without a `Referer`, such as from a page with
+  `Referrer-Policy: no-referrer`, sent the browser to the toolbar's JSON or to the panel instead of
+  back to the application's page; Inertia then showed its dialog for a plain JSON response. The
+  developer tools now mark the `GET` and `HEAD` requests they let through to their routes with
+  `Sec-Purpose: prefetch`, which the session doesn't remember. The framework reads that mark
+  nowhere else: the answers, error pages and checks stay as they were.
+
 ## 0.4.0 – 2026-12-05
 
 ### Changed

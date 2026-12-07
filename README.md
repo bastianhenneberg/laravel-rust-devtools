@@ -67,7 +67,11 @@ session and the CSRF check, the developer tools decide by the rules below whethe
 them, and any other request goes on as it came. The application answers it as it answers every
 path no route takes, with its own fallback, cookies, CSRF check and `Allow` header. The routes
 really live under `/_devtools-routes`, and a request for that path is sent on as unknown too: what
-keeps strangers out is this decision, not a secret path.
+keeps strangers out is this decision, not a secret path. None of the developer tools' pages, files
+or API calls becomes the page the session remembers, so `Redirect::back()` without a `Referer`
+returns to the application's last page, never to the panel or the toolbar's JSON: the developer
+tools mark the `GET` and `HEAD` requests they let through with `Sec-Purpose: prefetch`, which the
+session doesn't remember, as it doesn't remember any prefetch.
 
 - **A browser on the application's own machine** gets in: a request whose connection comes from a
   loopback address, with a `Host` header that names `localhost`, a name under it or a loopback

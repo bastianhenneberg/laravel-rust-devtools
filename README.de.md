@@ -9,6 +9,8 @@ Release-Builds enthalten nichts davon.
 Dies ist ein Community-Paket. Es stammt nicht von Laravel, wird nicht von Laravel gepflegt und ist
 nicht offiziell von Laravel. English: [README.md](https://github.com/bastianhenneberg/laravel-rust-devtools/blob/main/README.md)
 
+**Frühe Version.** Dieses Paket ist jung, seine API kann sich bis 1.0 noch ändern. Die Versionen folgen semver: Eine Änderung, die bestehenden Code bricht, kommt mit einer neuen Minor-Version (0.x) und einem Eintrag in CHANGELOG.md.
+
 ![Das Panel: links der Verlauf, rechts die Abfragen einer Anfrage, mit dem Hinweis auf ein wahrscheinliches N+1](https://raw.githubusercontent.com/bastianhenneberg/laravel-rust-devtools/main/docs/images/sql-de.png)
 
 ## Voraussetzungen
@@ -395,6 +397,10 @@ npm run check   # Typen, Formatierung (oxfmt) und Lints (oxlint); `npm run fmt` 
 npm run build   # dieselben Bytes für denselben Lockfile
 npx playwright test
 ```
+
+## Starter-Kit
+
+[laravel-rust-react-starter-kit](https://github.com/bastianhenneberg/laravel-rust-react-starter-kit) ist eine Laravel-for-Rust-Anwendung mit React und Inertia, in der dieses Paket schon eingebaut ist: die Pille und das Panel in der Entwicklung, mit Anfragen, Konsolenbefehlen, Jobs in der Warteschlange und geplanten Aufgaben. Leg damit eine neue App an (Use this template auf GitHub), um das Paket in Aktion zu sehen oder gleich damit anzufangen.
 
 ## Lizenz
 

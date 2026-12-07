@@ -1,5 +1,8 @@
 //! Developer tools for [Laravel for Rust](https://laravel.com/rust) applications.
 //!
+//! Early release: the API may still change before 1.0. Versions follow semver, so a change that breaks your code
+//! comes with a new minor version (0.x) and a note in CHANGELOG.md.
+//!
 //! A floating toolbar for applications in development: a pill at the bottom of each page with its
 //! last request, and a panel with the history of the application's requests, console commands,
 //! queued jobs and scheduled tasks, each with its timeline, queries, log lines, outgoing HTTP,

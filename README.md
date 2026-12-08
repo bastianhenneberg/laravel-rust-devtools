@@ -16,8 +16,9 @@ Deutsch: [README.de.md](https://github.com/bastianhenneberg/laravel-rust-devtool
 
 - laravel-rust 0.2 (an application on laravel-rust 0.1 stays on version 0.2.1 of this crate)
 - Rust 1.99 or later
-- No database and no Node: the history lives in files, and the pill's and the panel's scripts are
-  built into the crate.
+- No Node, and no database of its own: the history lives in files, and the pill's and the panel's
+  scripts are built into the crate. The switch lives in the application's feature store (see
+  [Migrate](#3-migrate)).
 - The crate has no Cargo features.
 
 ## 1. Install
@@ -53,7 +54,19 @@ Application::configure()
 
 ## 3. Migrate
 
-Nothing to migrate: the history lives in files under `storage/devtools`, not in the database.
+The history lives in files under `storage/devtools`, not in the database. The [switch](#switching-them-off)
+lives in the application's feature store, under `devtools`: with the `database` store, the default
+when laravel-rust has a database driver, the application needs the `features` table. If it has none
+yet, add a migration with the framework's macro, and migrate:
+
+```rust
+// database/migrations/2026_01_01_000000_create_features_table.rs
+laravel::feature::table!();
+```
+
+An application without a database uses the `memory` store and needs nothing; there the switch holds
+until the process ends. A switch the store can't give, such as without the table, counts as off,
+and the application logs a warning that says so each time it starts.
 
 ## 4. Connect users
 
@@ -98,9 +111,14 @@ Whom the gate turns away, the session treats as on a path no route takes.
   HMAC-SHA256 of that time and the key under `APP_KEY`, encrypted as well. It lets in for 12
   hours, which the application checks itself, is `HttpOnly`, sent only to the same site and, over
   HTTPS, only over HTTPS; a new key, or a new `APP_KEY`, logs everyone out. The page takes five
-  wrong keys a minute from one address, the one the connection comes from: behind a proxy, every
-  client has the proxy's address, so wrong keys from anyone behind it hold everyone behind it off
-  for that minute. It answers in German or English, whichever the browser lists first.
+  wrong keys a minute from one address, the one the connection comes from, whatever client a
+  proxy names. Behind a proxy, every client has the proxy's address, so a browser that entered the
+  key once gets a second cookie, `devtools_device`, as OWASP's
+  [device cookies](https://owasp.org/www-community/Slow_Down_Online_Guessing_Attacks_with_Device_Cookies)
+  do: for 30 days its wrong keys count on their own, five a minute, and wrong keys from anyone else
+  behind the proxy don't hold it off. That cookie lets no one in; it is signed like the key's
+  cookie, for this purpose alone, sent only to the login page, and a new key or `APP_KEY` voids it.
+  The page answers in German or English, whichever the browser lists first.
 - **A narrowing gate** (`with_gate`), if the application sets one, has the last word, for example
   to let in only its administrators. It sees the request after the session has started, so it may
   ask who is logged in; a gate that fails counts as no. Whom it turns away gets an answer without
@@ -185,8 +203,8 @@ app::configure().with_envs([("DEVTOOLS_ENABLED", "true")])
 
 ## 6. Switch it on
 
-The developer tools have no feature flag: they are a tool for development, not a module of the
-application, and must never be on in production. They run only in a build with debug assertions,
+The developer tools are a tool for development, not a module of the application, and must never be
+on in production. They run only in a build with debug assertions,
 such as `cargo run` and `cargo build` by default, with `APP_ENV=local`, and unless
 `DEVTOOLS_ENABLED=false`. There they record each request, console command, queued job and scheduled
 task.
@@ -203,6 +221,25 @@ not, compiles the developer tools in, and then only `APP_ENV=local` keeps them o
 
 There is no menu item to hang in: the pill is on every page for whoever may see it, and
 `Shift+Alt+D` hides and shows it.
+
+### Switching them off
+
+Where they run, the developer tools have one switch for the whole installation, on until switched
+off. An application offers it where it keeps its other settings, in its own page or an MCP tool:
+
+```rust
+laravel_rust_devtools::deactivate().await?;
+laravel_rust_devtools::activate().await?;
+let on = laravel_rust_devtools::is_active().await?;
+```
+
+Off, the developer tools are gone for everyone, on the application's machine and with the key
+alike: every path under `/_devtools`, the login page too, answers as one that doesn't exist, no page
+gets the pill, and nothing is recorded. The history stays, and is there again once they are back
+on. The process that switches follows at once; every other one with its next request for the
+developer tools, which every page with the pill sends, with its next queued job or scheduled task,
+or when it starts. The switch is stored under `devtools` in the [feature store](#3-migrate); a
+switch the store can't give counts as off.
 
 ## What a trace records
 
@@ -313,7 +350,9 @@ are in `dist/THIRD-PARTY-LICENSES.txt`.
 
 ## The routes
 
-All under `/_devtools`, for whoever may see the developer tools; to everyone else they don't exist.
+All under `/_devtools`, for whoever may see the developer tools while they are
+[switched on](#switching-them-off); to everyone else, and to everyone while they are off, they don't
+exist.
 
 | Method | Path | What it does |
 | --- | --- | --- |

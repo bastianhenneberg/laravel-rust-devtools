@@ -4,6 +4,35 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- A switch for the whole installation: `deactivate()`, `activate()` and `is_active()`. Off, the
+  developer tools are gone for everyone, on the application's machine, with the key and through an
+  admitting gate alike: every path under `/_devtools`, the login page too, answers as one that
+  doesn't exist, no page gets the pill, and nothing is recorded. The history stays. The switch is
+  on until switched off, and is stored under `devtools` in the application's feature store. Before,
+  an application could only narrow or widen who sees them with a gate; an application whose own
+  switch was an admitting gate left them open on its machine, and so to a proxy there, while the
+  switch said off.
+- Behind a proxy, a browser that entered the key once counts its wrong keys on its own. It gets a
+  second cookie, `devtools_device`, as OWASP's device cookies do: signed like the key's cookie, for
+  this purpose alone, valid for 30 days, sent only to the login page, letting no one in. Before,
+  every browser behind a proxy shared the proxy's count, so five wrong keys from anyone there held
+  everyone off for a minute.
+
+### Upgrading from 0.4
+
+- With the `database` feature store, the default when laravel-rust has a database driver, the
+  application needs the `features` table: `laravel::feature::table!()` in a migration. A switch the
+  store can't give counts as off, and the application logs a warning that says so each time it
+  starts: without the table, the developer tools stay off until it exists. An application without a
+  database uses the `memory` store and needs nothing.
+- An application that kept a switch of its own under the name `devtools` now shares it with the
+  developer tools: its stored value decides whether they are on. Remove its own `#[flag]` of that
+  name and call the crate's functions instead.
+
 ## 0.4.1 – 2026-12-07
 
 ### Fixed

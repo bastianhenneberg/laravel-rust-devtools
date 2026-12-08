@@ -17,8 +17,9 @@ nicht offiziell von Laravel. English: [README.md](https://github.com/bastianhenn
 
 - laravel-rust 0.2 (eine Anwendung auf laravel-rust 0.1 bleibt bei Version 0.2.1 dieses Crates)
 - Rust 1.99 oder neuer
-- Keine Datenbank und kein Node: Der Verlauf liegt in Dateien, und die Skripte der Pille und des
-  Panels sind ins Crate eingebaut.
+- Kein Node und keine eigene Datenbank: Der Verlauf liegt in Dateien, und die Skripte der Pille und
+  des Panels sind ins Crate eingebaut. Der Schalter liegt im Feature-Store der Anwendung (siehe
+  [Migrieren](#3-migrieren)).
 - Das Crate hat keine Cargo-Features.
 
 ## 1. Installieren
@@ -54,7 +55,20 @@ Application::configure()
 
 ## 3. Migrieren
 
-Nichts zu migrieren: Der Verlauf liegt in Dateien unter `storage/devtools`, nicht in der Datenbank.
+Der Verlauf liegt in Dateien unter `storage/devtools`, nicht in der Datenbank. Der
+[Schalter](#ausschalten) liegt im Feature-Store der Anwendung, unter `devtools`: Mit dem Store
+`database`, der Vorgabe, sobald laravel-rust einen Datenbanktreiber hat, braucht die Anwendung die
+Tabelle `features`. Hat sie noch keine, leg eine Migration mit dem Makro des Frameworks an und
+migriere:
+
+```rust
+// database/migrations/2026_01_01_000000_create_features_table.rs
+laravel::feature::table!();
+```
+
+Eine Anwendung ohne Datenbank nutzt den Store `memory` und braucht nichts; dort gilt der Schalter,
+bis der Prozess endet. Ein Schalter, den der Store nicht liefern kann, etwa ohne die Tabelle, gilt
+als aus, und die Anwendung schreibt das bei jedem Start als Warnung ins Log.
 
 ## 4. Benutzer anbinden
 
@@ -104,10 +118,15 @@ keine Route nimmt.
   `APP_KEY`, zusätzlich verschlüsselt. Es lässt 12 Stunden lang hinein, was die Anwendung selbst
   prüft, ist `HttpOnly`, geht nur an dieselbe Website und bei HTTPS nur über HTTPS; ein neuer
   Schlüssel oder ein neuer `APP_KEY` meldet alle ab. Die Seite nimmt in der Minute fünf falsche
-  Schlüssel von einer Adresse an, der, von der die Verbindung kommt: Hinter einem Proxy haben alle
-  die Adresse des Proxys, falsche Schlüssel von irgendwem dahinter halten also alle dahinter für
-  diese Minute ab. Sie antwortet auf Deutsch oder Englisch, je nachdem, was der Browser zuerst
-  nennt.
+  Schlüssel von einer Adresse an, der, von der die Verbindung kommt, gleich welchen Client ein Proxy
+  nennt. Hinter einem Proxy haben alle Clients die Adresse des Proxys, deshalb bekommt ein Browser,
+  der den Schlüssel einmal eingegeben hat, ein zweites Cookie, `devtools_device`, wie es OWASPs
+  [Device Cookies](https://owasp.org/www-community/Slow_Down_Online_Guessing_Attacks_with_Device_Cookies)
+  vorsehen: 30 Tage lang zählen seine falschen Schlüssel für sich, fünf in der Minute, und falsche
+  Schlüssel von anderen hinter dem Proxy halten ihn nicht ab. Dieses Cookie lässt niemanden hinein;
+  es ist wie das Cookie des Schlüssels signiert, nur für diesen Zweck, geht nur an die
+  Anmeldeseite, und ein neuer Schlüssel oder `APP_KEY` macht es ungültig. Die Seite antwortet auf
+  Deutsch oder Englisch, je nachdem, was der Browser zuerst nennt.
 - **Ein einschränkendes Gate** (`with_gate`), falls die Anwendung eines setzt, hat das letzte Wort,
   etwa damit nur ihre Administratoren hineinkommen. Es sieht die Anfrage, nachdem die Sitzung
   begonnen hat, kann also fragen, wer angemeldet ist. Ein Gate, das scheitert, zählt als Nein. Wen
@@ -195,8 +214,8 @@ app::configure().with_envs([("DEVTOOLS_ENABLED", "true")])
 
 ## 6. Einschalten
 
-Die DevTools haben kein Feature-Flag: Sie sind ein Werkzeug für die Entwicklung, kein Modul der
-Anwendung, und dürfen in Produktion nie an sein. Sie laufen nur in einem Build mit
+Die DevTools sind ein Werkzeug für die Entwicklung, kein Modul der Anwendung, und dürfen in
+Produktion nie an sein. Sie laufen nur in einem Build mit
 Debug-Assertions, wie ihn `cargo run` und `cargo build` standardmäßig bauen, mit `APP_ENV=local`
 und solange nicht `DEVTOOLS_ENABLED=false` gesetzt ist. Dann zeichnen sie jede Anfrage, jeden
 Konsolenbefehl, jeden Job und jede geplante Aufgabe auf.
@@ -214,6 +233,26 @@ einschaltet, ob Release oder nicht, kompiliert die DevTools ein. Dann hält sie 
 
 Einen Menüeintrag zum Einhängen gibt es nicht: Die Pille ist auf jeder Seite für alle, die sie
 sehen dürfen, und `Shift+Alt+D` blendet sie aus und ein.
+
+### Ausschalten
+
+Wo sie laufen, haben die DevTools einen Schalter für die ganze Installation, an, bis er
+ausgeschaltet wird. Eine Anwendung bietet ihn dort an, wo sie ihre übrigen Einstellungen hat, auf
+einer eigenen Seite oder als MCP-Werkzeug:
+
+```rust
+laravel_rust_devtools::deactivate().await?;
+laravel_rust_devtools::activate().await?;
+let on = laravel_rust_devtools::is_active().await?;
+```
+
+Aus sind die DevTools für alle weg, auf dem Rechner der Anwendung und mit dem Schlüssel genauso:
+Jeder Pfad unter `/_devtools`, auch die Anmeldeseite, antwortet wie einer, den es nicht gibt, keine
+Seite bekommt die Pille, und nichts wird aufgezeichnet. Der Verlauf bleibt und ist wieder da, sobald
+sie wieder an sind. Der Prozess, der schaltet, folgt sofort; jeder andere mit seiner nächsten
+Anfrage an die DevTools, die jede Seite mit der Pille stellt, mit seinem nächsten Job oder seiner
+nächsten geplanten Aufgabe, oder wenn er startet. Der Schalter liegt unter `devtools` im
+[Feature-Store](#3-migrieren); ein Schalter, den der Store nicht liefern kann, gilt als aus.
 
 ## Was ein Trace aufzeichnet
 
@@ -327,7 +366,9 @@ Lizenzen der Pakete darin stehen in `dist/THIRD-PARTY-LICENSES.txt`.
 
 ## Die Routen
 
-Alle unter `/_devtools`, für alle, die die DevTools sehen dürfen; für alle anderen gibt es sie nicht.
+Alle unter `/_devtools`, für alle, die die DevTools sehen dürfen, solange sie
+[eingeschaltet](#ausschalten) sind; für alle anderen, und für alle, solange sie aus sind, gibt es
+sie nicht.
 
 | Methode | Pfad | Wirkung |
 | --- | --- | --- |

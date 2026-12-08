@@ -10,4 +10,6 @@ mod provider;
 #[cfg(debug_assertions)]
 mod session;
 #[cfg(debug_assertions)]
+mod switch;
+#[cfg(debug_assertions)]
 mod twin;

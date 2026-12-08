@@ -254,6 +254,37 @@ fn a_page_for_anyone_else_is_untouched() {
     });
 }
 
+/// Switched off, no page gets the toolbar and nothing is recorded; what was recorded before stays.
+#[test]
+fn switched_off_no_page_gets_the_toolbar_and_nothing_is_recorded() {
+    if !alone!(switched_off_no_page_gets_the_toolbar_and_nothing_is_recorded) {
+        return;
+    }
+    let root = root("switched-off");
+    recording(&root, &local(&root), async |app| {
+        let history = FileStore::new(root.join("storage/devtools"));
+        let recorded = || history.list().unwrap_or_default().len();
+        app.get("/page").await.assert_header_present("x-devtools-trace");
+        // A trace is written once its span closes, which may be after the response.
+        let started = std::time::Instant::now();
+        while recorded() == 0 && started.elapsed() < std::time::Duration::from_secs(2) {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let before = recorded();
+        assert_eq!(before, 1);
+
+        app.scope(crate::deactivate).await.unwrap();
+        let page = app.get("/page").await;
+        page.assert_header_missing("x-devtools-trace");
+        assert_eq!(page.text(), "<html><body><h1>Orders</h1></body></html>");
+        app.scope(async || Flush.dispatch_sync().await).await.unwrap();
+        app.scope(crate::activate).await.unwrap();
+
+        assert_eq!(recorded(), before);
+        app.get("/page").await.assert_see_html("/_devtools/launcher.js?v=");
+    });
+}
+
 #[test]
 fn a_gate_that_says_no_hides_the_toolbar() {
     if !alone!(a_gate_that_says_no_hides_the_toolbar) {

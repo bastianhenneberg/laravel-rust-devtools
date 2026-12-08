@@ -18,6 +18,7 @@ use laravel::http::{Method, Middleware, Next, Request, Response};
 pub(crate) use access::Access;
 
 use crate::store::Store;
+use crate::switch::Switch;
 
 /// Where the developer tools' routes start.
 pub(crate) const PREFIX: &str = "/_devtools";
@@ -72,13 +73,16 @@ const GUARDED: [Guarded; 9] = [
 ];
 
 /// Add the toolbar, its API over `store` and its login page to the application, for the
-/// collector with the key `collector`.
-pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u64, access: Access) {
+/// collector with the key `collector`, while `switch` is on.
+pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u64, access: Access, switch: Switch) {
     let login = access.key.is_some();
 
     app.instance(api::History(store));
     app.instance(access.clone());
-    app.middleware().append(Hidden(access.clone()));
+    app.middleware().append(Hidden {
+        access: access.clone(),
+        switch,
+    });
     app.middleware().web(move |web| {
         web.append(toolbar::Toolbar { access, collector });
     });
@@ -115,24 +119,32 @@ pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u6
 /// CSRF check, its `Allow` header. A request for the internal path itself goes on as one under
 /// `/_devtools`, unknown alike.
 ///
+/// Switched off, every request under `/_devtools` goes on as it came: the switch is read for each,
+/// so that one process's switching reaches every other's routes at once.
+///
 /// The login page is open to everyone when the application has a key, for the methods it has.
 /// Everything else needs this machine or the key's cookie; the gate, which may need the session,
 /// is the `Guard`'s. An admitting gate may let in anyone, so with one, each route behind the
 /// `Guard` is open to everyone for the methods it has, and the `Guard` decides: the methods it
 /// doesn't have go on as they came, so the router's `405` and `Allow` don't give the routes away.
-struct Hidden(Access);
+struct Hidden {
+    access: Access,
+    switch: Switch,
+}
 
 impl Middleware for Hidden {
     async fn handle(&self, request: Request, next: Next) -> laravel::Result<Response> {
         let path = request.uri().path();
         let (target, is_route) = if let Some(rest) = under(path, INTERNAL) {
             (Some(format!("{PREFIX}{rest}")), false)
-        } else if let Some(rest) = under(path, PREFIX) {
-            let login = self.0.key.is_some()
+        } else if let Some(rest) = under(path, PREFIX)
+            && self.switch.read().await
+        {
+            let login = self.access.key.is_some()
                 && rest == "/login"
                 && matches!(*request.method(), Method::GET | Method::HEAD | Method::POST);
             let is_guarded = is_guarded(request.method(), rest);
-            let admitted = login || (self.0.gate_admits() && is_guarded) || self.0.admits(&request);
+            let admitted = login || (self.access.gate_admits() && is_guarded) || self.access.admits(&request);
             (admitted.then(|| format!("{INTERNAL}{rest}")), login || is_guarded)
         } else {
             (None, false)

@@ -13,6 +13,7 @@ use tracing_subscriber::layer::{Context, Layer};
 use tracing_subscriber::registry::{LookupSpan, SpanRef};
 
 use crate::store::Store;
+use crate::switch::Switch;
 use crate::trace::{
     Boundary, Dropped, Fields, Level, LogRecord, SpanKind, SpanRecord, SpanState, Trace, TraceId, TraceKind,
 };
@@ -101,6 +102,8 @@ pub(crate) struct Collector {
     /// add more than one, or a clone of the same.
     id: u64,
     store: Arc<dyn Store>,
+    /// Whether to record: switched off, the collector starts no trace.
+    switch: Switch,
     limits: Limits,
     crates: Vec<String>,
     error_text: bool,
@@ -114,14 +117,15 @@ impl Collector {
     #[must_use]
     #[cfg(test)]
     pub(crate) fn new(store: impl Store + 'static) -> Self {
-        Self::shared(Arc::new(store))
+        Self::shared(Arc::new(store), Switch::on())
     }
 
     /// A collector that records into `store`, which others hold too, without wrapping it again.
-    pub(crate) fn shared(store: Arc<dyn Store>) -> Self {
+    pub(crate) fn shared(store: Arc<dyn Store>, switch: Switch) -> Self {
         Self {
             id: next_id(),
             store,
+            switch,
             limits: Limits::default(),
             crates: Vec::new(),
             error_text: false,
@@ -265,6 +269,7 @@ impl Clone for Collector {
         Self {
             id: next_id(),
             store: Arc::clone(&self.store),
+            switch: self.switch.clone(),
             limits: self.limits,
             crates: self.crates.clone(),
             error_text: self.error_text,
@@ -454,6 +459,7 @@ where
                 // The developer tools' own requests aren't the application's work: the panel asks
                 // every few seconds, and its requests would push the application's out of the history.
                 None if work(metadata) == Some(TraceKind::Request) && devtools_path(attrs) => Some(Place::Untraced),
+                None if !self.switch.is_on() => work(metadata).map(|_| Place::Untraced),
                 None => work(metadata).map(|kind| Place::Root(Arc::new(Mutex::new(self.start(kind, attrs))))),
             }
         };

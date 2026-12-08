@@ -10,7 +10,7 @@ use laravel::rate_limit::{self, Limit};
 use laravel::time::ToSpan;
 use laravel::validation::ValidRequest;
 
-use super::access::{self, Access, COOKIE, COOKIE_HOURS};
+use super::access::{self, Access, COOKIE, COOKIE_HOURS, DEVICE_COOKIE, DEVICE_DAYS, Proof};
 
 /// How many wrong keys a client may enter a minute.
 const ATTEMPTS: u32 = 5;
@@ -28,12 +28,18 @@ pub(crate) async fn show(request: Request) -> laravel::Result<Response> {
     page(&request, StatusCode::OK, None)
 }
 
-/// `POST /_devtools/login`: a cookie that lets in, if it is the key; wrong keys are limited for each
-/// address a connection comes from, whatever client a proxy names.
+/// `POST /_devtools/login`: a cookie that lets in, if it is the key, and one that remembers the
+/// browser. Wrong keys are limited for a remembered browser on its own, and for everyone else for
+/// each address a connection comes from, whatever client a proxy names.
 pub(crate) async fn store(access: Inject<Access>, login: ValidRequest<Login>) -> laravel::Result<Response> {
     let request = login.request();
-    let peer = access::peer(request).map_or_else(String::new, |peer| peer.to_string());
-    let attempts = format!("devtools-login:{peer}");
+    let attempts = access.remembered_device(request).map_or_else(
+        || {
+            let peer = access::peer(request).map_or_else(String::new, |peer| peer.to_string());
+            format!("devtools-login:{peer}")
+        },
+        |device| format!("devtools-login:device:{device}"),
+    );
     let limit = Limit::per_minute(ATTEMPTS);
 
     if rate_limit::check(&attempts, limit).await?.is_err() {
@@ -45,13 +51,19 @@ pub(crate) async fn store(access: Inject<Access>, login: ValidRequest<Login>) ->
     }
     rate_limit::clear(&attempts).await?;
 
-    let cookie = Cookie::new(COOKIE, access.cookie(request.encrypter()?.key())?)
+    let app_key = request.encrypter()?.key();
+    let key = Cookie::new(COOKIE, access.cookie(Proof::Key, app_key)?)
         .path("/")
         .same_site(SameSite::Strict)
         .secure(request.is_secure())
         .max_age(COOKIE_HOURS.hours());
+    let device = Cookie::new(DEVICE_COOKIE, access.cookie(Proof::Device, app_key)?)
+        .path(format!("{}/login", super::PREFIX))
+        .same_site(SameSite::Strict)
+        .secure(request.is_secure())
+        .max_age(DEVICE_DAYS.days());
 
-    Ok(Response::new(Redirect::to("/").with_cookie(cookie)))
+    Ok(Response::new(Redirect::to("/").with_cookie(key).with_cookie(device)))
 }
 
 /// `POST /_devtools/logout`: the cookie, gone.

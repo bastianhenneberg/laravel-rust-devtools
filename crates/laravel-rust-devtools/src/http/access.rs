@@ -19,6 +19,15 @@ pub(crate) const COOKIE: &str = "devtools_key";
 /// How long the cookie lets someone in. The application checks it, not only the browser.
 pub(crate) const COOKIE_HOURS: i64 = 12;
 
+/// The cookie that remembers a browser that entered the key, as OWASP's device cookies do: its
+/// wrong keys count apart from its address's, so that behind a proxy, someone else's wrong keys
+/// don't hold it off. It lets no one in. It holds when it was issued and a signature like
+/// [`COOKIE`]'s, for this cookie alone.
+pub(crate) const DEVICE_COOKIE: &str = "devtools_device";
+
+/// How long the browser is remembered.
+pub(crate) const DEVICE_DAYS: i64 = 30;
+
 /// Headers a proxy adds that the framework's trusted-proxy check leaves in place. The headers it
 /// removes from a proxy it doesn't trust, such as `X-Forwarded-For`, are gone before any middleware
 /// runs, so they can't tell a proxied request from a local one: these sometimes can.
@@ -95,46 +104,58 @@ impl Access {
             || request.cookie(COOKIE).and_then(value).is_some_and(|value| {
                 request
                     .encrypter()
-                    .is_ok_and(|encrypter| self.signed_and_fresh(&value, encrypter.key()))
+                    .is_ok_and(|encrypter| self.signed_and_fresh(Proof::Key, &value, encrypter.key()))
             })
     }
 
-    /// The cookie's content for someone who entered the key: when, and the signature under
-    /// `app_key` of that time and the key, in hex. It holds nothing that gives the key away, and a
-    /// new key shuts out every cookie made with the old one.
-    pub(crate) fn cookie(&self, app_key: &[u8]) -> laravel::Result<String> {
+    /// The signature of the browser's [`DEVICE_COOKIE`], if the application made it with the
+    /// current key less than [`DEVICE_DAYS`] ago: what tells the browser apart from others at its
+    /// address.
+    pub(crate) fn remembered_device(&self, request: &Request) -> Option<String> {
+        let cookie = request.cookie(DEVICE_COOKIE)?;
+        let encrypter = request.encrypter().ok()?;
+        self.signed_and_fresh(Proof::Device, &cookie, encrypter.key())
+            .then(|| cookie.split_once('.').map(|(_, signature)| signature.to_owned()))
+            .flatten()
+    }
+
+    /// The content of the cookie `proof` names, for someone who entered the key: when, and the
+    /// signature under `app_key` of that time and the key, in hex. It holds nothing that gives the
+    /// key away, and a new key shuts out every cookie made with the old one.
+    pub(crate) fn cookie(&self, proof: Proof, app_key: &[u8]) -> laravel::Result<String> {
         let issued = laravel::now().timestamp().as_second().to_string();
-        let signature = self.mac(app_key, &issued)?.finalize().into_bytes();
+        let signature = self.mac(proof, app_key, &issued)?.finalize().into_bytes();
         Ok(format!("{issued}.{}", hex::encode(signature)))
     }
 
-    /// Whether the cookie's content was made with the current key and `app_key` less than
-    /// [`COOKIE_HOURS`] ago, whatever the browser does with its `Max-Age`.
-    fn signed_and_fresh(&self, cookie: &str, app_key: &[u8]) -> bool {
+    /// Whether the content of the cookie `proof` names was made with the current key and `app_key`
+    /// within the cookie's lifetime, whatever the browser does with its `Max-Age`.
+    fn signed_and_fresh(&self, proof: Proof, cookie: &str, app_key: &[u8]) -> bool {
         let Some((issued, signature)) = cookie.split_once('.') else {
             return false;
         };
         let now = laravel::now().timestamp().as_second();
         let fresh = issued
             .parse::<i64>()
-            .is_ok_and(|issued| issued <= now && now - issued < COOKIE_HOURS * 60 * 60);
-        fresh && self.is_signed(app_key, issued, signature)
+            .is_ok_and(|issued| issued <= now && now - issued < proof.lifetime_in_seconds());
+        fresh && self.is_signed(proof, app_key, issued, signature)
     }
 
     /// Whether `signature`, in hex, is the signature under `app_key` of `issued` and the current
-    /// key. Without a key, nothing is.
-    fn is_signed(&self, app_key: &[u8], issued: &str, signature: &str) -> bool {
+    /// key, for the cookie `proof` names. Without a key, nothing is.
+    fn is_signed(&self, proof: Proof, app_key: &[u8], issued: &str, signature: &str) -> bool {
         self.key.is_some()
             && hex::decode(signature).is_ok_and(|signature| {
-                self.mac(app_key, issued)
+                self.mac(proof, app_key, issued)
                     .is_ok_and(|mac| mac.verify_slice(&signature).is_ok())
             })
     }
 
-    /// HMAC-SHA256 under `app_key` of the time a cookie was issued and the key. HMAC takes a key
-    /// of any length, so it fails for none.
-    fn mac(&self, app_key: &[u8], issued: &str) -> Result<Hmac<Sha256>, hmac::digest::InvalidLength> {
+    /// HMAC-SHA256 under `app_key` of the cookie's purpose, the time it was issued and the key.
+    /// HMAC takes a key of any length, so it fails for none.
+    fn mac(&self, proof: Proof, app_key: &[u8], issued: &str) -> Result<Hmac<Sha256>, hmac::digest::InvalidLength> {
         let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(app_key)?;
+        mac.update(proof.purpose());
         mac.update(issued.as_bytes());
         mac.update(b".");
         mac.update(self.key.as_ref().map_or("", DevtoolsKey::expose).as_bytes());
@@ -148,6 +169,34 @@ impl Access {
         self.key
             .as_ref()
             .is_some_and(|key| bool::from(Sha256::digest(key.expose()).ct_eq(&Sha256::digest(given))))
+    }
+}
+
+/// What a signed cookie proves of its browser.
+#[derive(Clone, Copy)]
+pub(crate) enum Proof {
+    /// [`COOKIE`]: it entered the key, and is let in.
+    Key,
+    /// [`DEVICE_COOKIE`]: it entered the key once, and counts its wrong keys apart.
+    Device,
+}
+
+impl Proof {
+    /// What the signature covers before the time, so that neither cookie passes for the other.
+    /// The key's cookie has nothing there, as before the device cookie, so its cookies stay valid;
+    /// the time is digits, so it can't begin with the device cookie's.
+    fn purpose(self) -> &'static [u8] {
+        match self {
+            Self::Key => b"",
+            Self::Device => b"device:",
+        }
+    }
+
+    fn lifetime_in_seconds(self) -> i64 {
+        match self {
+            Self::Key => COOKIE_HOURS * 60 * 60,
+            Self::Device => DEVICE_DAYS * 24 * 60 * 60,
+        }
     }
 }
 
@@ -284,18 +333,25 @@ mod tests {
         let access = Access::new(Some(DevtoolsKey::new(key.as_str())), true, None);
         let app_key = [7; 32];
         let issued = "1700000000";
-        let signature = hex::encode(access.mac(&app_key, issued).unwrap().finalize().into_bytes());
+        let signature = hex::encode(
+            access
+                .mac(Proof::Key, &app_key, issued)
+                .unwrap()
+                .finalize()
+                .into_bytes(),
+        );
 
         assert_eq!(signature.len(), 64);
         assert!(!signature.contains(&key));
-        assert!(access.is_signed(&app_key, issued, &signature));
-        assert!(!access.is_signed(&[8; 32], issued, &signature));
-        assert!(!access.is_signed(&app_key, "1700000001", &signature));
+        assert!(access.is_signed(Proof::Key, &app_key, issued, &signature));
+        assert!(!access.is_signed(Proof::Key, &[8; 32], issued, &signature));
+        assert!(!access.is_signed(Proof::Key, &app_key, "1700000001", &signature));
         let other = Access::new(Some(DevtoolsKey::new("j".repeat(32))), true, None);
-        assert!(!other.is_signed(&app_key, issued, &signature));
-        assert!(!Access::new(None, true, None).is_signed(&app_key, issued, &signature));
+        assert!(!other.is_signed(Proof::Key, &app_key, issued, &signature));
+        assert!(!Access::new(None, true, None).is_signed(Proof::Key, &app_key, issued, &signature));
+        assert!(!access.is_signed(Proof::Device, &app_key, issued, &signature));
         for broken in [&signature[..63], &signature[..62], "zz", ""] {
-            assert!(!access.is_signed(&app_key, issued, broken), "{broken:?}");
+            assert!(!access.is_signed(Proof::Key, &app_key, issued, broken), "{broken:?}");
         }
     }
 

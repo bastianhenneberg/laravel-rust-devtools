@@ -747,6 +747,115 @@ async fn wrong_keys_are_limited_whatever_client_a_proxy_names() {
         .assert_status(429);
 }
 
+/// Behind one proxy, a browser that entered the key before counts its wrong keys apart, by the
+/// cookie that remembers it: someone else's wrong keys don't hold it off.
+#[tokio::test]
+async fn a_browser_that_entered_the_key_before_keeps_its_own_count() {
+    let root = root("wrong-known");
+    let app = create(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new());
+    let first = app.post("/_devtools/login").with_ip(PROXY).form([("key", KEY)]).await;
+    first.assert_redirect_to("/");
+    let device = first
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .find(|cookie| cookie.starts_with("devtools_device="))
+        .unwrap_or_default()
+        .to_owned();
+    for attribute in [
+        "HttpOnly",
+        "SameSite=Strict",
+        "Path=/_devtools/login",
+        "Max-Age=2592000",
+    ] {
+        assert!(device.contains(attribute), "{device}");
+    }
+    assert!(!device.contains(KEY), "{device}");
+    // It remembers the browser, it doesn't let it in.
+    let remembered = first.cookie("devtools_device").unwrap_or_default();
+    app.get("/_devtools/api/traces")
+        .with_ip(PROXY)
+        .cookie("devtools_device", &remembered)
+        .await
+        .assert_not_found();
+
+    for _ in 0..5 {
+        app.post("/_devtools/login")
+            .with_ip(PROXY)
+            .form([("key", "guess")])
+            .await
+            .assert_status(422);
+    }
+    app.post("/_devtools/login")
+        .with_ip(PROXY)
+        .form([("key", KEY)])
+        .await
+        .assert_status(429);
+    let again = app
+        .post("/_devtools/login")
+        .with_ip(PROXY)
+        .cookie("devtools_device", &remembered)
+        .form([("key", KEY)])
+        .await;
+    again.assert_redirect_to("/");
+    again.assert_cookie_present("devtools_key");
+    // A cookie the application didn't sign, or the key's cookie, counts with the address.
+    let key_cookie = first.cookie("devtools_key").unwrap_or_default();
+    let (issued, _) = remembered.split_once('.').unwrap_or_default();
+    for forged in [format!("{issued}.{}", "0".repeat(64)), key_cookie] {
+        app.post("/_devtools/login")
+            .with_ip(PROXY)
+            .cookie("devtools_device", &forged)
+            .form([("key", KEY)])
+            .await
+            .assert_status(429);
+    }
+
+    // Its own count holds it off after five wrong keys too, and only it.
+    for _ in 0..5 {
+        app.post("/_devtools/login")
+            .with_ip(STRANGER)
+            .cookie("devtools_device", &remembered)
+            .form([("key", "guess")])
+            .await
+            .assert_status(422);
+    }
+    app.post("/_devtools/login")
+        .with_ip(STRANGER)
+        .cookie("devtools_device", &remembered)
+        .form([("key", KEY)])
+        .await
+        .assert_status(429);
+    app.post("/_devtools/login")
+        .with_ip(STRANGER)
+        .form([("key", KEY)])
+        .await
+        .assert_redirect_to("/");
+
+    // One that's too old counts with the address too.
+    app.travel(30.days());
+    app.post("/_devtools/login")
+        .with_ip([198, 51, 100, 1])
+        .cookie("devtools_device", &remembered)
+        .form([("key", "guess")])
+        .await
+        .assert_status(422);
+    for _ in 0..4 {
+        app.post("/_devtools/login")
+            .with_ip([198, 51, 100, 1])
+            .form([("key", "guess")])
+            .await
+            .assert_status(422);
+    }
+    app.post("/_devtools/login")
+        .with_ip([198, 51, 100, 1])
+        .cookie("devtools_device", &remembered)
+        .form([("key", KEY)])
+        .await
+        .assert_status(429);
+}
+
 #[tokio::test]
 async fn a_login_from_another_site_is_refused() {
     let root = root("forgery");

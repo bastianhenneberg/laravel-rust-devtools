@@ -10,6 +10,8 @@ use laravel::foundation::ServiceProvider;
 use crate::gate::DevtoolsGate;
 #[cfg(debug_assertions)]
 use crate::gate::Gate;
+#[cfg(debug_assertions)]
+use crate::switch::Switch;
 
 /// The developer tools' settings, read from the environment.
 ///
@@ -377,8 +379,12 @@ impl ServiceProvider for DevtoolsServiceProvider {
     }
 
     #[cfg(debug_assertions)]
-    fn boot(&self, app: &laravel::container::Container) -> impl Future<Output = laravel::Result<()>> + Send {
-        std::future::ready(debug::boot(app.config()))
+    async fn boot(&self, app: &laravel::container::Container) -> laravel::Result<()> {
+        debug::boot(app.config())?;
+        if let Ok(switch) = app.resolve::<Switch>().await {
+            switch.read().await;
+        }
+        Ok(())
     }
 
     #[cfg(not(debug_assertions))]
@@ -415,6 +421,9 @@ mod debug {
     use laravel::config::Config;
     use laravel::config::app::Environment;
     use laravel::container::Registrar;
+    use laravel::event::Event;
+    use laravel::queue::events::JobProcessed;
+    use laravel::schedule::events::ScheduledTaskStarting;
 
     use super::{Arc, DevtoolsConfig, DevtoolsKey, Enabled};
     use crate::collector::Collector;
@@ -422,6 +431,7 @@ mod debug {
     use crate::gate::Gate;
     use crate::http::Access;
     use crate::store::Store;
+    use crate::switch::Switch;
 
     /// The key's shortest length, and its longest, which is the most a password field takes.
     const KEY_LENGTH: std::ops::RangeInclusive<usize> = 32..=laravel::hash::MAX_PASSWORD_BYTES;
@@ -432,14 +442,36 @@ mod debug {
             return;
         }
         let section = config.section::<DevtoolsConfig>();
+        let switch = Switch::default();
         let store = Arc::new(FileStore::new(config.app.storage_path("devtools")));
-        let collector = Collector::shared(Arc::clone(&store) as Arc<dyn Store>)
+        let collector = Collector::shared(Arc::clone(&store) as Arc<dyn Store>, switch.clone())
             .with_error_text(section.error_text)
             .with_crates(crates.iter().cloned());
         let access = Access::new(section.key.clone(), section.local, gate);
 
-        crate::http::register(app, store, collector.key(), access);
+        app.instance(switch.clone());
+        crate::http::register(app, store, collector.key(), access, switch.clone());
         app.logging().layer(collector);
+        follow_the_switch_between_work(app, &switch);
+    }
+
+    /// A queue worker or the scheduler serves no request that would read the switch: it reads it
+    /// after each job, for the next, and before each scheduled task.
+    fn follow_the_switch_between_work(app: &mut Registrar, switch: &Switch) {
+        let after_job = switch.clone();
+        app.events().listen(move |_: Event<JobProcessed>| {
+            let switch = after_job.clone();
+            async move {
+                switch.read().await;
+            }
+        });
+        let before_task = switch.clone();
+        app.events().listen(move |_: Event<ScheduledTaskStarting>| {
+            let switch = before_task.clone();
+            async move {
+                switch.read().await;
+            }
+        });
     }
 
     pub(super) fn boot(config: &Config) -> laravel::Result<()> {

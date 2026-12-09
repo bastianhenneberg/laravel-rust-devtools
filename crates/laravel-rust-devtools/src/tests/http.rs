@@ -281,6 +281,8 @@ fn switched_off_no_page_gets_the_toolbar_and_nothing_is_recorded() {
         app.scope(crate::activate).await.unwrap();
 
         assert_eq!(recorded(), before);
+        // The first page reads the switch, the next one is recorded again.
+        app.get("/page").await.assert_header_missing("x-devtools-trace");
         app.get("/page").await.assert_see_html("/_devtools/launcher.js?v=");
     });
 }

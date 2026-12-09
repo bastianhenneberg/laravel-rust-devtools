@@ -9,6 +9,7 @@ use laravel::http::{Middleware, Next, Request, Response, StatusCode, header};
 
 use super::access::Access;
 use crate::collector::{Running, running};
+use crate::switch::Switch;
 
 /// The largest HTML page the toolbar is added to; a larger one passes untouched.
 const MAX_PAGE: usize = 5 * 1024 * 1024;
@@ -27,13 +28,17 @@ pub(crate) struct Toolbar {
     pub(crate) access: Access,
     /// The key of the collector whose traces the responses name.
     pub(crate) collector: u64,
+    pub(crate) switch: Switch,
 }
 
 impl Middleware for Toolbar {
     async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
         // Asked once for every path, the developer tools' own too, so that what the gate costs
         // doesn't tell their routes from paths that don't exist; the `Guard` takes the answer.
-        let allowed = self.access.allows(&request).await;
+        // Switched off, a page reads the switch now and then, so that the developer tools come
+        // back by themselves.
+        let switched_on = self.switch.read_if_due().await;
+        let allowed = self.access.allows(&request).await && switched_on;
         request.extensions_mut().insert(Allowed(allowed));
         if super::under(request.path(), super::PREFIX).is_some() || !allowed {
             return Ok(next.run(request).await);

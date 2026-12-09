@@ -12,7 +12,11 @@ All notable changes to this project are documented here. The format follows
   developer tools are gone for everyone, on the application's machine, with the key and through an
   admitting gate alike: every path under `/_devtools`, the login page too, answers as one that
   doesn't exist, no page gets the pill, and nothing is recorded. The history stays. The switch is
-  on until switched off, and is stored under `devtools` in the application's feature store. Before,
+  on until switched off, and is stored under `devtools` in the application's feature store. Each
+  process reads it when it starts, with each request for the developer tools, while it knows them
+  as off with a page at most every 30 seconds, after each queued job and before each scheduled
+  task; the process that switches, with its next request, once what switched it has committed.
+  Before,
   an application could only narrow or widen who sees them with a gate; an application whose own
   switch was an admitting gate left them open on its machine, and so to a proxy there, while the
   switch said off.
@@ -26,8 +30,8 @@ All notable changes to this project are documented here. The format follows
 
 - With the `database` feature store, the default when laravel-rust has a database driver, the
   application needs the `features` table: `laravel::feature::table!()` in a migration. A switch the
-  store can't give counts as off, and the application logs a warning that says so each time it
-  starts: without the table, the developer tools stay off until it exists. An application without a
+  store can't give counts as off, and the process logs a warning once, until it can read it again:
+  without the table, the developer tools stay off until it exists. An application without a
   database uses the `memory` store and needs nothing.
 - An application that kept a switch of its own under the name `devtools` now shares it with the
   developer tools: its stored value decides whether they are on. Remove its own `#[flag]` of that

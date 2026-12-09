@@ -114,9 +114,11 @@ impl Access {
     pub(crate) fn remembered_device(&self, request: &Request) -> Option<String> {
         let cookie = request.cookie(DEVICE_COOKIE)?;
         let encrypter = request.encrypter().ok()?;
-        self.signed_and_fresh(Proof::Device, &cookie, encrypter.key())
-            .then(|| cookie.split_once('.').map(|(_, signature)| signature.to_owned()))
-            .flatten()
+        if !self.signed_and_fresh(Proof::Device, &cookie, encrypter.key()) {
+            return None;
+        }
+        let (_, signature) = cookie.split_once('.')?;
+        Some(signature.to_owned())
     }
 
     /// The content of the cookie `proof` names, for someone who entered the key: when, and the

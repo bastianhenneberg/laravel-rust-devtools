@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use laravel::foundation::ApplicationBuilder;
 use laravel::testing::prelude::*;
 use laravel_rust_devtools::{DevtoolsGate, DevtoolsServiceProvider};
 
@@ -43,6 +44,17 @@ pub(crate) fn create_with(
     provider: DevtoolsServiceProvider,
     more: fn(&mut Router),
 ) -> Application {
+    configure_with(root, more)
+        .with_envs(envs.iter().copied())
+        .with_providers(move |providers| {
+            providers.add(provider.clone());
+        })
+        .create()
+}
+
+/// A local application with a page, a way to sign in and the `web` routes `more` adds, still
+/// without the developer tools.
+pub(crate) fn configure_with(root: &Path, more: fn(&mut Router)) -> ApplicationBuilder {
     crate::harness::configure()
         .with_envs([
             ("APP_BASE_PATH", root.to_string_lossy().as_ref()),
@@ -50,10 +62,6 @@ pub(crate) fn create_with(
             ("APP_URL", "http://localhost:8000"),
             ("APP_KEY", APP_KEY),
         ])
-        .with_envs(envs.iter().copied())
-        .with_providers(move |providers| {
-            providers.add(provider.clone());
-        })
         .with_routing(move |routing, _| {
             routing.web(move |route| {
                 route.get("/page", async || -> laravel::Result<laravel::view::Html> {
@@ -67,7 +75,6 @@ pub(crate) fn create_with(
                 more(route);
             });
         })
-        .create()
 }
 
 /// A local application with the developer tools as they come.

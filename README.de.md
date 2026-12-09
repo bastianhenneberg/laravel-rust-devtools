@@ -68,7 +68,7 @@ laravel::feature::table!();
 
 Eine Anwendung ohne Datenbank nutzt den Store `memory` und braucht nichts; dort gilt der Schalter,
 bis der Prozess endet. Ein Schalter, den der Store nicht liefern kann, etwa ohne die Tabelle, gilt
-als aus, und die Anwendung schreibt das bei jedem Start als Warnung ins Log.
+als aus, und der Prozess schreibt das einmal als Warnung ins Log, bis er ihn wieder lesen kann.
 
 ## 4. Benutzer anbinden
 
@@ -249,10 +249,21 @@ let on = laravel_rust_devtools::is_active().await?;
 Aus sind die DevTools für alle weg, auf dem Rechner der Anwendung und mit dem Schlüssel genauso:
 Jeder Pfad unter `/_devtools`, auch die Anmeldeseite, antwortet wie einer, den es nicht gibt, keine
 Seite bekommt die Pille, und nichts wird aufgezeichnet. Der Verlauf bleibt und ist wieder da, sobald
-sie wieder an sind. Der Prozess, der schaltet, folgt sofort; jeder andere mit seiner nächsten
-Anfrage an die DevTools, die jede Seite mit der Pille stellt, mit seinem nächsten Job oder seiner
-nächsten geplanten Aufgabe, oder wenn er startet. Der Schalter liegt unter `devtools` im
-[Feature-Store](#3-migrieren); ein Schalter, den der Store nicht liefern kann, gilt als aus.
+sie wieder an sind. Der Schalter liegt unter `devtools` im [Feature-Store](#3-migrieren), und jeder
+Prozess liest ihn:
+
+- wenn er startet;
+- mit jeder Anfrage an die DevTools, die jede Seite mit der Pille stellt, damit sie dort sofort weg
+  sind;
+- solange er sie als aus kennt, mit einer Seite höchstens alle 30 Sekunden, damit sie von selbst
+  wiederkommen, auch nach einem Start, als die Datenbank noch nicht erreichbar war;
+- der Prozess, der schaltet, mit seiner nächsten Anfrage, damit ein Schalten in einer Transaktion,
+  die zurückgerollt wird, nichts ändert;
+- ein Queue-Worker nach jedem Job, der Job, der beim Ausschalten läuft, wird also noch
+  aufgezeichnet; der Scheduler vor jeder Aufgabe.
+
+Ein Schalter, den der Store nicht liefern kann, gilt als aus, und der Prozess schreibt das einmal als
+Warnung ins Log, bis er ihn wieder lesen kann.
 
 ## Was ein Trace aufzeichnet
 

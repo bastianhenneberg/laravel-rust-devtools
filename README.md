@@ -66,7 +66,7 @@ laravel::feature::table!();
 
 An application without a database uses the `memory` store and needs nothing; there the switch holds
 until the process ends. A switch the store can't give, such as without the table, counts as off,
-and the application logs a warning that says so each time it starts.
+and the process logs a warning once, until it can read it again.
 
 ## 4. Connect users
 
@@ -236,10 +236,21 @@ let on = laravel_rust_devtools::is_active().await?;
 Off, the developer tools are gone for everyone, on the application's machine and with the key
 alike: every path under `/_devtools`, the login page too, answers as one that doesn't exist, no page
 gets the pill, and nothing is recorded. The history stays, and is there again once they are back
-on. The process that switches follows at once; every other one with its next request for the
-developer tools, which every page with the pill sends, with its next queued job or scheduled task,
-or when it starts. The switch is stored under `devtools` in the [feature store](#3-migrate); a
-switch the store can't give counts as off.
+on. The switch is stored under `devtools` in the [feature store](#3-migrate), and each process
+reads it:
+
+- when it starts;
+- with each request for the developer tools, which every page with the pill sends, so that they
+  are gone at once there;
+- while it knows them as off, with a page at most every 30 seconds, so that they come back by
+  themselves, also after a start while the database was down;
+- the process that switches, with its next request, so that a switch in a transaction that rolls
+  back changes nothing;
+- a queue worker after each job, so the job running while they are switched off is still
+  recorded; the scheduler before each task.
+
+A switch the store can't give counts as off, and the process logs a warning once, until it can
+read it again.
 
 ## What a trace records
 

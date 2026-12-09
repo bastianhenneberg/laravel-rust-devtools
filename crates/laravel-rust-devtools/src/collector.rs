@@ -583,7 +583,7 @@ where
         if ends_request {
             let trace = finish(&mut building);
             drop(building);
-            self.store.put(trace);
+            self.keep(trace);
         }
     }
 
@@ -618,7 +618,7 @@ where
                 if !building.finished {
                     let trace = finish(&mut building);
                     drop(building);
-                    self.store.put(trace);
+                    self.keep(trace);
                 }
             }
             // A span that was never entered lasts until it closes.
@@ -664,6 +664,13 @@ where
 }
 
 impl Collector {
+    /// Puts a finished trace in the store, unless the switch went off while it was recorded.
+    fn keep(&self, trace: Trace) {
+        if self.switch.is_on() {
+            self.store.put(trace);
+        }
+    }
+
     fn start(&self, kind: TraceKind, attributes: &Attributes<'_>) -> Building {
         let mut fields = Fields::new();
         attributes.record(&mut Recorder::new(&mut fields, self.limits, self.masked_in_spans()));

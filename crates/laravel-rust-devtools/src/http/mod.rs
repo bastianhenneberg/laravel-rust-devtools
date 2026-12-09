@@ -81,10 +81,14 @@ pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u6
     app.instance(access.clone());
     app.middleware().append(Hidden {
         access: access.clone(),
-        switch,
+        switch: switch.clone(),
     });
     app.middleware().web(move |web| {
-        web.append(toolbar::Toolbar { access, collector });
+        web.append(toolbar::Toolbar {
+            access,
+            collector,
+            switch: switch.clone(),
+        });
     });
     app.routing().web(move |route| {
         route.prefix(INTERNAL).group(|route| {

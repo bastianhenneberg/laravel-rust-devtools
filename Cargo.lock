@@ -1723,6 +1723,7 @@ dependencies = [
  "hex",
  "hmac",
  "laravel-rust",
+ "laravel-rust-support",
  "log",
  "serde",
  "serde_json",
@@ -2020,6 +2021,17 @@ dependencies = [
  "tokio",
  "ulid",
  "uuid",
+]
+
+[[package]]
+name = "laravel-rust-support"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7da791046f5a056b2d4717c9ee86f64953ec626814cd053ba980c20d599c8d75"
+dependencies = [
+ "hex",
+ "sha2",
+ "subtle",
 ]
 
 [[package]]

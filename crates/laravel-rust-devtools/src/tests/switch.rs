@@ -10,7 +10,7 @@ use laravel::queue::{Queueable, job};
 use laravel::testing::prelude::*;
 
 use crate::DevtoolsServiceProvider;
-use crate::harness::Root;
+use crate::harness::{Root, alone};
 use crate::switch::{Switch, switched_on};
 
 laravel::db::migrations!(fn tables = "src/tests/migrations");
@@ -150,38 +150,73 @@ async fn the_scheduler_reads_the_switch_before_each_task() {
     assert!(!switch.is_on());
 }
 
-/// A switch that can't be read warns once, not with every read while it can't.
-#[tokio::test]
-async fn a_switch_that_cannot_be_read_warns_once() {
-    let root = Root::named("switch-warns-once");
-    std::fs::create_dir_all(&*root).unwrap();
+/// A switch that can't be read warns once, not with every read while it can't, and again once it
+/// could be read in between. Whether a warning is written is decided once for the whole process, so
+/// the test needs the process's subscriber, in a process of its own.
+#[test]
+fn a_switch_that_cannot_be_read_warns_once_each_time() {
+    if !alone!(a_switch_that_cannot_be_read_warns_once_each_time) {
+        return;
+    }
     let warnings = Arc::new(Mutex::new(Vec::new()));
     let written = Arc::clone(&warnings);
-    let _recording = tracing::subscriber::set_default(
-        tracing_subscriber::fmt()
-            .with_ansi(false)
-            .with_writer(move || Warnings(Arc::clone(&written)))
-            .finish(),
-    );
+    tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || Warnings(Arc::clone(&written)))
+        .init();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(warns_once_each_time(&warnings));
+}
 
-    // The process reads it as it starts, and then again and again.
-    let app = crate::app::configure_with(&root, |_| {})
-        .with_envs([("FEATURE_STORE", "database"), ("DB_FEATURE_TABLE", "nowhere")])
-        .with_providers(|providers| {
-            providers.add(DevtoolsServiceProvider::new());
+async fn warns_once_each_time(warnings: &Mutex<Vec<u8>>) {
+    let root = Root::named("switch-warns-once");
+    let warned = || {
+        String::from_utf8(warnings.lock().unwrap().clone())
+            .unwrap()
+            .matches("switch can't be read")
+            .count()
+    };
+    let app = installed(&root).await;
+    let take_the_table_away = async || {
+        app.scope(async || {
+            laravel::db::query!("ALTER TABLE features RENAME TO elsewhere")
+                .statement()
+                .await
         })
-        .create();
-    app.scope(async || {
-        let switch = laravel::resolve::<Switch>().await.unwrap();
-        for _ in 0..3 {
-            assert!(!switch.read().await);
-        }
-    })
-    .await;
+        .await
+        .unwrap();
+    };
+    let bring_it_back = async || {
+        app.scope(async || {
+            laravel::db::query!("ALTER TABLE elsewhere RENAME TO features")
+                .statement()
+                .await
+        })
+        .await
+        .unwrap();
+    };
+    let read_three_times = async |on: bool| {
+        app.scope(async || {
+            let switch = laravel::resolve::<Switch>().await.unwrap();
+            for _ in 0..3 {
+                assert_eq!(switch.read().await, on);
+            }
+        })
+        .await;
+    };
 
-    let warnings = String::from_utf8(warnings.lock().unwrap().clone()).unwrap();
-    assert_eq!(warnings.matches("switch can't be read").count(), 1, "{warnings}");
-    assert!(warnings.contains("nowhere"), "{warnings}");
+    take_the_table_away().await;
+    read_three_times(false).await;
+    assert_eq!(warned(), 1);
+
+    bring_it_back().await;
+    read_three_times(true).await;
+    take_the_table_away().await;
+    read_three_times(false).await;
+    assert_eq!(warned(), 2);
 }
 
 struct Warnings(Arc<Mutex<Vec<u8>>>);

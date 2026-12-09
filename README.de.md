@@ -259,8 +259,7 @@ Prozess liest ihn:
   wiederkommen, auch nach einem Start, als die Datenbank noch nicht erreichbar war;
 - der Prozess, der schaltet, mit seiner nächsten Anfrage, damit ein Schalten in einer Transaktion,
   die zurückgerollt wird, nichts ändert;
-- ein Queue-Worker nach jedem Job, der Job, der beim Ausschalten läuft, wird also noch
-  aufgezeichnet; der Scheduler vor jeder Aufgabe.
+- ein Queue-Worker nach jedem Job; der Scheduler vor jeder Aufgabe.
 
 Ein Schalter, den der Store nicht liefern kann, gilt als aus, und der Prozess schreibt das einmal als
 Warnung ins Log, bis er ihn wieder lesen kann.

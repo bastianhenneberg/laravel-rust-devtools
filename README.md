@@ -246,8 +246,7 @@ reads it:
   themselves, also after a start while the database was down;
 - the process that switches, with its next request, so that a switch in a transaction that rolls
   back changes nothing;
-- a queue worker after each job, so the job running while they are switched off is still
-  recorded; the scheduler before each task.
+- a queue worker after each job; the scheduler before each task.
 
 A switch the store can't give counts as off, and the process logs a warning once, until it can
 read it again.

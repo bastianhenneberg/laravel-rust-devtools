@@ -50,6 +50,7 @@ fn create() -> Application {
                 });
                 route.get("/log", async || {
                     tracing::info!(user = "ada", password = "hunter2", "signed in");
+                    tracing::warn!(url = "postgres://app:hunter3@db/app", "sent Bearer hunter4hunter4");
                     "log"
                 });
                 route.get("/own-span", async || -> laravel::Result<&'static str> {
@@ -194,6 +195,9 @@ async fn log_lines_are_recorded_and_secrets_masked(app: Application) {
     assert_eq!(line.fields["user"], "ada");
     assert_eq!(line.fields["password"], "[masked]");
     assert!(!serde_json::to_string(&trace).unwrap().contains("hunter2"));
+    let line = trace.logs.iter().find(|log| log.message.starts_with("sent")).unwrap();
+    assert_eq!(line.message, "sent Bearer [masked]");
+    assert_eq!(line.fields["url"], "postgres://app:[masked]@db/app");
 }
 
 #[laravel::test(app = create)]

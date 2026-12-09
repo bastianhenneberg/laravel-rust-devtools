@@ -319,9 +319,9 @@ impl DevtoolsServiceProvider {
     /// crate sets targets of its own: name those instead.
     ///
     /// A named crate's lines are recorded by the same rules as the application's: a field whose
-    /// name suggests a secret, such as `password`, `token` or `session_id`, as `[masked]`, and
-    /// everything else as it was written, the line's message and every field with an ordinary
-    /// name. Name only crates whose lines don't carry values that everyone who can read the traces
+    /// name suggests a secret, such as `password`, `token` or `session_id`, as `[masked]`, a
+    /// secret that shows by its shape, such as a bearer token or the password of a URL, as
+    /// `[masked]` within its text, and everything else as it was written. Name only crates whose lines don't carry values that everyone who can read the traces
     /// may not see. Libraries whose lines carry values stay out even when named: the database
     /// drivers `tokio_postgres`, `mysql_async`, `mysql_common` and `rusqlite`, `sqlx` and every
     /// crate named `sqlx_*`, `lettre` and `aws_smithy_runtime`. A build without debug assertions has

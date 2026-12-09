@@ -272,8 +272,10 @@ Values are recorded as they were written, with these exceptions:
   `certificate`, `signature`, `session`, `sessid`, `api_key`, `apikey` or `private_key`, holds a
   word such as `pin`, `otp` or `jwt`, or ends in `key` or `code`, such as `x-api-key`,
   `session_id` or `recovery_codes`, but not `primary_key` or `zip_code`.
-  Masking goes by name only: a secret in a log line's message, or in a field with an ordinary
-  name, is recorded as written.
+- In every other text, a log line's message and a field with an ordinary name, a secret that
+  shows by its shape is masked on its own: the token after `Bearer `, a JSON Web Token, a private
+  key in PEM and the password of a URL (`postgres://app:[masked]@db/app`). Any other secret there,
+  such as a password in a sentence, is recorded as written.
 - What the framework's errors say, and every field named `error`, is recorded as `[masked]` until
   `DEVTOOLS_ERROR_TEXT=true`: a trace keeps an error's kind, where it was raised and when.
 - What a mail, SMS or broadcast says stays out: a trace keeps which message it was, not its

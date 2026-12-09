@@ -287,8 +287,11 @@ Werte werden aufgezeichnet, wie sie geschrieben wurden, mit diesen Ausnahmen:
   `api_key`, `apikey` oder `private_key` enthält, ein Wort wie `pin`, `otp` oder `jwt` hat oder
   auf `key` oder `code` endet, etwa `x-api-key`, `session_id` oder `recovery_codes`, aber nicht
   `primary_key` oder `zip_code`.
-  Maskiert wird nur nach dem Namen: Ein Geheimnis im Text einer Log-Zeile oder in einem Feld mit
-  gewöhnlichem Namen wird aufgezeichnet, wie es geschrieben wurde.
+- In jedem anderen Text, der Meldung einer Log-Zeile und einem Feld mit gewöhnlichem Namen, wird
+  ein Geheimnis, das sich an seiner Form zeigt, für sich maskiert: das Token nach `Bearer `, ein
+  JSON Web Token, ein privater Schlüssel in PEM und das Passwort einer URL
+  (`postgres://app:[masked]@db/app`). Jedes andere Geheimnis dort, etwa ein Passwort in einem Satz,
+  wird aufgezeichnet, wie es geschrieben wurde.
 - Was die Fehler des Frameworks sagen, und jedes Feld namens `error`, wird als `[masked]`
   aufgezeichnet, bis `DEVTOOLS_ERROR_TEXT=true` gesetzt ist: Ein Trace behält die Art des Fehlers,
   wo er entstand und wann.

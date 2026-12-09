@@ -36,6 +36,7 @@ mod gate;
 #[cfg(debug_assertions)]
 mod http;
 mod provider;
+mod redact;
 #[cfg(debug_assertions)]
 mod store;
 mod switch;

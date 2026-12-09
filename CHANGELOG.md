@@ -32,6 +32,9 @@ Nothing else changes in how you use it.
   monitor share. It masks everything the own list did, and more: `crypt`, `bearer`, `certificate` and `sessid`
   (`PHPSESSID`) anywhere in a name, whole words such as `pin`, `otp` and `jwt`, and a last word `key` or `code`
   (`privateKey`, `recovery_codes`, but not `primary_key` or `zip_code`). Such fields are now recorded as `[masked]`.
+- A secret that shows by its shape is masked in every text too, a log line's message and a field with an ordinary
+  name: the token after `Bearer `, a JSON Web Token, a private key in PEM and the password of a URL. The rest of the
+  text stays as written (`postgres://app:[masked]@db/app`).
 
 ### Semver
 

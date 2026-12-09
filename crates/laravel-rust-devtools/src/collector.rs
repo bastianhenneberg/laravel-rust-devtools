@@ -13,6 +13,7 @@ use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::layer::{Context, Layer};
 use tracing_subscriber::registry::{LookupSpan, SpanRef};
 
+use crate::redact;
 use crate::store::Store;
 use crate::switch::Switch;
 use crate::trace::{
@@ -97,8 +98,10 @@ impl Limits {
 /// otherwise, is recorded as written.
 ///
 /// Fields whose name suggests a secret, such as `password`, `x-api-key` or `session_id`, are
-/// recorded as `[masked]`. Masking goes by name: a secret in a log line's message, or in the value
-/// of a field with an ordinary name, is recorded as it was written.
+/// recorded as `[masked]`. In every other text, a secret that shows by its shape is masked on its
+/// own: a bearer token, a JSON Web Token, a private key in PEM and the password of a URL. Any
+/// other secret in a log line's message, or in the value of a field with an ordinary name, is
+/// recorded as it was written.
 #[derive(Debug)]
 pub(crate) struct Collector {
     /// Tells this collector's places in a span's extensions from another's: an application may
@@ -833,7 +836,7 @@ fn level(metadata: &Metadata<'_>) -> Level {
     }
 }
 
-const MASKED: &str = "[masked]";
+pub(crate) const MASKED: &str = "[masked]";
 
 /// Whether a request's span is for a path under the developer tools' own.
 fn devtools_path(attrs: &Attributes<'_>) -> bool {
@@ -924,6 +927,7 @@ impl<'a> Recorder<'a> {
         if !self.keeps(field) {
             return;
         }
+        redact::scrub(&mut text);
         truncate(&mut text, self.limits.value_len);
         if field.name() == "message"
             && let Some(message) = self.message.as_deref_mut()

@@ -280,9 +280,13 @@ nach 4 KiB abgeschnitten.
 
 Werte werden aufgezeichnet, wie sie geschrieben wurden, mit diesen Ausnahmen:
 
-- Ein Feld, dessen Name nach einem Geheimnis klingt, wird als `[masked]` aufgezeichnet: ein Name,
-  der `password`, `passwd`, `secret`, `token`, `authorization`, `cookie`, `session`, `signature`,
-  `api_key`, `apikey`, `private_key` oder `credential` enthält, etwa `x-api-key` oder `session_id`.
+- Ein Feld, dessen Name nach einem Geheimnis klingt, wird als `[masked]` aufgezeichnet, nach der
+  Liste, die sich die Pakete von Laravel for Rust in `laravel-rust-support` teilen
+  (`is_secret_name`): ein Name, der `passw`, `secret`, `token`, `crypt`, `credential`,
+  `authorization`, `bearer`, `cookie`, `certificate`, `signature`, `session`, `sessid`,
+  `api_key`, `apikey` oder `private_key` enthält, ein Wort wie `pin`, `otp` oder `jwt` hat oder
+  auf `key` oder `code` endet, etwa `x-api-key`, `session_id` oder `recovery_codes`, aber nicht
+  `primary_key` oder `zip_code`.
   Maskiert wird nur nach dem Namen: Ein Geheimnis im Text einer Log-Zeile oder in einem Feld mit
   gewöhnlichem Namen wird aufgezeichnet, wie es geschrieben wurde.
 - Was die Fehler des Frameworks sagen, und jedes Feld namens `error`, wird als `[masked]`

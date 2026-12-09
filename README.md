@@ -266,9 +266,12 @@ lines, and counts those it leaves out; a longer value is cut after 4 KiB.
 
 Values are recorded as they were written, with these exceptions:
 
-- A field whose name suggests a secret is recorded as `[masked]`: a name that contains
-  `password`, `passwd`, `secret`, `token`, `authorization`, `cookie`, `session`, `signature`,
-  `api_key`, `apikey`, `private_key` or `credential`, such as `x-api-key` or `session_id`.
+- A field whose name suggests a secret is recorded as `[masked]`, by the list the Laravel for
+  Rust packages share in `laravel-rust-support` (`is_secret_name`): a name that contains
+  `passw`, `secret`, `token`, `crypt`, `credential`, `authorization`, `bearer`, `cookie`,
+  `certificate`, `signature`, `session`, `sessid`, `api_key`, `apikey` or `private_key`, holds a
+  word such as `pin`, `otp` or `jwt`, or ends in `key` or `code`, such as `x-api-key`,
+  `session_id` or `recovery_codes`, but not `primary_key` or `zip_code`.
   Masking goes by name only: a secret in a log line's message, or in a field with an ordinary
   name, is recorded as written.
 - What the framework's errors say, and every field named `error`, is recorded as `[masked]` until

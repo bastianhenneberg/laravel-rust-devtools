@@ -35,6 +35,9 @@ subtle = { version = "2.6.1", default-features = false }
 # runtime: a console command or scheduled task waiting for its trace hands its thread's other tasks
 # to another thread with `block_in_place`, which the framework doesn't offer.
 tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread"] }
+# What the Laravel for Rust packages share (MIT, laravel-rust-support, with no dependency the framework doesn't
+# bring): which field names hold a secret, the same list as the audit log, the MCP log and the monitor.
+laravel-rust-support = "0.1"
 
 [dev-dependencies]
 laravel-rust = { version = "0.3.0", default-features = false, features = ["database-sqlite"] }

@@ -28,6 +28,10 @@ Nothing else changes in how you use it.
   such a path for these methods before any middleware, with an `Allow` header and no session. Their
   `404` still holds nothing of the developer tools, but tells that they are there. The README says
   so; every other route still answers like a path that doesn't exist.
+- Which field names hold a secret comes from `laravel-rust-support`, the list the audit log, the MCP log and the
+  monitor share. It masks everything the own list did, and more: `crypt`, `bearer`, `certificate` and `sessid`
+  (`PHPSESSID`) anywhere in a name, whole words such as `pin`, `otp` and `jwt`, and a last word `key` or `code`
+  (`privateKey`, `recovery_codes`, but not `primary_key` or `zip_code`). Such fields are now recorded as `[masked]`.
 
 ### Semver
 

@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
+use laravel_rust_support::is_secret_name;
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber};
@@ -832,43 +833,7 @@ fn level(metadata: &Metadata<'_>) -> Level {
     }
 }
 
-/// Words in a field's name that mark its value as a secret, compared without case, and with `-`
-/// and `.` counting as `_`, so `X-Api-Key` and `api.key` match `api_key`.
-const SECRETS: &[&str] = &[
-    "password",
-    "passwd",
-    "secret",
-    "token",
-    "authorization",
-    "cookie",
-    "session",
-    "signature",
-    "api_key",
-    "apikey",
-    "private_key",
-    "credential",
-];
-
 const MASKED: &str = "[masked]";
-
-fn is_secret(name: &str) -> bool {
-    let name = name.as_bytes();
-    SECRETS.iter().any(|secret| {
-        name.windows(secret.len()).any(|window| {
-            window
-                .iter()
-                .zip(secret.bytes())
-                .all(|(&byte, wanted)| normalized(byte) == wanted)
-        })
-    })
-}
-
-fn normalized(byte: u8) -> u8 {
-    match byte {
-        b'-' | b'.' => b'_',
-        _ => byte.to_ascii_lowercase(),
-    }
-}
 
 /// Whether a request's span is for a path under the developer tools' own.
 fn devtools_path(attrs: &Attributes<'_>) -> bool {
@@ -947,7 +912,7 @@ impl<'a> Recorder<'a> {
             return;
         }
         let masked = self.masked.contains(&field.name());
-        let value = if masked || is_secret(field.name()) {
+        let value = if masked || is_secret_name(field.name()) {
             MASKED.into()
         } else {
             value
@@ -1033,11 +998,17 @@ mod tests {
             "private-key",
             "session_id",
             "signature",
+            "privateKey",
+            "recovery_codes",
+            "otp",
+            "pin",
+            "bearer",
+            "PHPSESSID",
         ] {
-            assert!(is_secret(name), "{name}");
+            assert!(is_secret_name(name), "{name}");
         }
         for name in ["user", "db.query.text", "cache.key", "route"] {
-            assert!(!is_secret(name), "{name}");
+            assert!(!is_secret_name(name), "{name}");
         }
     }
 

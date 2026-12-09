@@ -100,9 +100,8 @@ impl Limits {
 /// Fields whose name suggests a secret, such as `password`, `x-api-key` or `session_id`, are
 /// recorded as `[masked]`. In every other text, a secret that shows by its shape is masked on its
 /// own: a bearer token, `Basic` credentials, a JSON Web Token, a private key in PEM and the
-/// password of a URL. Any
-/// other secret in a log line's message, or in the value of a field with an ordinary name, is
-/// recorded as it was written.
+/// password of a URL. Any other secret in a log line's message, or in the value of a field with an
+/// ordinary name, is recorded as it was written.
 #[derive(Debug)]
 pub(crate) struct Collector {
     /// Tells this collector's places in a span's extensions from another's: an application may

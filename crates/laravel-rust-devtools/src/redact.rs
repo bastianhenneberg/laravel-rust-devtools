@@ -66,8 +66,9 @@ fn bearer_tokens(text: &str) -> Vec<Range<usize>> {
     found
 }
 
-/// The base64 `user:password` after `Authorization: Basic `, in any case: after the header's name
-/// only, as `basic` alone is an ordinary word.
+/// The base64 `user:password` after `Authorization: Basic `, in any case, also as a map shows the
+/// header (`"authorization": "Basic …"`): after the header's name only, as `basic` alone is an
+/// ordinary word.
 fn basic_credentials(text: &str) -> Vec<Range<usize>> {
     let lower = text.to_ascii_lowercase();
     let mut found = Vec::new();
@@ -76,7 +77,9 @@ fn basic_credentials(text: &str) -> Vec<Range<usize>> {
         let start = at + "basic ".len();
         let start = start + text[start..].len() - text[start..].trim_start_matches(' ').len();
         let end = start + token_len(&text[start..]);
-        let after_header = lower[..at].trim_end().ends_with("authorization:");
+        let after_header = lower[..at]
+            .trim_end_matches([' ', '"', '\'', ':', '='])
+            .ends_with("authorization");
         if after_header && end > start && &text[start..end] != MASKED {
             found.push(start..end);
         }
@@ -113,8 +116,9 @@ fn json_web_tokens(text: &str) -> Vec<Range<usize>> {
 
 /// The password between `user:` and `@` in a URL such as `postgres://app:secret@db/app`, also one
 /// that holds a raw `/`, `?`, `#` or `@`, as a hand-written URL may: it runs to the last `@` before
-/// a space. A user name holds none of these, and a port only digits, so `https://host:8080/?to=a@b`
-/// keeps its port. Where a path holds an `@`, more of the URL is masked than needed.
+/// a space. A user name holds none of these. A port holds only digits, and an `@` behind it in the
+/// query or fragment is no password's end, so `https://host:8080/?to=a@b` keeps its port. Where a
+/// path holds an `@`, more of the URL is masked than needed.
 fn url_passwords(text: &str) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     let mut from = 0;
@@ -130,7 +134,7 @@ fn url_passwords(text: &str) -> Vec<Range<usize>> {
                 .split(['/', '?', '#'])
                 .next()
                 .is_some_and(|first| !first.is_empty() && first.bytes().all(|byte| byte.is_ascii_digit()))
-                && password.contains(['/', '?', '#']);
+                && password.contains(['?', '#']);
             if !port && password != MASKED {
                 found.push(start + colon + 1..start + password_end);
             }
@@ -196,6 +200,10 @@ mod tests {
             scrubbed("authorization:basic YWRhOmh1bnRlcjI="),
             "authorization:basic [masked]"
         );
+        assert_eq!(
+            scrubbed(r#"headers: {"authorization": "Basic YWRhOmh1bnRlcjI="}"#),
+            r#"headers: {"authorization": "Basic [masked]"}"#
+        );
         assert_eq!(scrubbed("a basic configuration"), "a basic configuration");
     }
 
@@ -224,6 +232,10 @@ mod tests {
         );
         assert_eq!(scrubbed("redis://:p?w#d@cache:6379"), "redis://:[masked]@cache:6379");
         assert_eq!(scrubbed("mysql://app:p@ss@db"), "mysql://app:[masked]@db");
+        assert_eq!(
+            scrubbed("postgres://app:2024/pw@db/app"),
+            "postgres://app:[masked]@db/app"
+        );
         assert_eq!(
             scrubbed("https://example.com:8080/invite?to=ada@example.com"),
             "https://example.com:8080/invite?to=ada@example.com"

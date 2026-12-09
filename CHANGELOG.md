@@ -23,6 +23,11 @@ Nothing else changes in how you use it.
   `rusqlite` stay out with them. Named with `with_crates`, they still stay out.
 - A request from another site to the developer tools' routes is refused with the framework's `403`
   instead of `419`, as laravel-rust 0.3 answers a failed CSRF check.
+- With an admitting gate, `POST /_devtools/logout` and `DELETE /_devtools/api/traces` no longer
+  answer whom the gate turns away exactly as a path that doesn't exist: laravel-rust 0.3 answers
+  such a path for these methods before any middleware, with an `Allow` header and no session. Their
+  `404` still holds nothing of the developer tools, but tells that they are there. The README says
+  so; every other route still answers like a path that doesn't exist.
 
 ### Semver
 

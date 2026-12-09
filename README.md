@@ -155,9 +155,14 @@ key. This machine and the key stay a second way in, whatever the gate says. Sinc
 only be asked once the session has started, the developer tools' routes take everyone's requests
 for the methods they have, and answer `404` to whom the gate turns away, before any CSRF check:
 the answer the application gives a path that doesn't exist, as long as its `web` routes end with
-a fallback that answers `404` without the CSRF check, which has nothing to protect there. With
-another fallback, or none, whom it turns away gets nothing the developer tools hold, but can tell
-that they are there, as from the CSRF check's `403` or cookie for a path that doesn't exist. With
+a fallback that answers `404` without the CSRF check, which has nothing to protect there. Two
+routes are the exception, `POST /_devtools/logout` and `DELETE /_devtools/api/traces`: since
+laravel-rust 0.3 a path no route takes reaches the fallback only with `GET` and `HEAD`, and gets
+for other methods the router's bare `404` with an `Allow` header and no session, while these two
+answer after the session started, with its cookie and no `Allow`. From that, whom the gate turns
+away can tell that the developer tools are there, but gets nothing they hold. With another
+fallback, or none, the same holds for every route: a `404` with nothing of the developer tools,
+whose cookies differ from those of a path that doesn't exist. With
 `APP_DEBUG=true`, so does the error page of an error before the gate, or in it, such as a session
 store that can't be reached: it names the route:
 

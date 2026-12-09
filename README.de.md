@@ -164,10 +164,15 @@ hinein, was immer das Gate sagt. Weil das Gate erst gefragt werden kann, wenn di
 begonnen hat, nehmen die Routen der DevTools die Anfragen aller an, für die Methoden, die sie
 haben, und antworten dem, den das Gate abweist, mit `404`, vor jeder CSRF-Prüfung: mit der
 Antwort, die die Anwendung für einen Pfad gibt, den es nicht gibt, solange ihre `web`-Routen mit
-einem Fallback enden, der `404` ohne CSRF-Prüfung antwortet, die dort nichts zu schützen hat. Mit
-einem anderen Fallback oder ohne einen bekommt, wen es abweist, nichts von dem, was die DevTools
-halten, kann aber erkennen, dass es sie gibt, etwa an der `403` oder dem Cookie der CSRF-Prüfung
-für einen Pfad, den es nicht gibt. Mit `APP_DEBUG=true` gilt das auch für die Fehlerseite eines
+einem Fallback enden, der `404` ohne CSRF-Prüfung antwortet, die dort nichts zu schützen hat. Zwei
+Routen sind die Ausnahme, `POST /_devtools/logout` und `DELETE /_devtools/api/traces`: Seit
+laravel-rust 0.3 erreicht ein Pfad, den keine Route nimmt, den Fallback nur mit `GET` und `HEAD`
+und bekommt für andere Methoden die nackte `404` des Routers mit `Allow`-Header und ohne Sitzung,
+während diese beiden nach dem Start der Sitzung antworten, mit ihrem Cookie und ohne `Allow`.
+Daran kann, wen das Gate abweist, erkennen, dass es die DevTools gibt, bekommt aber nichts von dem,
+was sie halten. Mit einem anderen Fallback oder ohne einen gilt dasselbe für jede Route: eine `404`
+ohne etwas von den DevTools, deren Cookies sich von denen eines Pfads unterscheiden, den es nicht
+gibt. Mit `APP_DEBUG=true` gilt das auch für die Fehlerseite eines
 Fehlers vor dem Gate oder in ihm, etwa wenn der Sitzungsspeicher nicht erreichbar ist: Sie nennt
 die Route:
 

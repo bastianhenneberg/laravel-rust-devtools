@@ -341,13 +341,24 @@ fn seen_in(response: &TestResponse) -> (u16, Vec<(String, String)>, String) {
     )
 }
 
+/// Whether a developer tools' route exists for `method` other than `GET` and `HEAD`. Whom an
+/// admitting gate turns away gets its `404` after the session started, while a path no route takes
+/// gets the router's for such a method, before any middleware.
+fn routed_beyond_get(method: &Method, path: &str) -> bool {
+    matches!(
+        (method, path),
+        (&Method::POST, "/_devtools/logout") | (&Method::DELETE, "/_devtools/api/traces")
+    )
+}
+
 /// Whoever may not see the developer tools gets for each of their paths what the application gives
 /// the same request for a path that doesn't exist: the same status, body and headers, its fallback,
 /// session cookie, CSRF check and `Allow` header included. So does a request for the path where the
 /// routes really are. Whom an admitting gate turns away, too, from an application whose fallback
-/// answers `laravel::abort(404)` without the CSRF check, as the README advises. With another
-/// fallback, or none, the answer is still a `404` that holds nothing of the developer tools, but
-/// may tell that they are there, by the CSRF check's `403` or cookie an unknown path gets.
+/// answers `laravel::abort(404)` without the CSRF check, as the README advises, except on the two
+/// routes that exist for a method other than `GET` and `HEAD`. There, and with another fallback,
+/// or none, the answer is still a `404` that holds nothing of the developer tools, but may tell
+/// that they are there, by the session cookie or the `Allow` header.
 #[tokio::test]
 async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
     const PATHS: [&str; 16] = [
@@ -438,7 +449,7 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
                         "{method} {path} {site} stranger={stranger} condition={condition:?} \
                          fallback={fallback:?} admitting={admitting}"
                     );
-                    if admitting && fallback != Fallback::Unchecked {
+                    if admitting && (fallback != Fallback::Unchecked || routed_beyond_get(&method, path)) {
                         assert!(answer == unknown || answer.0 == 404, "{what}: {}", answer.0);
                         assert!(!answer.2.contains("devtools"), "{what}");
                     } else {
@@ -454,10 +465,11 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
     }
     // GET and HEAD three times each: without a condition, with `*` and with the entity tag.
     assert_eq!(compared, 6 * 2 * 2 * ((4 + 2 * 3) * PATHS.len() + 3));
-    // Among them a session cookie, the CSRF check's `403` and an `Allow` header.
+    // Among them a session cookie and an `Allow` header. No CSRF check's `403`: a path no route
+    // takes reaches the fallback only with `GET` and `HEAD`, which the check lets through.
     assert!(kinds.contains(&(404, true, false)), "{kinds:?}");
-    assert!(kinds.iter().any(|kind| kind.0 == 403 && kind.1), "{kinds:?}");
     assert!(kinds.contains(&(404, false, true)), "{kinds:?}");
+    assert!(kinds.iter().all(|kind| kind.0 == 404), "{kinds:?}");
 }
 
 /// A request on this machine counts as someone else's when its host is in doubt: two `Host`

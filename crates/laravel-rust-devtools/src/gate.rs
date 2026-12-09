@@ -15,7 +15,7 @@ use laravel::http::Request;
 /// developer tools' own pages with `404`. How the provider sets it decides whom it asks:
 ///
 /// - Set with [`with_gate`], it narrows: it is asked only for those the provider lets in, on the
-///   application's machine or with the key. The CSRF check may answer before it with `419`, and the
+///   application's machine or with the key. The CSRF check may answer before it with `403`, and the
 ///   router, for a method a route doesn't have, with `405`, or `200` for `OPTIONS`, and `Allow`: it
 ///   hides what the developer tools hold, not that they are there.
 /// - Set with [`with_admitting_gate`], it also lets in on its own: it is asked for everyone else,

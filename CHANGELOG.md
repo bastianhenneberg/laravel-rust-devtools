@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.0 – Unreleased
+
+The crate runs on laravel-rust 0.3, whose own database drivers replace sqlx.
+
+### Upgrading from 0.5
+
+Upgrade the application to laravel-rust 0.3 first, as its `docs/upgrade.md` describes, and raise this
+dependency to `0.6` in the same step: the earlier releases of this crate need laravel-rust 0.2 or 0.1.
+Nothing else changes in how you use it.
+
+### Changed
+
+- Requires laravel-rust 0.3.
+- The lines of the framework's new database drivers stay out of every trace, like those of `sqlx`
+  before: `tokio_postgres` writes each statement with its parameters, such as a token's hash or an
+  address, and `mysql_async`, with its `tracing` feature, a query's SQL. `mysql_common` and
+  `rusqlite` stay out with them. Named with `with_crates`, they still stay out.
+- A request from another site to the developer tools' routes is refused with the framework's `403`
+  instead of `419`, as laravel-rust 0.3 answers a failed CSRF check.
+
+### Semver
+
+A minor release: the framework's types are part of the public API, and they are those of
+laravel-rust 0.3. Every function and its signature stay.
+
 ## 0.5.0 – 2026-12-09
 
 ### Added

@@ -55,6 +55,10 @@ fn record() -> Vec<Trace> {
             routing.web(|route| {
                 route.get("/log-crate", async || -> laravel::Result<&'static str> {
                     library_line("reqwest::connect", "starting new connection 'db.internal'");
+                    library_line(
+                        "tokio_postgres::query",
+                        "executing statement s0 with parameters: [\"top-secret-parameter\"]",
+                    );
                     library_line("sqlx::query", "SELECT 'top-secret-literal'");
                     log::info!("the application's own line");
                     Ok("log")

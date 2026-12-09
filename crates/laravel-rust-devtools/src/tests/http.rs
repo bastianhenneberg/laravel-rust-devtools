@@ -545,7 +545,7 @@ async fn the_api_forgets_every_trace() {
     app.delete("/_devtools/api/traces")
         .header("sec-fetch-site", "cross-site")
         .await
-        .assert_status(419);
+        .assert_status(403);
     assert_eq!(names(&app.get("/_devtools/api/traces").await).len(), 3);
 
     app.delete("/_devtools/api/traces").await.assert_no_content();
@@ -681,8 +681,8 @@ async fn clearing_without_the_browser_s_word_needs_the_xsrf_token() {
             .header("sec-fetch-site", "same-site")
     };
 
-    clear().await.assert_status(419);
-    clear().header("x-xsrf-token", "forged").await.assert_status(419);
+    clear().await.assert_status(403);
+    clear().header("x-xsrf-token", "forged").await.assert_status(403);
     assert_eq!(names(&app.get("/_devtools/api/traces").await).len(), 3);
 
     clear().header("x-xsrf-token", &token).await.assert_no_content();
@@ -705,7 +705,7 @@ async fn an_admitted_browser_clears_only_from_the_same_origin() {
         .header("sec-fetch-site", "cross-site")
         .with_cookies_from(&signed_in)
         .await
-        .assert_status(419);
+        .assert_status(403);
     let left = app
         .get("/_devtools/api/traces")
         .with_ip(PROXY)

@@ -82,7 +82,7 @@ impl Access {
     /// need the session.
     pub(crate) fn admits(&self, request: &Request) -> bool {
         self.this_machine_or_key(request, |cookie| {
-            // `EncryptCookies` puts a MAC of the cookie's name before the value; laravel-rust 0.2
+            // `EncryptCookies` puts a MAC of the cookie's name before the value; laravel-rust 0.3
             // decrypts cookies this way only inside the framework. A value that doesn't decrypt is
             // taken as it came, as from an application that leaves the cookie unencrypted: either
             // way, its own signature proves it.

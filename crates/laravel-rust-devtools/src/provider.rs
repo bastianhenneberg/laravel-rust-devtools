@@ -322,7 +322,8 @@ impl DevtoolsServiceProvider {
     /// name suggests a secret, such as `password`, `token` or `session_id`, as `[masked]`, and
     /// everything else as it was written, the line's message and every field with an ordinary
     /// name. Name only crates whose lines don't carry values that everyone who can read the traces
-    /// may not see. Libraries whose lines carry values stay out even when named: `sqlx` and every
+    /// may not see. Libraries whose lines carry values stay out even when named: the database
+    /// drivers `tokio_postgres`, `mysql_async`, `mysql_common` and `rusqlite`, `sqlx` and every
     /// crate named `sqlx_*`, `lettre` and `aws_smithy_runtime`. A build without debug assertions has
     /// no developer tools, and drops the names.
     ///

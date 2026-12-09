@@ -15,7 +15,8 @@ nicht offiziell von Laravel. English: [README.md](https://github.com/bastianhenn
 
 ## Voraussetzungen
 
-- laravel-rust 0.2 (eine Anwendung auf laravel-rust 0.1 bleibt bei Version 0.2.1 dieses Crates)
+- laravel-rust 0.3 (eine Anwendung auf laravel-rust 0.2 bleibt bei Version 0.5 dieses Crates, eine auf 0.1
+  bei Version 0.2.1)
 - Rust 1.99 oder neuer
 - Kein Node und keine eigene Datenbank: Der Verlauf liegt in Dateien, und die Skripte der Pille und
   des Panels sind ins Crate eingebaut. Der Schalter liegt im Feature-Store der Anwendung (siehe
@@ -165,7 +166,7 @@ haben, und antworten dem, den das Gate abweist, mit `404`, vor jeder CSRF-Prüfu
 Antwort, die die Anwendung für einen Pfad gibt, den es nicht gibt, solange ihre `web`-Routen mit
 einem Fallback enden, der `404` ohne CSRF-Prüfung antwortet, die dort nichts zu schützen hat. Mit
 einem anderen Fallback oder ohne einen bekommt, wen es abweist, nichts von dem, was die DevTools
-halten, kann aber erkennen, dass es sie gibt, etwa an der `419` oder dem Cookie der CSRF-Prüfung
+halten, kann aber erkennen, dass es sie gibt, etwa an der `403` oder dem Cookie der CSRF-Prüfung
 für einen Pfad, den es nicht gibt. Mit `APP_DEBUG=true` gilt das auch für die Fehlerseite eines
 Fehlers vor dem Gate oder in ihm, etwa wenn der Sitzungsspeicher nicht erreichbar ist: Sie nennt
 die Route:
@@ -284,9 +285,10 @@ Werte werden aufgezeichnet, wie sie geschrieben wurden, mit diesen Ausnahmen:
   wo er entstand und wann.
 - Was eine Mail, SMS oder ein Broadcast sagt, bleibt draußen: Ein Trace behält, welche Nachricht es
   war, nicht Empfänger, Betreff, Text oder Inhalt.
-- Bibliotheken, deren Zeilen Werte tragen, werden nie aufgezeichnet: `sqlx` und jedes Crate namens
-  `sqlx_*` (das SQL einer Abfrage mit seinen Werten), `lettre` (das SMTP-Gespräch) und
-  `aws_smithy_runtime` (der Schlüssel eines S3-Objekts). Erkannt werden heruntergeladene Crates
+- Bibliotheken, deren Zeilen Werte tragen, werden nie aufgezeichnet: die Datenbanktreiber des
+  Frameworks `tokio_postgres`, `mysql_async`, `mysql_common` und `rusqlite`, dazu `sqlx` und jedes
+  Crate namens `sqlx_*` (das SQL einer Abfrage mit seinen Parametern oder Werten), `lettre` (das
+  SMTP-Gespräch) und `aws_smithy_runtime` (der Schlüssel eines S3-Objekts). Erkannt werden heruntergeladene Crates
   daran, wo Cargo ihre Quellen ablegt; ein Build, der sie anderswo hat, etwa mit `cargo vendor`, Nix
   oder `--remap-path-prefix`, zeichnet auch die Zeilen anderer heruntergeladener Crates auf.
 

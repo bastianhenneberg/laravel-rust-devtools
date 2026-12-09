@@ -61,8 +61,8 @@ fn create() -> Application {
                 route.get("/held-span", async || {
                     let span = tracing::info_span!("import");
                     span.in_scope(|| tracing::info!("imported"));
-                    // A library may keep a span's handle after the work in it is done, as sqlx's
-                    // SQLite worker does: this one is never dropped.
+                    // A library may keep a span's handle after the work in it is done, as a
+                    // database driver's worker may: this one is never dropped.
                     std::mem::forget(span);
                     "held"
                 });

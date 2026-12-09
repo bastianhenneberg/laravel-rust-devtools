@@ -347,7 +347,7 @@ fn seen_in(response: &TestResponse) -> (u16, Vec<(String, String)>, String) {
 /// routes really are. Whom an admitting gate turns away, too, from an application whose fallback
 /// answers `laravel::abort(404)` without the CSRF check, as the README advises. With another
 /// fallback, or none, the answer is still a `404` that holds nothing of the developer tools, but
-/// may tell that they are there, by the CSRF check's `419` or cookie an unknown path gets.
+/// may tell that they are there, by the CSRF check's `403` or cookie an unknown path gets.
 #[tokio::test]
 async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
     const PATHS: [&str; 16] = [
@@ -454,9 +454,9 @@ async fn a_shut_out_request_gets_what_an_unknown_path_gets() {
     }
     // GET and HEAD three times each: without a condition, with `*` and with the entity tag.
     assert_eq!(compared, 6 * 2 * 2 * ((4 + 2 * 3) * PATHS.len() + 3));
-    // Among them a session cookie, the CSRF check's `419` and an `Allow` header.
+    // Among them a session cookie, the CSRF check's `403` and an `Allow` header.
     assert!(kinds.contains(&(404, true, false)), "{kinds:?}");
-    assert!(kinds.iter().any(|kind| kind.0 == 419 && kind.1), "{kinds:?}");
+    assert!(kinds.iter().any(|kind| kind.0 == 403 && kind.1), "{kinds:?}");
     assert!(kinds.contains(&(404, false, true)), "{kinds:?}");
 }
 
@@ -867,7 +867,7 @@ async fn a_login_from_another_site_is_refused() {
         .header("sec-fetch-site", "cross-site")
         .form([("key", KEY)])
         .await;
-    forged.assert_status(419);
+    forged.assert_status(403);
     forged.assert_cookie_missing("devtools_key");
 }
 
@@ -1056,7 +1056,7 @@ async fn logging_out_needs_the_page_s_own_word() {
 
     for forged in [logout(), logout().header("x-xsrf-token", "forged")] {
         let refused = forged.await;
-        refused.assert_status(419);
+        refused.assert_status(403);
         refused.assert_cookie_missing("devtools_key");
     }
 }

@@ -14,7 +14,8 @@ Deutsch: [README.de.md](https://github.com/bastianhenneberg/laravel-rust-devtool
 
 ## Requirements
 
-- laravel-rust 0.2 (an application on laravel-rust 0.1 stays on version 0.2.1 of this crate)
+- laravel-rust 0.3 (an application on laravel-rust 0.2 stays on version 0.5 of this crate, one on 0.1 on
+  version 0.2.1)
 - Rust 1.99 or later
 - No Node, and no database of its own: the history lives in files, and the pill's and the panel's
   scripts are built into the crate. The switch lives in the application's feature store (see
@@ -156,7 +157,7 @@ for the methods they have, and answer `404` to whom the gate turns away, before 
 the answer the application gives a path that doesn't exist, as long as its `web` routes end with
 a fallback that answers `404` without the CSRF check, which has nothing to protect there. With
 another fallback, or none, whom it turns away gets nothing the developer tools hold, but can tell
-that they are there, as from the CSRF check's `419` or cookie for a path that doesn't exist. With
+that they are there, as from the CSRF check's `403` or cookie for a path that doesn't exist. With
 `APP_DEBUG=true`, so does the error page of an error before the gate, or in it, such as a session
 store that can't be reached: it names the route:
 
@@ -269,9 +270,10 @@ Values are recorded as they were written, with these exceptions:
   `DEVTOOLS_ERROR_TEXT=true`: a trace keeps an error's kind, where it was raised and when.
 - What a mail, SMS or broadcast says stays out: a trace keeps which message it was, not its
   recipients, subject, text or payload.
-- Libraries whose lines carry values are never recorded: `sqlx` and every crate named `sqlx_*`
-  (a query's SQL with its literals), `lettre` (the SMTP conversation) and `aws_smithy_runtime`
-  (an S3 object's key). They are told apart by where Cargo keeps their sources; a build that keeps
+- Libraries whose lines carry values are never recorded: the framework's database drivers
+  `tokio_postgres`, `mysql_async`, `mysql_common` and `rusqlite`, and `sqlx` with every crate named
+  `sqlx_*` (a query's SQL with its parameters or literals), `lettre` (the SMTP conversation) and
+  `aws_smithy_runtime` (an S3 object's key). They are told apart by where Cargo keeps their sources; a build that keeps
   them elsewhere, such as `cargo vendor`, Nix or `--remap-path-prefix`, records the lines of other
   downloaded crates too.
 

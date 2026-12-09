@@ -143,9 +143,9 @@ fn a_query_s_literals_stay_out_of_the_trace() {
 
     let [trace] = traces("GET /literal").try_into().unwrap();
     assert_eq!(trace.spans[0].fields["db.query.text"], "SELECT ?");
-    // sqlx writes its own line for each query, on SQLite's worker thread, with the SQL as written.
+    // The query runs on the SQLite driver's worker thread; no line of the driver reaches the trace.
     assert!(
-        trace.logs.iter().all(|log| !log.target.starts_with("sqlx")),
+        trace.logs.iter().all(|log| !log.target.starts_with("rusqlite")),
         "{:#?}",
         trace.logs
     );

@@ -76,11 +76,13 @@ impl Limits {
 /// The libraries under the framework stay out, in two ways:
 ///
 /// - Libraries whose lines carry values are never recorded, wherever their sources are and even
-///   when named with [`with_crates`](Self::with_crates): `sqlx` and every crate named `sqlx_*`,
-///   whose lines carry a query's SQL with its literals; `lettre`, whose lines carry the SMTP
-///   conversation; and `aws_smithy_runtime`, whose lines carry an S3 object's key. The list covers
-///   the libraries under the framework: an application that adds a library of its own that logs
-///   values, and builds from vendored or remapped sources, has to filter that library itself.
+///   when named with [`with_crates`](Self::with_crates): the framework's database drivers
+///   `tokio_postgres`, `mysql_async`, `mysql_common` and `rusqlite`, and `sqlx` with every crate
+///   named `sqlx_*`, whose lines carry a query's SQL with its parameters or literals; `lettre`,
+///   whose lines carry the SMTP conversation; and `aws_smithy_runtime`, whose lines carry an S3
+///   object's key. The list covers the libraries under the framework: an application that adds a
+///   library of its own that logs values, and builds from vendored or remapped sources, has to
+///   filter that library itself.
 /// - The rest are told apart by where Cargo keeps their sources: a crate from a registry or Git.
 ///   A build that keeps them elsewhere, such as `cargo vendor`, Nix or `--remap-path-prefix`, records
 ///   their lines too. To record a downloaded package, name it with
@@ -150,7 +152,7 @@ impl Collector {
     ///
     /// A line belongs to a crate by its target's first part, which is the crate's name unless the
     /// crate sets targets of its own: name those instead. Libraries whose lines carry values, such
-    /// as `sqlx`, stay out even when named.
+    /// as `tokio_postgres`, stay out even when named.
     #[must_use]
     pub(crate) fn with_crates<I>(mut self, crates: I) -> Self
     where
@@ -283,14 +285,24 @@ fn next_id() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// Whether a library's lines carry values: SQL with its literals, a mail's SMTP conversation, or
-/// an S3 object's key (`aws_smithy_runtime` logs the endpoint parameters, which hold it).
+/// Whether a library's lines carry values: SQL with its parameters or literals, a mail's SMTP
+/// conversation, or an S3 object's key (`aws_smithy_runtime` logs the endpoint parameters, which
+/// hold it).
+///
+/// The framework's database drivers: `tokio_postgres` writes each statement with its parameters at
+/// `DEBUG`; `mysql_async`, with its `tracing` feature, which any crate of the application may turn
+/// on, puts a query's SQL in its spans; `mysql_common` and `rusqlite` stay out with their drivers.
+/// `sqlx`, which the framework used before 0.3 and an application may still use itself, writes a
+/// query's SQL with its literals.
 ///
 /// This list keeps values out of a trace, whatever the build. Where a library's sources are keeps
 /// out only noise: a build that moves them, such as `cargo vendor`, defeats it. Every crate named
 /// `sqlx_*` is left out, an application's own too, so that no driver of `sqlx` slips through.
 fn carries_values(crate_name: &str) -> bool {
-    matches!(crate_name, "sqlx" | "lettre" | "aws_smithy_runtime") || crate_name.starts_with("sqlx_")
+    matches!(
+        crate_name,
+        "tokio_postgres" | "mysql_async" | "mysql_common" | "rusqlite" | "sqlx" | "lettre" | "aws_smithy_runtime"
+    ) || crate_name.starts_with("sqlx_")
 }
 
 /// Whether `file` belongs to a crate Cargo downloaded: from a registry, such as crates.io, or from
@@ -317,7 +329,7 @@ const TICK: &str = "laravel::tick";
 const UNTRACED: &str = "laravel::untraced";
 
 // The targets and the one message whose error text a trace masks: the framework writes every other
-// error's text in a field named `error`. Read from laravel-rust 0.2.0's sources: a later
+// error's text in a field named `error`. Read from laravel-rust 0.3.0's sources: a later
 // version may write an error's text elsewhere, and its tests in `error_text.rs` are the check.
 const ERRORS: &str = "laravel::errors";
 const COOKIE: &str = "laravel::cookie";
@@ -588,8 +600,8 @@ where
     }
 
     /// A span lasts until it was last left, not until it closes: a library may keep a handle to a
-    /// span after the work in it is done, such as sqlx's SQLite worker thread, which lets go of a
-    /// query's span only after the query's caller has moved on.
+    /// span after the work in it is done, such as a database driver's worker thread, which lets go
+    /// of a query's span only after the query's caller has moved on.
     fn on_exit(&self, id: &Id, ctx: Context<'_, S>) {
         let Some(span) = ctx.span(id) else { return };
         let extensions = span.extensions();
@@ -1030,7 +1042,7 @@ mod tests {
     }
 
     const REGISTRY: &str =
-        "/home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/sqlx-core-0.8.6/src/logger.rs";
+        "/home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-postgres-0.7.19/src/query.rs";
 
     #[test]
     fn crates_from_a_registry_or_git_are_downloaded() {
@@ -1056,7 +1068,7 @@ mod tests {
 
         assert!(collector.admits("laravel::db", Some(REGISTRY)));
         assert!(collector.admits("app::orders", Some("src/orders.rs")));
-        assert!(!collector.admits("sqlx::query", Some(REGISTRY)));
+        assert!(!collector.admits("tokio_postgres::query", Some(REGISTRY)));
         assert!(!collector.admits("lettre::transport", Some(REGISTRY)));
         assert!(!collector.admits("app::orders", None));
     }
@@ -1071,9 +1083,27 @@ mod tests {
 
     #[test]
     fn libraries_that_carry_values_stay_out_wherever_their_sources_are() {
-        let collector = Collector::new(MemoryStore::new(1)).with_crates(["sqlx", "sqlx-postgres", "lettre"]);
+        let collector = Collector::new(MemoryStore::new(1)).with_crates([
+            "tokio-postgres",
+            "mysql_async",
+            "mysql-common",
+            "rusqlite",
+            "sqlx",
+            "sqlx-postgres",
+            "lettre",
+        ]);
 
         for (target, file) in [
+            (
+                "tokio_postgres::query",
+                "/app/vendor/tokio-postgres-0.7.19/src/query.rs",
+            ),
+            (
+                "mysql_async::conn::routines::exec",
+                "/deps/mysql_async-0.37.1/src/conn/routines/exec.rs",
+            ),
+            ("mysql_common::packets", "/deps/mysql_common-0.37.3/src/packets/mod.rs"),
+            ("rusqlite", "/deps/rusqlite-0.43.0/src/lib.rs"),
             ("sqlx::query", "/app/vendor/sqlx-core-0.8.6/src/logger.rs"),
             (
                 "sqlx_postgres::connection",

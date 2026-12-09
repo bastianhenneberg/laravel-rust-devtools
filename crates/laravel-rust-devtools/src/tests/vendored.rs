@@ -30,7 +30,7 @@ fn a_vendored_or_remapped_library_s_sql_stays_out() {
     }
     let store = Arc::new(MemoryStore::new(10));
     // Naming them doesn't let them in either.
-    let collector = Collector::new(Arc::clone(&store)).with_crates(["sqlx", "lettre"]);
+    let collector = Collector::new(Arc::clone(&store)).with_crates(["tokio-postgres", "sqlx", "lettre"]);
     let app = crate::harness::configure()
         .with_logging(move |logging, _| {
             logging.layer(collector.clone());
@@ -39,6 +39,11 @@ fn a_vendored_or_remapped_library_s_sql_stays_out() {
             routing.web(|route| {
                 route.get("/vendored", async || -> laravel::Result<&'static str> {
                     // cargo vendor
+                    library_line(
+                        "/app/vendor/tokio-postgres-0.7.19/src/query.rs",
+                        "tokio_postgres::query",
+                        "executing statement s0 with parameters: [\"vendored-literal\"]",
+                    );
                     library_line("/app/vendor/sqlx-core-0.8.6/src/logger.rs", "sqlx::query", "SELECT 'vendored-literal'");
                     // --remap-path-prefix=$CARGO_HOME/registry/src/<index>=/deps
                     library_line("/deps/sqlx-core-0.8.6/src/logger.rs", "sqlx::query", "SELECT 'remapped-literal'");

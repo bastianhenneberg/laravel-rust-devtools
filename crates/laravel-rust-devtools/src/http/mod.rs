@@ -97,7 +97,7 @@ pub(crate) fn register(app: &mut Registrar, store: Arc<dyn Store>, collector: u6
                 route.post("/login", login::store);
             }
             // The `Guard` checks the CSRF token itself, after the gate, so that whom it turns away
-            // gets the `404` and none of the check's cookie or `419`.
+            // gets the `404` and none of the check's cookie or `403`.
             route
                 .middleware(Guard)
                 .without_middleware::<PreventRequestForgery>()

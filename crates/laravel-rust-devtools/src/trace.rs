@@ -220,8 +220,8 @@ pub(crate) struct SpanRecord {
 pub(crate) enum SpanState {
     /// Still open and never left: still running, such as background work waiting for something.
     Running,
-    /// Still open, but left after this long: held by a library after its work was done, as sqlx's
-    /// SQLite worker holds a query's span for a moment, or still running after a pause, of which
+    /// Still open, but left after this long: held by a library after its work was done, as a
+    /// database driver's worker may hold a query's span for a moment, or still running after a pause, of which
     /// this is only the part before it.
     Left(Duration),
     /// Closed, after this long: until it was last left, or until it closed if it was never left.

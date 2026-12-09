@@ -46,7 +46,7 @@ const TEMPORARY: &str = ".tmp";
 /// command or a task run by `schedule:run` ends its process, so it waits up to two seconds for its
 /// trace to be written once it is handed over; on a multi-threaded runtime, the thread's other tasks
 /// run on meanwhile. That happens when the work's span closes, which a
-/// database library can delay until after the work has returned: sqlx's SQLite worker thread lets go
+/// database library can delay until after the work has returned: a driver's worker thread may let go
 /// of a query's span only after the query's caller has moved on. A process that ends right after its
 /// work may then, rarely, lose that work's trace. When more traces wait than the writer can keep up
 /// with, new ones are discarded, and the log says so once for each reason.

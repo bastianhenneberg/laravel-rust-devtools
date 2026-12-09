@@ -34,8 +34,8 @@ Nothing else changes in how you use it.
   (`privateKey`, `recovery_codes`, but not `primary_key` or `zip_code`). Such fields are now recorded as `[masked]`.
 - A secret that shows by its shape is masked in every text too, a log line's message and a field with an ordinary
   name: the token after `Bearer `, the credentials after `Authorization: Basic `, a JSON Web Token (signed or
-  encrypted), a private key in PEM and the password of a URL. The rest of the text stays as written
-  (`postgres://app:[masked]@db/app`).
+  encrypted), a private key in PEM and the password of a URL, also one with a raw `/` or `@`; a password with a raw
+  space stays as written. The rest of the text stays as written (`postgres://app:[masked]@db/app`).
 
 ### Semver
 

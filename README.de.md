@@ -291,7 +291,8 @@ Werte werden aufgezeichnet, wie sie geschrieben wurden, mit diesen Ausnahmen:
   ein Geheimnis, das sich an seiner Form zeigt, für sich maskiert: das Token nach `Bearer `, die
   Zugangsdaten nach `Authorization: Basic `, ein JSON Web Token, signiert oder verschlüsselt, ein
   privater Schlüssel in PEM und das Passwort einer URL (`postgres://app:[masked]@db/app`), auch
-  eines mit rohem `/` oder `@`; hat auch der Pfad der URL ein `@`, wird mehr von ihr maskiert.
+  eines mit rohem `/` oder `@`, nicht aber eines mit rohem Leerzeichen, das bleibt, wie es geschrieben wurde; hat auch der Pfad der URL ein `@`, wird mehr
+  von ihr maskiert.
   Jedes andere Geheimnis dort, etwa ein Passwort in einem Satz oder ein Schlüssel ohne eigene Form,
   wird aufgezeichnet, wie es geschrieben wurde.
 - Was die Fehler des Frameworks sagen, und jedes Feld namens `error`, wird als `[masked]`

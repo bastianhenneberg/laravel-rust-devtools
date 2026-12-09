@@ -275,8 +275,8 @@ Values are recorded as they were written, with these exceptions:
 - In every other text, a log line's message and a field with an ordinary name, a secret that
   shows by its shape is masked on its own: the token after `Bearer `, the credentials after
   `Authorization: Basic `, a JSON Web Token, signed or encrypted, a private key in PEM and the
-  password of a URL (`postgres://app:[masked]@db/app`), also one holding a raw `/` or `@`; where
-  the URL's path holds an `@` too, more of it is masked. Any other secret there, such as a password
+  password of a URL (`postgres://app:[masked]@db/app`), also one holding a raw `/` or `@`, but
+  not one holding a raw space, which stays as written; where the URL's path holds an `@` too, more of it is masked. Any other secret there, such as a password
   in a sentence or a key without a shape of its own, is recorded as written.
 - What the framework's errors say, and every field named `error`, is recorded as `[masked]` until
   `DEVTOOLS_ERROR_TEXT=true`: a trace keeps an error's kind, where it was raised and when.

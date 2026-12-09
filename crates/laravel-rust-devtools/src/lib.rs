@@ -38,6 +38,9 @@ mod http;
 mod provider;
 #[cfg(debug_assertions)]
 mod redact;
+// Only the collector, which release builds leave out, names the secret fields through it.
+#[cfg(not(debug_assertions))]
+use laravel_rust_support as _;
 #[cfg(debug_assertions)]
 mod store;
 mod switch;

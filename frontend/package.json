@@ -16,7 +16,7 @@
         "@types/react-dom": "19.3.0",
         "class-variance-authority": "0.7.1",
         "clsx": "2.1.1",
-        "lucide-react": "1.87.0",
+        "lucide-react": "1.88.0",
         "oxfmt": "0.81.0",
         "oxlint": "1.96.0",
         "radix-ui": "1.8.1",

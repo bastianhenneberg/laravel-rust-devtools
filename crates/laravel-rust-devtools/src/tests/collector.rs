@@ -24,6 +24,7 @@ fn create() -> Application {
         .with_routing(|routing, _| {
             routing.web(|route| {
                 route.get("/plain", async || "plain");
+                route.get("/reset-password/{token}", async || "reset");
                 route.get("/query", async || -> laravel::Result<&'static str> {
                     db::query!("SELECT 1").statement().await?;
                     Ok("query")
@@ -421,21 +422,38 @@ fn the_developer_tools_own_requests_stay_out() {
     assert_eq!(kept, ["GET /_devtoolsx", "GET /orders"]);
 }
 
-#[test]
-fn a_token_in_a_request_s_path_is_masked_in_the_path_and_the_name() {
-    let (store, _recording) = recording(Limits::default());
+const RESET_TOKEN: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b";
 
-    tracing::info_span!(
-        target: "laravel::request",
-        "request",
-        method = "GET",
-        path = "/reset-password/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b",
-        route = "/reset-password/{token}",
-    )
-    .in_scope(|| {});
+#[laravel::test(app = create)]
+async fn a_token_in_a_request_s_path_is_masked_wherever_the_trace_names_the_path(app: Application) {
+    for (path, status, route) in [
+        (
+            format!("/reset-password/{RESET_TOKEN}"),
+            200,
+            Some("/reset-password/{token}"),
+        ),
+        (format!("/gone/{RESET_TOKEN}"), 404, None),
+    ] {
+        let (store, _recording) = recording(Limits::default());
 
-    let trace = the_trace(&store);
-    assert_eq!(trace.name, "GET /reset-password/[masked]");
-    assert_eq!(trace.fields["path"], "/reset-password/[masked]");
-    assert_eq!(trace.fields["route"], "/reset-password/{token}");
+        app.get(&path).await.assert_status(status);
+
+        let trace = the_trace(&store);
+        let json = serde_json::to_string(&trace).unwrap();
+        assert!(!json.contains(&RESET_TOKEN[..16]), "{json}");
+        let masked = path.replace(RESET_TOKEN, "[masked]");
+        assert_eq!(trace.name, format!("GET {masked}"));
+        assert_eq!(trace.fields["path"], masked.as_str());
+        assert_eq!(trace.fields["url.path"], masked.as_str());
+        assert!(
+            trace
+                .logs
+                .iter()
+                .any(|log| log.message.starts_with(&format!("GET {masked} {status}"))),
+            "{json}"
+        );
+        if let Some(route) = route {
+            assert_eq!(trace.fields["route"], route);
+        }
+    }
 }

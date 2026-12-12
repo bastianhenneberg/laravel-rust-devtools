@@ -4,6 +4,7 @@
 //! its keys with a prefix. A field whose name suggests a secret is masked whole before this; here
 //! the rest of a text stays readable. A request's path loses the segments that look like a token.
 
+use std::borrow::Cow;
 use std::ops::Range;
 
 use crate::collector::MASKED;
@@ -160,32 +161,48 @@ impl KeyPrefix {
     }
 }
 
-/// GitHub's tokens, Stripe's secret, restricted and webhook signing keys, AWS access key IDs,
-/// Slack's tokens, Google's API keys, and the keys of `OpenAI` and Anthropic.
-const KEY_PREFIXES: [KeyPrefix; 18] = [
+/// GitHub's and GitLab's tokens, Stripe's secret, restricted and webhook signing keys, AWS access key
+/// IDs, Slack's tokens, Google's API keys, npm's and Hugging Face's tokens, and the keys of `OpenAI`
+/// and Anthropic.
+const KEY_PREFIXES: [KeyPrefix; 32] = [
     KeyPrefix::new("ghp_", is_alphanumeric, 30),
     KeyPrefix::new("gho_", is_alphanumeric, 30),
     KeyPrefix::new("ghu_", is_alphanumeric, 30),
     KeyPrefix::new("ghs_", is_alphanumeric, 30),
     KeyPrefix::new("ghr_", is_alphanumeric, 30),
     KeyPrefix::new("github_pat_", is_word_char, 22),
+    KeyPrefix::new("glpat-", is_key_char, 20),
     KeyPrefix::new("sk_live_", is_alphanumeric, 16),
     KeyPrefix::new("sk_test_", is_alphanumeric, 16),
+    KeyPrefix::new("sk_prod_", is_alphanumeric, 16),
     KeyPrefix::new("rk_live_", is_alphanumeric, 16),
     KeyPrefix::new("rk_test_", is_alphanumeric, 16),
+    KeyPrefix::new("rk_prod_", is_alphanumeric, 16),
     KeyPrefix::new("whsec_", is_alphanumeric, 16),
     KeyPrefix::new("AKIA", is_upper_or_digit, 16),
     KeyPrefix::new("ASIA", is_upper_or_digit, 16),
+    KeyPrefix::new("ABIA", is_upper_or_digit, 16),
+    KeyPrefix::new("ACCA", is_upper_or_digit, 16),
     KeyPrefix::new("xoxb-", is_key_char, 10),
     KeyPrefix::new("xoxp-", is_key_char, 10),
+    KeyPrefix::new("xoxa-", is_key_char, 10),
+    KeyPrefix::new("xoxr-", is_key_char, 10),
+    KeyPrefix::new("xoxs-", is_key_char, 10),
+    KeyPrefix::new("xoxe-", is_key_char, 10),
+    KeyPrefix::new("xapp-", is_key_char, 10),
     KeyPrefix::new("AIza", is_key_char, 35),
+    KeyPrefix::new("npm_", is_alphanumeric, 36),
+    KeyPrefix::new("hf_", is_alphanumeric, 34),
     KeyPrefix::new("sk-proj-", is_key_char, 20),
+    KeyPrefix::new("sk-svcacct-", is_key_char, 20),
+    KeyPrefix::new("sk-admin-", is_key_char, 20),
     KeyPrefix::new("sk-ant-", is_key_char, 20),
 ];
 
 /// What follows the prefix of an API key, such as `ghp_…` or `AKIA…`; the prefix stays, as it
-/// tells which service's key leaked. Only at the start of a word, and only as long as the service's
-/// keys are, so `my_ghp_x` and `AKIA` alone stay as written.
+/// tells which service's key leaked. Only at the start of a word, also one after an encoded
+/// character such as `%3D` or an escaped one such as `\n`, and only as long as the service's keys
+/// are, so `my_ghp_x` and `AKIA` alone stay as written.
 fn prefixed_keys(text: &str) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     for KeyPrefix { prefix, is_key, least } in KEY_PREFIXES {
@@ -193,7 +210,7 @@ fn prefixed_keys(text: &str) -> Vec<Range<usize>> {
         while let Some(at) = text[from..].find(prefix).map(|at| from + at) {
             let start = at + prefix.len();
             let end = start + text[start..].find(|c: char| !is_key(c)).unwrap_or(text.len() - start);
-            let at_boundary = text[..at].chars().next_back().is_none_or(|c| !is_key_char(c));
+            let at_boundary = starts_a_word(&text[..at]);
             if at_boundary && end - start >= least {
                 found.push(start..end);
             }
@@ -205,19 +222,52 @@ fn prefixed_keys(text: &str) -> Vec<Range<usize>> {
     found
 }
 
+/// Whether what follows `before` starts a word: nothing of a key before it, or a percent-encoded
+/// character (`%3D`) or an escaped one (`\n`, `\t`, `\r`) right before it.
+fn starts_a_word(before: &str) -> bool {
+    let bytes = before.as_bytes();
+    let encoded = matches!(bytes, [.., b'%', high, low] if high.is_ascii_hexdigit() && low.is_ascii_hexdigit());
+    let escaped = matches!(bytes, [.., b'\\', b'n' | b't' | b'r']);
+    encoded || escaped || before.chars().next_back().is_none_or(|c| !is_key_char(c))
+}
+
+/// `text` with each word that is a path, such as the one in the line that ends a request
+/// (`GET /reset-password/… 200`), masked as [`mask_token_segments`] does.
+pub(crate) fn mask_token_segments_in_paths(text: &mut String) {
+    let words: Vec<Cow<'_, str>> = text
+        .split(' ')
+        .map(|word| {
+            if word.starts_with('/') {
+                masked_path(word)
+            } else {
+                Cow::Borrowed(word)
+            }
+        })
+        .collect();
+    if words.iter().any(|word| matches!(word, Cow::Owned(_))) {
+        *text = words.join(" ");
+    }
+}
+
 /// `path` with each segment that looks like a token as `[masked]`, such as the one of
 /// `/reset-password/9f86d081884c7d659a2feaa0c55ad015`: a run of at least
 /// [`TOKEN_SEGMENT_RUN`] letters and digits that has both. A slug's words, a number and a UUID,
 /// whose longest run is twelve, stay as written.
 pub(crate) fn mask_token_segments(path: &mut String) {
-    if !path.split('/').any(is_token_segment) {
-        return;
+    if let Cow::Owned(masked) = masked_path(path) {
+        *path = masked;
     }
-    *path = path
+}
+
+fn masked_path(path: &str) -> Cow<'_, str> {
+    if !path.split('/').any(is_token_segment) {
+        return Cow::Borrowed(path);
+    }
+    let segments: Vec<&str> = path
         .split('/')
         .map(|segment| if is_token_segment(segment) { MASKED } else { segment })
-        .collect::<Vec<_>>()
-        .join("/");
+        .collect();
+    Cow::Owned(segments.join("/"))
 }
 
 /// The least run of letters and digits in a path segment that is taken for a token.
@@ -259,7 +309,7 @@ fn is_token_char(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{mask_token_segments, scrub};
+    use super::{mask_token_segments, mask_token_segments_in_paths, scrub};
 
     fn scrubbed(text: &str) -> String {
         let mut text = text.to_owned();
@@ -379,6 +429,20 @@ mod tests {
             (concat!("AIza", "SyDaGmWKa4JsXZ-HjGw7ISLn_3namBGewQe"), "AIza"),
             (concat!("sk-proj-", "Abc123_def456-GHI789jklMNO"), "sk-proj-"),
             (concat!("sk-ant-", "api03-Abc123def456GHI789jkl"), "sk-ant-"),
+            (concat!("sk_prod_", "4eC39HqLyjWDarjtT1zdp7dc"), "sk_prod_"),
+            (concat!("ABIA", "IOSFODNN7EXAMPLE"), "ABIA"),
+            (concat!("ACCA", "IOSFODNN7EXAMPLE"), "ACCA"),
+            (
+                concat!("xapp-", "1-A0123456789-0123456789012-abcdef0123456789"),
+                "xapp-",
+            ),
+            (concat!("xoxe-", "1-abcdefghijklmnop"), "xoxe-"),
+            (concat!("xoxa-", "2-abcdefghijklmnop"), "xoxa-"),
+            (concat!("sk-svcacct-", "Abc123def456GHI789jklmno"), "sk-svcacct-"),
+            (concat!("sk-admin-", "Abc123def456GHI789jklmno"), "sk-admin-"),
+            (concat!("glpat-", "abcdefghij0123456789"), "glpat-"),
+            (concat!("npm_", "abcdefghijklmnopqrstuvwxyz0123456789"), "npm_"),
+            (concat!("hf_", "abcdefghijklmnopqrstuvwxyzABCDEFGH"), "hf_"),
         ] {
             assert_eq!(
                 scrubbed(&format!("key={key} refused")),
@@ -386,6 +450,21 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    #[test]
+    fn an_api_key_after_an_encoded_or_escaped_character_is_masked() {
+        let key = concat!("ghp_", "16C7e42F292c6912E7710c838347Ae178B4a");
+        for (text, masked) in [
+            (format!("token%3D{key}"), "token%3Dghp_[masked]"),
+            (format!("%22{key}%22"), "%22ghp_[masked]%22"),
+            (format!("a%20{key}"), "a%20ghp_[masked]"),
+            (format!(r#""line\n{key}""#), r#""line\nghp_[masked]""#),
+            (format!(r"tab\t{key}"), r"tab\tghp_[masked]"),
+        ] {
+            assert_eq!(scrubbed(&text), masked);
+        }
+        assert_eq!(scrubbed(&format!("x%2{key}")), format!("x%2{key}"));
     }
 
     #[test]
@@ -404,7 +483,7 @@ mod tests {
         }
     }
 
-    fn masked_path(path: &str) -> String {
+    fn path_masked(path: &str) -> String {
         let mut path = path.to_owned();
         mask_token_segments(&mut path);
         path
@@ -413,14 +492,31 @@ mod tests {
     #[test]
     fn a_segment_of_a_path_that_looks_like_a_token_is_masked() {
         assert_eq!(
-            masked_path("/reset-password/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b"),
+            path_masked("/reset-password/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b"),
             "/reset-password/[masked]"
         );
         assert_eq!(
-            masked_path("/invite/Xk2_pQ9rT4vW8yZ1aB3cD5eF/accept"),
+            path_masked("/invite/Xk2_pQ9rT4vW8yZ1aB3cD5eF/accept"),
             "/invite/[masked]/accept"
         );
-        assert_eq!(masked_path("/files/0123456789abcdef0123.pdf"), "/files/[masked]");
+        assert_eq!(path_masked("/files/0123456789abcdef0123.pdf"), "/files/[masked]");
+    }
+
+    #[test]
+    fn a_run_of_sixteen_letters_and_digits_is_a_token_and_one_of_fifteen_isnt() {
+        assert_eq!(path_masked("/t/abcdef012345678"), "/t/abcdef012345678");
+        assert_eq!(path_masked("/t/abcdef0123456789"), "/t/[masked]");
+        assert_eq!(path_masked("/t/abcdef012345678-x"), "/t/abcdef012345678-x");
+    }
+
+    #[test]
+    fn a_path_in_a_line_is_masked_and_the_rest_of_the_line_kept() {
+        let mut line = "GET /reset-password/9f86d081884c7d659a2feaa0c55ad015 200 1.8ms".to_owned();
+        mask_token_segments_in_paths(&mut line);
+        assert_eq!(line, "GET /reset-password/[masked] 200 1.8ms");
+        let mut line = "GET /orders/12 200 abcdef0123456789abc".to_owned();
+        mask_token_segments_in_paths(&mut line);
+        assert_eq!(line, "GET /orders/12 200 abcdef0123456789abc");
     }
 
     #[test]
@@ -433,7 +529,7 @@ mod tests {
             "/settings/two-factor-authentication",
             "/internationalization",
         ] {
-            assert_eq!(masked_path(path), path);
+            assert_eq!(path_masked(path), path);
         }
     }
 }

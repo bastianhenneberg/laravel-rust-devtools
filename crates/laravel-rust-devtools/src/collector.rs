@@ -204,7 +204,12 @@ impl Collector {
 
     /// The message of a line `target` wrote, with the error text it quotes masked unless errors'
     /// texts are recorded.
-    fn message(&self, target: &str, message: String) -> String {
+    fn message(&self, target: &str, mut message: String) -> String {
+        if target == REQUEST {
+            // The line that ends a request names its path.
+            redact::mask_token_segments_in_paths(&mut message);
+            return message;
+        }
         if self.error_text {
             return message;
         }
@@ -928,7 +933,7 @@ impl<'a> Recorder<'a> {
             return;
         }
         redact::scrub(&mut text);
-        if field.name() == "path" {
+        if matches!(field.name(), "path" | "url.path") {
             redact::mask_token_segments(&mut text);
         }
         truncate(&mut text, self.limits.value_len);

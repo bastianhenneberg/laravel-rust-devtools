@@ -294,16 +294,21 @@ Werte werden aufgezeichnet, wie sie geschrieben wurden, mit diesen Ausnahmen:
   eines mit rohem `/` oder `@`, nicht aber eines mit rohem Leerzeichen, das bleibt, wie es
   geschrieben wurde; hat auch der Pfad der URL ein `@`, wird mehr von ihr maskiert. Ebenso ein
   API-Schlüssel mit dem Präfix eines Dienstes, das Präfix bleibt stehen, damit man sieht, wessen
-  Schlüssel es war: die Tokens von GitHub (`ghp_[masked]`, `github_pat_…`), die geheimen,
-  eingeschränkten und Webhook-Schlüssel von Stripe (`sk_live_`, `rk_test_`, `whsec_` …), die
-  Zugangsschlüssel-IDs von AWS (`AKIA`, `ASIA`), die Tokens von Slack (`xoxb-`, `xoxp-`), die
-  API-Schlüssel von Google (`AIza`) und die Schlüssel von OpenAI und Anthropic (`sk-proj-`,
-  `sk-ant-`). Jedes andere Geheimnis dort, etwa ein Passwort in einem Satz oder ein Schlüssel ohne
-  eigene Form, wird aufgezeichnet, wie es geschrieben wurde.
+  Schlüssel es war: die Tokens von GitHub und GitLab (`ghp_[masked]`, `github_pat_…`, `glpat-`), die
+  geheimen, eingeschränkten und Webhook-Schlüssel von Stripe (`sk_live_`, `rk_prod_`, `whsec_` …),
+  die Zugangsschlüssel-IDs von AWS (`AKIA`, `ASIA`, `ABIA`, `ACCA`), die Tokens von Slack (`xoxb-`,
+  `xoxp-`, `xoxa-`, `xoxr-`, `xoxs-`, `xoxe-`, `xapp-`), die API-Schlüssel von Google (`AIza`), die
+  Tokens von npm und Hugging Face (`npm_`, `hf_`) und die Schlüssel von OpenAI und Anthropic
+  (`sk-proj-`, `sk-svcacct-`, `sk-admin-`, `sk-ant-`), auch direkt nach einem kodierten oder
+  escapten Zeichen wie `%3D` oder `\n`. Jedes andere Geheimnis dort, etwa ein Passwort in einem Satz
+  oder ein Schlüssel ohne eigene Form, wird aufgezeichnet, wie es geschrieben wurde.
 - Der Pfad einer Anfrage verliert jedes Segment, das wie ein Token aussieht, eine Folge von
-  mindestens 16 Buchstaben und Ziffern mit beidem darin, etwa das in `/reset-password/[masked]`;
-  die `route` des Traces nennt es weiter (`/reset-password/{token}`). Wörter, Zahlen und UUIDs
-  bleiben, eine ID wie eine ULID, deren Folge so lang ist, wird dagegen maskiert.
+  mindestens 16 Buchstaben und Ziffern mit beidem darin, etwa das in `/reset-password/[masked]`: im
+  Namen des Traces, in `path` und `url.path` und in der Zeile, die die Anfrage beendet; die `route`
+  des Traces nennt es weiter (`/reset-password/{token}`). Wörter, Zahlen und UUIDs bleiben, eine ID
+  wie eine ULID, deren Folge so lang ist, wird dagegen maskiert. Ein Token nur aus Buchstaben oder
+  nur aus Ziffern, oder eines, dessen Folgen kürzer bleiben, weil `-` oder `_` sie teilen, bleibt,
+  wie es geschrieben wurde: Halte Tokens wo möglich aus Pfaden heraus, im Body eines `POST`.
 - Was die Fehler des Frameworks sagen, und jedes Feld namens `error`, wird als `[masked]`
   aufgezeichnet, bis `DEVTOOLS_ERROR_TEXT=true` gesetzt ist: Ein Trace behält die Art des Fehlers,
   wo er entstand und wann.

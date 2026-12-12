@@ -278,15 +278,20 @@ Values are recorded as they were written, with these exceptions:
   password of a URL (`postgres://app:[masked]@db/app`), also one holding a raw `/` or `@`, but not
   one holding a raw space, which stays as written; where the URL's path holds an `@` too, more of it
   is masked. So is an API key with a service's prefix, the prefix kept so that you see whose key it
-  was: GitHub's tokens (`ghp_[masked]`, `github_pat_…`), Stripe's secret, restricted and webhook
-  keys (`sk_live_`, `rk_test_`, `whsec_` …), AWS access key IDs (`AKIA`, `ASIA`), Slack's tokens
-  (`xoxb-`, `xoxp-`), Google's API keys (`AIza`) and OpenAI's and Anthropic's keys (`sk-proj-`,
-  `sk-ant-`). Any other secret there, such as a password in a sentence or a key without a shape of
-  its own, is recorded as written.
+  was: GitHub's and GitLab's tokens (`ghp_[masked]`, `github_pat_…`, `glpat-`), Stripe's secret,
+  restricted and webhook keys (`sk_live_`, `rk_prod_`, `whsec_` …), AWS access key IDs (`AKIA`,
+  `ASIA`, `ABIA`, `ACCA`), Slack's tokens (`xoxb-`, `xoxp-`, `xoxa-`, `xoxr-`, `xoxs-`, `xoxe-`,
+  `xapp-`), Google's API keys (`AIza`), npm's and Hugging Face's tokens (`npm_`, `hf_`) and OpenAI's
+  and Anthropic's keys (`sk-proj-`, `sk-svcacct-`, `sk-admin-`, `sk-ant-`), also right after an
+  encoded or escaped character such as `%3D` or `\n`. Any other secret there, such as a password in
+  a sentence or a key without a shape of its own, is recorded as written.
 - A request's path loses each segment that looks like a token, a run of at least 16 letters and
-  digits holding both, such as the one in `/reset-password/[masked]`; the trace's `route` still
-  names it (`/reset-password/{token}`). Words, numbers and UUIDs stay; an ID such as a ULID, whose
-  run is that long, is masked too.
+  digits holding both, such as the one in `/reset-password/[masked]`: in the trace's name, its
+  `path` and `url.path`, and the line that ends the request; the trace's `route` still names it
+  (`/reset-password/{token}`). Words, numbers and UUIDs stay; an ID such as a ULID, whose run is that
+  long, is masked too. A token of letters alone or digits alone, or one whose runs stay shorter
+  because `-` or `_` split them, stays as written: keep tokens out of paths where you can, in the
+  body of a `POST`.
 - What the framework's errors say, and every field named `error`, is recorded as `[masked]` until
   `DEVTOOLS_ERROR_TEXT=true`: a trace keeps an error's kind, where it was raised and when.
 - What a mail, SMS or broadcast says stays out: a trace keeps which message it was, not its

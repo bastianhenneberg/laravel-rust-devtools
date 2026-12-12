@@ -928,6 +928,9 @@ impl<'a> Recorder<'a> {
             return;
         }
         redact::scrub(&mut text);
+        if field.name() == "path" {
+            redact::mask_token_segments(&mut text);
+        }
         truncate(&mut text, self.limits.value_len);
         if field.name() == "message"
             && let Some(message) = self.message.as_deref_mut()

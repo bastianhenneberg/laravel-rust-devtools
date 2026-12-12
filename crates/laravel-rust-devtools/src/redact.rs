@@ -1,7 +1,8 @@
 //! Secrets that a text gives away by their shape, whatever the field holding it is called: a
 //! bearer token, the credentials of an `Authorization: Basic` header, a JSON Web Token (signed or
-//! encrypted), a private key in PEM, and the password of a URL. A field whose
-//! name suggests a secret is masked whole before this; here the rest of a text stays readable.
+//! encrypted), a private key in PEM, the password of a URL, and an API key of a service that marks
+//! its keys with a prefix. A field whose name suggests a secret is masked whole before this; here
+//! the rest of a text stays readable. A request's path loses the segments that look like a token.
 
 use std::ops::Range;
 
@@ -15,6 +16,7 @@ pub(crate) fn scrub(text: &mut String) {
         basic_credentials,
         json_web_tokens,
         url_passwords,
+        prefixed_keys,
     ] {
         let found = find(text);
         for range in found.into_iter().rev() {
@@ -144,6 +146,108 @@ fn url_passwords(text: &str) -> Vec<Range<usize>> {
     found
 }
 
+/// A prefix a service puts before its API keys, with the characters and the least length of what
+/// follows it, as the service publishes them.
+struct KeyPrefix {
+    prefix: &'static str,
+    is_key: fn(char) -> bool,
+    least: usize,
+}
+
+impl KeyPrefix {
+    const fn new(prefix: &'static str, is_key: fn(char) -> bool, least: usize) -> Self {
+        Self { prefix, is_key, least }
+    }
+}
+
+/// GitHub's tokens, Stripe's secret, restricted and webhook signing keys, AWS access key IDs,
+/// Slack's tokens, Google's API keys, and the keys of `OpenAI` and Anthropic.
+const KEY_PREFIXES: [KeyPrefix; 18] = [
+    KeyPrefix::new("ghp_", is_alphanumeric, 30),
+    KeyPrefix::new("gho_", is_alphanumeric, 30),
+    KeyPrefix::new("ghu_", is_alphanumeric, 30),
+    KeyPrefix::new("ghs_", is_alphanumeric, 30),
+    KeyPrefix::new("ghr_", is_alphanumeric, 30),
+    KeyPrefix::new("github_pat_", is_word_char, 22),
+    KeyPrefix::new("sk_live_", is_alphanumeric, 16),
+    KeyPrefix::new("sk_test_", is_alphanumeric, 16),
+    KeyPrefix::new("rk_live_", is_alphanumeric, 16),
+    KeyPrefix::new("rk_test_", is_alphanumeric, 16),
+    KeyPrefix::new("whsec_", is_alphanumeric, 16),
+    KeyPrefix::new("AKIA", is_upper_or_digit, 16),
+    KeyPrefix::new("ASIA", is_upper_or_digit, 16),
+    KeyPrefix::new("xoxb-", is_key_char, 10),
+    KeyPrefix::new("xoxp-", is_key_char, 10),
+    KeyPrefix::new("AIza", is_key_char, 35),
+    KeyPrefix::new("sk-proj-", is_key_char, 20),
+    KeyPrefix::new("sk-ant-", is_key_char, 20),
+];
+
+/// What follows the prefix of an API key, such as `ghp_…` or `AKIA…`; the prefix stays, as it
+/// tells which service's key leaked. Only at the start of a word, and only as long as the service's
+/// keys are, so `my_ghp_x` and `AKIA` alone stay as written.
+fn prefixed_keys(text: &str) -> Vec<Range<usize>> {
+    let mut found = Vec::new();
+    for KeyPrefix { prefix, is_key, least } in KEY_PREFIXES {
+        let mut from = 0;
+        while let Some(at) = text[from..].find(prefix).map(|at| from + at) {
+            let start = at + prefix.len();
+            let end = start + text[start..].find(|c: char| !is_key(c)).unwrap_or(text.len() - start);
+            let at_boundary = text[..at].chars().next_back().is_none_or(|c| !is_key_char(c));
+            if at_boundary && end - start >= least {
+                found.push(start..end);
+            }
+            from = end;
+        }
+    }
+    found.sort_by_key(|range| range.start);
+    found.dedup_by(|later, earlier| later.start < earlier.end);
+    found
+}
+
+/// `path` with each segment that looks like a token as `[masked]`, such as the one of
+/// `/reset-password/9f86d081884c7d659a2feaa0c55ad015`: a run of at least
+/// [`TOKEN_SEGMENT_RUN`] letters and digits that has both. A slug's words, a number and a UUID,
+/// whose longest run is twelve, stay as written.
+pub(crate) fn mask_token_segments(path: &mut String) {
+    if !path.split('/').any(is_token_segment) {
+        return;
+    }
+    *path = path
+        .split('/')
+        .map(|segment| if is_token_segment(segment) { MASKED } else { segment })
+        .collect::<Vec<_>>()
+        .join("/");
+}
+
+/// The least run of letters and digits in a path segment that is taken for a token.
+const TOKEN_SEGMENT_RUN: usize = 16;
+
+fn is_token_segment(segment: &str) -> bool {
+    segment.split(|c: char| !c.is_ascii_alphanumeric()).any(|run| {
+        run.len() >= TOKEN_SEGMENT_RUN
+            && run.bytes().any(|byte| byte.is_ascii_digit())
+            && run.bytes().any(|byte| byte.is_ascii_alphabetic())
+    })
+}
+
+fn is_alphanumeric(c: char) -> bool {
+    c.is_ascii_alphanumeric()
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+fn is_upper_or_digit(c: char) -> bool {
+    c.is_ascii_uppercase() || c.is_ascii_digit()
+}
+
+/// The characters of the keys above: letters, digits, `-` and `_`.
+fn is_key_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '-' | '_')
+}
+
 fn token_len(text: &str) -> usize {
     text.find(|c: char| !is_token_char(c)).unwrap_or(text.len())
 }
@@ -155,7 +259,7 @@ fn is_token_char(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::scrub;
+    use super::{mask_token_segments, scrub};
 
     fn scrubbed(text: &str) -> String {
         let mut text = text.to_owned();
@@ -252,6 +356,84 @@ mod tests {
             "ünïcödé eyJ",
         ] {
             assert_eq!(scrubbed(text), text);
+        }
+    }
+
+    #[test]
+    fn an_api_key_is_masked_after_its_prefix() {
+        for (key, kept) in [
+            (concat!("ghp_", "16C7e42F292c6912E7710c838347Ae178B4a"), "ghp_"),
+            (
+                concat!("github_pat_", "11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz"),
+                "github_pat_",
+            ),
+            (concat!("sk_live_", "4eC39HqLyjWDarjtT1zdp7dc"), "sk_live_"),
+            (concat!("rk_test_", "26PHem9AhJZvU623DfE1x4sd"), "rk_test_"),
+            (concat!("whsec_", "MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"), "whsec_"),
+            (concat!("AKIA", "IOSFODNN7EXAMPLE"), "AKIA"),
+            (concat!("ASIA", "Y34FZKBOKMUTVV7A"), "ASIA"),
+            (
+                concat!("xoxb-", "17653672481-19874698323-pdFZKVeTuE8sk7oOcBrzbqgy"),
+                "xoxb-",
+            ),
+            (concat!("AIza", "SyDaGmWKa4JsXZ-HjGw7ISLn_3namBGewQe"), "AIza"),
+            (concat!("sk-proj-", "Abc123_def456-GHI789jklMNO"), "sk-proj-"),
+            (concat!("sk-ant-", "api03-Abc123def456GHI789jkl"), "sk-ant-"),
+        ] {
+            assert_eq!(
+                scrubbed(&format!("key={key} refused")),
+                format!("key={kept}[masked] refused"),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_word_that_only_starts_like_an_api_key_stays() {
+        for text in [
+            concat!("my_ghp_", "16C7e42F292c6912E7710c838347Ae178B4a"),
+            "ghp_short",
+            "sk_live_",
+            "AKIA alone",
+            concat!("AKIA", "lowercase1234567"),
+            concat!("task_live_", "4eC39HqLyjWDarjtT1zdp7dc"),
+            "the sk-ant-hill",
+            "xoxb-1",
+        ] {
+            assert_eq!(scrubbed(text), text);
+        }
+    }
+
+    fn masked_path(path: &str) -> String {
+        let mut path = path.to_owned();
+        mask_token_segments(&mut path);
+        path
+    }
+
+    #[test]
+    fn a_segment_of_a_path_that_looks_like_a_token_is_masked() {
+        assert_eq!(
+            masked_path("/reset-password/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b"),
+            "/reset-password/[masked]"
+        );
+        assert_eq!(
+            masked_path("/invite/Xk2_pQ9rT4vW8yZ1aB3cD5eF/accept"),
+            "/invite/[masked]/accept"
+        );
+        assert_eq!(masked_path("/files/0123456789abcdef0123.pdf"), "/files/[masked]");
+    }
+
+    #[test]
+    fn a_path_of_words_numbers_and_ids_stays() {
+        for path in [
+            "/",
+            "/orders/123456789012345678901",
+            "/orders/550e8400-e29b-41d4-a716-446655440000",
+            "/blog/how-to-write-2024-edition-number-12",
+            "/settings/two-factor-authentication",
+            "/internationalization",
+        ] {
+            assert_eq!(masked_path(path), path);
         }
     }
 }

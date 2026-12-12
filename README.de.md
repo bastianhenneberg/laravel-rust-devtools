@@ -292,9 +292,18 @@ Werte werden aufgezeichnet, wie sie geschrieben wurden, mit diesen Ausnahmen:
   Zugangsdaten nach `Authorization: Basic `, ein JSON Web Token, signiert oder verschlüsselt, ein
   privater Schlüssel in PEM und das Passwort einer URL (`postgres://app:[masked]@db/app`), auch
   eines mit rohem `/` oder `@`, nicht aber eines mit rohem Leerzeichen, das bleibt, wie es
-  geschrieben wurde; hat auch der Pfad der URL ein `@`, wird mehr von ihr maskiert. Jedes andere
-  Geheimnis dort, etwa ein Passwort in einem Satz oder ein Schlüssel ohne eigene Form, wird
-  aufgezeichnet, wie es geschrieben wurde.
+  geschrieben wurde; hat auch der Pfad der URL ein `@`, wird mehr von ihr maskiert. Ebenso ein
+  API-Schlüssel mit dem Präfix eines Dienstes, das Präfix bleibt stehen, damit man sieht, wessen
+  Schlüssel es war: die Tokens von GitHub (`ghp_[masked]`, `github_pat_…`), die geheimen,
+  eingeschränkten und Webhook-Schlüssel von Stripe (`sk_live_`, `rk_test_`, `whsec_` …), die
+  Zugangsschlüssel-IDs von AWS (`AKIA`, `ASIA`), die Tokens von Slack (`xoxb-`, `xoxp-`), die
+  API-Schlüssel von Google (`AIza`) und die Schlüssel von OpenAI und Anthropic (`sk-proj-`,
+  `sk-ant-`). Jedes andere Geheimnis dort, etwa ein Passwort in einem Satz oder ein Schlüssel ohne
+  eigene Form, wird aufgezeichnet, wie es geschrieben wurde.
+- Der Pfad einer Anfrage verliert jedes Segment, das wie ein Token aussieht, eine Folge von
+  mindestens 16 Buchstaben und Ziffern mit beidem darin, etwa das in `/reset-password/[masked]`;
+  die `route` des Traces nennt es weiter (`/reset-password/{token}`). Wörter, Zahlen und UUIDs
+  bleiben, eine ID wie eine ULID, deren Folge so lang ist, wird dagegen maskiert.
 - Was die Fehler des Frameworks sagen, und jedes Feld namens `error`, wird als `[masked]`
   aufgezeichnet, bis `DEVTOOLS_ERROR_TEXT=true` gesetzt ist: Ein Trace behält die Art des Fehlers,
   wo er entstand und wann.

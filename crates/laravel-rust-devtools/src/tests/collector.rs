@@ -420,3 +420,22 @@ fn the_developer_tools_own_requests_stay_out() {
     kept.sort();
     assert_eq!(kept, ["GET /_devtoolsx", "GET /orders"]);
 }
+
+#[test]
+fn a_token_in_a_request_s_path_is_masked_in_the_path_and_the_name() {
+    let (store, _recording) = recording(Limits::default());
+
+    tracing::info_span!(
+        target: "laravel::request",
+        "request",
+        method = "GET",
+        path = "/reset-password/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b",
+        route = "/reset-password/{token}",
+    )
+    .in_scope(|| {});
+
+    let trace = the_trace(&store);
+    assert_eq!(trace.name, "GET /reset-password/[masked]");
+    assert_eq!(trace.fields["path"], "/reset-password/[masked]");
+    assert_eq!(trace.fields["route"], "/reset-password/{token}");
+}

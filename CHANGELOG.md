@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.1 – 2026-12-12
+
+### Changed
+
+- An API key with the prefix its service gives it is masked in every text, the prefix kept: GitHub's and GitLab's
+  tokens (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`, `github_pat_`, `glpat-`), Stripe's secret, restricted and webhook
+  signing keys (`sk_live_`, `sk_test_`, `sk_prod_`, `rk_live_`, `rk_test_`, `rk_prod_`, `whsec_`), AWS access key IDs
+  (`AKIA`, `ASIA`, `ABIA`, `ACCA`), Slack's tokens (`xoxb-`, `xoxp-`, `xoxa-`, `xoxr-`, `xoxs-`, `xoxe-`, `xapp-`),
+  Google's API keys (`AIza`), npm's and Hugging Face's tokens (`npm_`, `hf_`) and OpenAI's and Anthropic's keys
+  (`sk-proj-`, `sk-svcacct-`, `sk-admin-`, `sk-ant-`). Only at the start of a word, also one right after an encoded
+  (`%3D`) or escaped (`\n`) character, and only as long as the service's keys are, so `my_ghp_x` or `AKIA` alone stay
+  as written.
+- A request's path is recorded without the segments that look like a token: a run of at least 16 letters and digits
+  holding both, such as a password reset's token in `/reset-password/{token}`. The trace's name, its `path` and
+  `url.path` and the line that ends the request show the path as masked; its `route` keeps the pattern. A UUID, a
+  number or a slug stays; an ID such as a ULID is masked too, and a token of letters or digits alone stays.
+
+### Semver
+
+A patch release: no function or type changes; more of what is recorded is masked.
+
 ## 0.6.0 – 2026-12-09
 
 The crate runs on laravel-rust 0.3, whose own database drivers replace sqlx.

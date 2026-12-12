@@ -218,7 +218,6 @@ fn prefixed_keys(text: &str) -> Vec<Range<usize>> {
         }
     }
     found.sort_by_key(|range| range.start);
-    found.dedup_by(|later, earlier| later.start < earlier.end);
     found
 }
 
@@ -309,7 +308,7 @@ fn is_token_char(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{mask_token_segments, mask_token_segments_in_paths, scrub};
+    use super::{KEY_PREFIXES, mask_token_segments, mask_token_segments_in_paths, scrub};
 
     fn scrubbed(text: &str) -> String {
         let mut text = text.to_owned();
@@ -411,8 +410,21 @@ mod tests {
 
     #[test]
     fn an_api_key_is_masked_after_its_prefix() {
-        for (key, kept) in [
+        let keys = [
             (concat!("ghp_", "16C7e42F292c6912E7710c838347Ae178B4a"), "ghp_"),
+            (concat!("gho_", "16C7e42F292c6912E7710c838347Ae178B4a"), "gho_"),
+            (concat!("ghu_", "16C7e42F292c6912E7710c838347Ae178B4a"), "ghu_"),
+            (concat!("ghs_", "16C7e42F292c6912E7710c838347Ae178B4a"), "ghs_"),
+            (concat!("ghr_", "16C7e42F292c6912E7710c838347Ae178B4a"), "ghr_"),
+            (concat!("sk_test_", "4eC39HqLyjWDarjtT1zdp7dc"), "sk_test_"),
+            (concat!("rk_live_", "26PHem9AhJZvU623DfE1x4sd"), "rk_live_"),
+            (concat!("rk_prod_", "26PHem9AhJZvU623DfE1x4sd"), "rk_prod_"),
+            (
+                concat!("xoxp-", "17653672481-19874698323-pdFZKVeTuE8sk7oOcBrzbqgy"),
+                "xoxp-",
+            ),
+            (concat!("xoxr-", "2-abcdefghijklmnop"), "xoxr-"),
+            (concat!("xoxs-", "2-abcdefghijklmnop"), "xoxs-"),
             (
                 concat!("github_pat_", "11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz"),
                 "github_pat_",
@@ -443,12 +455,17 @@ mod tests {
             (concat!("glpat-", "abcdefghij0123456789"), "glpat-"),
             (concat!("npm_", "abcdefghijklmnopqrstuvwxyz0123456789"), "npm_"),
             (concat!("hf_", "abcdefghijklmnopqrstuvwxyzABCDEFGH"), "hf_"),
-        ] {
+        ];
+        for (key, kept) in keys {
             assert_eq!(
                 scrubbed(&format!("key={key} refused")),
                 format!("key={kept}[masked] refused"),
                 "{key}"
             );
+        }
+        // Each entry of the table is written out once here, so a typo in either shows.
+        for prefix in KEY_PREFIXES.map(|key| key.prefix) {
+            assert!(keys.iter().any(|(_, kept)| *kept == prefix), "{prefix}");
         }
     }
 
@@ -461,10 +478,12 @@ mod tests {
             (format!("a%20{key}"), "a%20ghp_[masked]"),
             (format!(r#""line\n{key}""#), r#""line\nghp_[masked]""#),
             (format!(r"tab\t{key}"), r"tab\tghp_[masked]"),
+            (format!(r"cr\r{key}"), r"cr\rghp_[masked]"),
         ] {
             assert_eq!(scrubbed(&text), masked);
         }
         assert_eq!(scrubbed(&format!("x%2{key}")), format!("x%2{key}"));
+        assert_eq!(scrubbed(&format!("x%zz{key}")), format!("x%zz{key}"));
     }
 
     #[test]

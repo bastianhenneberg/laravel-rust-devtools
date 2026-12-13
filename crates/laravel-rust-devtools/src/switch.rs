@@ -116,15 +116,6 @@ impl Default for State {
 
 #[cfg(debug_assertions)]
 impl Switch {
-    /// A switch that is on, for a collector tested without an application.
-    #[cfg(test)]
-    pub(crate) fn on() -> Self {
-        let switch = Self::default();
-        switch.0.on.store(true, Ordering::Relaxed);
-        switch.0.stale.store(false, Ordering::Relaxed);
-        switch
-    }
-
     pub(crate) fn is_on(&self) -> bool {
         self.0.on.load(Ordering::Relaxed)
     }
@@ -150,6 +141,21 @@ impl Switch {
                 false
             }
         };
+        self.remember(on)
+    }
+
+    /// Reads the switch as the process starts. On a new installation the store often can't be read
+    /// yet, as during `key:generate` or the first `migrate`, before the database or its table
+    /// exists: that is only worth a `debug` line. The first read after it that fails warns.
+    pub(crate) async fn read_at_start(&self) -> bool {
+        let on = is_active().await.unwrap_or_else(|error| {
+            tracing::debug!(%error, "the developer tools' switch can't be read yet, so they are off until it can");
+            false
+        });
+        self.remember(on)
+    }
+
+    fn remember(&self, on: bool) -> bool {
         self.0.on.store(on, Ordering::Relaxed);
         self.0.stale.store(false, Ordering::Relaxed);
         self.0
@@ -177,5 +183,20 @@ impl Switch {
 async fn read_again() {
     if let Ok(switch) = laravel::resolve::<Switch>().await {
         switch.0.stale.store(true, Ordering::Relaxed);
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use super::*;
+
+    impl Switch {
+        /// A switch that is on, for a collector tested without an application.
+        pub(crate) fn on() -> Self {
+            let switch = Self::default();
+            switch.0.on.store(true, Ordering::Relaxed);
+            switch.0.stale.store(false, Ordering::Relaxed);
+            switch
+        }
     }
 }

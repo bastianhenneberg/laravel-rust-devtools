@@ -4,6 +4,33 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.2 – 2026-12-13
+
+### Upgrading
+
+Nothing to do. `DevtoolsServiceProvider::is_active(config)` is now `DevtoolsServiceProvider::runs_with(config)`;
+the old name still works and warns as deprecated until the next minor release.
+
+### Changed
+
+- `DevtoolsServiceProvider::runs_with(config)` says whether the developer tools run with a configuration. Its old
+  name, `is_active`, read like the switch `laravel_rust_devtools::is_active()`, which says something else.
+- Wrong keys at `/_devtools/login` are counted for an IPv6 client by its /64, as every other limit of the Laravel for
+  Rust packages counts: whoever has one address of a /64 has all of them, and each would have brought five new
+  tries.
+- A process that can't read the switch as it starts, as `key:generate` or the first `migrate` on a new installation,
+  before the database or its table exists, writes that at `debug`, not as a warning. A read after the start that
+  fails still warns.
+- The README's examples compile as doctests, and it writes "license" as the rest of the crate does, as do the
+  notices of the bundled code.
+- The key is compared through `laravel-rust-support`'s `sha256_hex` and `same_hash`; `subtle` is no longer a
+  dependency of its own. Builders only the tests use are kept in the tests.
+- CI checks with `cargo shear` that no dependency and no source file goes unused.
+
+### Deprecated
+
+- `DevtoolsServiceProvider::is_active(config)`: use `DevtoolsServiceProvider::runs_with(config)`.
+
 ## 0.6.1 – 2026-12-12
 
 ### Changed

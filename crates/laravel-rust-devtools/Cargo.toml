@@ -1,6 +1,6 @@
 [package]
 name = "laravel-rust-devtools"
-version = "0.6.1"
+version = "0.6.2"
 description = "Developer tools for Laravel for Rust applications: an app inspector and request debugger in a floating toolbar."
 keywords = ["laravel", "devtools", "debugbar", "tracing", "inertia"]
 categories = ["development-tools::debugging", "web-programming"]
@@ -14,6 +14,10 @@ include = ["/src/**", "!/src/tests/**", "/dist/**", "/Cargo.toml", "/LICENSE", "
 [lints]
 workspace = true
 
+# The tests' migrations are read by `laravel::db::migrations!`, not reached by a `mod` line.
+[package.metadata.cargo-shear]
+ignored-paths = ["src/tests/migrations/*.rs"]
+
 [dependencies]
 laravel-rust = { version = "0.3.0", default-features = false }
 # All four already come with laravel-rust, in the same versions: nothing new enters the tree.
@@ -21,22 +25,22 @@ serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.140"
 tracing = "0.1.41"
 tracing-subscriber = { version = "0.3.19", default-features = false, features = ["registry", "std"] }
-# All five already come with laravel-rust, in the same versions. The framework doesn't offer what
+# All four already come with laravel-rust, in the same versions. The framework doesn't offer what
 # they do here: axum reads a page's body to add the toolbar to it, and its connection info tells a
-# request from the application's own machine; subtle compares the key in constant time; hmac and
-# sha2 sign the login cookie with APP_KEY, as the framework does internally without exporting it,
-# and hex writes and reads that signature, as the framework's own cookies do.
+# request from the application's own machine; hmac and sha2 sign the login cookie with APP_KEY, as
+# the framework does internally without exporting it, and hex writes and reads that signature, as
+# the framework's own cookies do.
 axum = { version = "0.8.9", default-features = false }
 hex = "0.4.3"
 hmac = "0.13.0"
 sha2 = { version = "0.11.3", default-features = false }
-subtle = { version = "2.6.1", default-features = false }
 # Already in the tree through laravel-rust, whose `Application::run` starts the multi-threaded
 # runtime: a console command or scheduled task waiting for its trace hands its thread's other tasks
 # to another thread with `block_in_place`, which the framework doesn't offer.
 tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread"] }
 # What the Laravel for Rust packages share (MIT, laravel-rust-support, with no dependency the framework doesn't
-# bring): which field names hold a secret, the same list as the audit log, the MCP log and the monitor.
+# bring): which field names hold a secret, the same list as the audit log, the MCP log and the monitor; whom
+# the login's limit counts, an IPv6 address by its /64; and the key compared by its hash in constant time.
 laravel-rust-support = "0.1"
 
 [dev-dependencies]

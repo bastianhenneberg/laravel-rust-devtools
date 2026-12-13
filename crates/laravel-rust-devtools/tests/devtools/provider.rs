@@ -265,7 +265,7 @@ fn an_application_may_ask_whether_they_run() {
         let app = create(&root, envs);
 
         assert_eq!(
-            DevtoolsServiceProvider::is_active(app.config()),
+            DevtoolsServiceProvider::runs_with(app.config()),
             expected && cfg!(debug_assertions),
             "{envs:?}"
         );
@@ -281,7 +281,23 @@ fn an_application_without_them_may_ask_whether_they_run() {
             .with_envs([("APP_ENV", env), ("DEVTOOLS_ENABLED", "true")])
             .create();
 
-        assert!(!DevtoolsServiceProvider::is_active(app.config()), "{env}");
+        assert!(!DevtoolsServiceProvider::runs_with(app.config()), "{env}");
+    }
+}
+
+/// The name before 0.6.2 answers as the new one.
+#[test]
+#[expect(deprecated, reason = "the old name stays until the next breaking release")]
+fn the_name_before_0_6_2_answers_as_the_new_one() {
+    for env in ["local", "production"] {
+        let root = root("old-name");
+        let app = create(&root, &[("APP_ENV", env)]);
+
+        assert_eq!(
+            DevtoolsServiceProvider::is_active(app.config()),
+            DevtoolsServiceProvider::runs_with(app.config()),
+            "{env}"
+        );
     }
 }
 

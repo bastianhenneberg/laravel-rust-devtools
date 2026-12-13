@@ -24,7 +24,7 @@ use crate::switch::Switch;
 ///     config.section_mut::<DevtoolsConfig>().error_text = true;
 /// });
 /// ```
-#[derive(Clone, Section)]
+#[derive(Clone, Debug, Section)]
 #[non_exhaustive]
 pub struct DevtoolsConfig {
     /// `DEVTOOLS_ENABLED`: whether the developer tools run where they may, as [`Enabled`] says.
@@ -150,17 +150,6 @@ impl fmt::Debug for DevtoolsKey {
     }
 }
 
-impl fmt::Debug for DevtoolsConfig {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("DevtoolsConfig")
-            .field("enabled", &self.enabled)
-            .field("error_text", &self.error_text)
-            .field("key", &self.key)
-            .field("local", &self.local)
-            .finish()
-    }
-}
-
 /// Turns the developer tools on in an application that registers it.
 ///
 /// They run only in a build with debug assertions, with `APP_ENV=local`, and unless
@@ -218,11 +207,11 @@ impl DevtoolsServiceProvider {
     /// use laravel_rust_devtools::DevtoolsServiceProvider;
     ///
     /// let app = laravel::Application::configure().create();
-    /// let offered = DevtoolsServiceProvider::is_active(app.config());
+    /// let offered = DevtoolsServiceProvider::runs_with(app.config());
     /// # let _ = offered;
     /// ```
     #[must_use]
-    pub fn is_active(config: &Config) -> bool {
+    pub fn runs_with(config: &Config) -> bool {
         #[cfg(debug_assertions)]
         {
             debug::runs(config) || debug::asked_in_tests(config)
@@ -232,6 +221,14 @@ impl DevtoolsServiceProvider {
             let _ = config;
             false
         }
+    }
+
+    /// The name of [`runs_with`](Self::runs_with) before 0.6.2, which said the same as the
+    /// switch's [`is_active`](crate::is_active) for something else.
+    #[deprecated(since = "0.6.2", note = "use `DevtoolsServiceProvider::runs_with`")]
+    #[must_use]
+    pub fn is_active(config: &Config) -> bool {
+        Self::runs_with(config)
     }
 
     /// Let in only whom `gate` allows, of those the rules above let in. It replaces a gate set
@@ -384,7 +381,7 @@ impl ServiceProvider for DevtoolsServiceProvider {
     async fn boot(&self, app: &laravel::container::Container) -> laravel::Result<()> {
         debug::boot(app.config())?;
         if let Ok(switch) = app.resolve::<Switch>().await {
-            switch.read().await;
+            switch.read_at_start().await;
         }
         Ok(())
     }

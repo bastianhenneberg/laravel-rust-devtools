@@ -20,7 +20,7 @@ function packageDir(file: string): string | null {
 }
 
 /**
- * The package's own licence text; for an MIT or ISC package that ships none, the licence it names,
+ * The package's own license text; for an MIT or ISC package that ships none, the license it names,
  * with the author its manifest gives as the holder.
  */
 function text(dir: string, manifest: Package): string | null {
@@ -43,10 +43,10 @@ function text(dir: string, manifest: Package): string | null {
 }
 
 /**
- * Writes the licences of the third-party code in the build's files into `NOTICES`, and points each
+ * Writes the licenses of the third-party code in the build's files into `NOTICES`, and points each
  * script that holds some to it: every package
  * of which some code remains after tree-shaking, as the bundle says, and Tailwind for the
- * stylesheet whose banner names it. A package without a licence text stops the build.
+ * stylesheet whose banner names it. A package without a license text stops the build.
  */
 export function licenses(): Plugin {
     return {
@@ -71,9 +71,9 @@ export function licenses(): Plugin {
                             foreign = true;
                         }
                     }
-                    // After minifying, which drops comments: a script with others' code says where their licences are.
+                    // After minifying, which drops comments: a script with others' code says where their licenses are.
                     if (foreign) {
-                        output.code = `/*! Licences of the code bundled here: ${NOTICES} */\n${output.code}`;
+                        output.code = `/*! Licenses of the code bundled here: ${NOTICES} */\n${output.code}`;
                     }
                 } else if (String(output.source).includes('/*! tailwindcss')) {
                     const resolved = import.meta.resolve('tailwindcss/package.json');
@@ -84,14 +84,14 @@ export function licenses(): Plugin {
             const sections = [...packages.values()]
                 .sort((a, b) => a.manifest.name.localeCompare(b.manifest.name))
                 .map(({ manifest, dir, files }) => {
-                    const licence = text(dir, manifest);
-                    if (licence === null) {
-                        this.error(`${manifest.name} ${manifest.version} is bundled, but ships no licence text`);
+                    const license = text(dir, manifest);
+                    if (license === null) {
+                        this.error(`${manifest.name} ${manifest.version} is bundled, but ships no license text`);
                     }
                     return [
                         `${manifest.name} ${manifest.version} (${manifest.license}), in ${[...files].sort().join(', ')}`,
                         '',
-                        licence,
+                        license,
                     ].join('\n');
                 });
 
@@ -107,7 +107,7 @@ export function licenses(): Plugin {
 const HEADER =
     'Third-party software in the built files of laravel-rust-devtools\n\n' +
     'launcher.js, panel.js and panel.css hold code of the packages below, each under its own\n' +
-    'licence. The rest of them is laravel-rust-devtools’ own, under its licence. This file is\n' +
+    'license. The rest of them is laravel-rust-devtools’ own, under its license. This file is\n' +
     'written by the build (frontend/licenses.ts); do not edit it.';
 
 const MIT =

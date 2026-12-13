@@ -151,7 +151,7 @@ async fn the_scheduler_reads_the_switch_before_each_task() {
 }
 
 /// A switch that can't be read warns once, not with every read while it can't, and again once it
-/// could be read in between. Whether a warning is written is decided once for the whole process, so
+/// could be read in between; not at the start, before `migrate` has created its table. Whether a warning is written is decided once for the whole process, so
 /// the test needs the process's subscriber, in a process of its own.
 #[test]
 fn a_switch_that_cannot_be_read_warns_once_each_time() {
@@ -180,6 +180,11 @@ async fn warns_once_each_time(warnings: &Mutex<Vec<u8>>) {
             .count()
     };
     let app = installed(&root).await;
+    assert_eq!(
+        warned(),
+        0,
+        "a start before the table exists, as with `migrate`, doesn't warn"
+    );
     let take_the_table_away = async || {
         app.scope(async || {
             laravel::db::query!("ALTER TABLE features RENAME TO elsewhere")

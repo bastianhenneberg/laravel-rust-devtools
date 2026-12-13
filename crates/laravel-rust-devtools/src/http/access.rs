@@ -6,8 +6,8 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use axum::extract::ConnectInfo;
 use hmac::{Hmac, KeyInit, Mac};
 use laravel::http::{Request, header};
-use sha2::{Digest, Sha256};
-use subtle::ConstantTimeEq;
+use laravel_rust_support::{same_hash, sha256_hex};
+use sha2::Sha256;
 
 use crate::gate::{AnyGate, Gate};
 use crate::provider::DevtoolsKey;
@@ -170,7 +170,7 @@ impl Access {
     pub(crate) fn is_key(&self, given: &str) -> bool {
         self.key
             .as_ref()
-            .is_some_and(|key| bool::from(Sha256::digest(key.expose()).ct_eq(&Sha256::digest(given))))
+            .is_some_and(|key| same_hash(&sha256_hex(key.expose()), &sha256_hex(given)))
     }
 }
 

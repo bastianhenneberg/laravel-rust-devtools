@@ -1,7 +1,7 @@
 Third-party software in the built files of laravel-rust-devtools
 
 launcher.js, panel.js and panel.css hold code of the packages below, each under its own
-licence. The rest of them is laravel-rust-devtools’ own, under its licence. This file is
+license. The rest of them is laravel-rust-devtools’ own, under its license. This file is
 written by the build (frontend/licenses.ts); do not edit it.
 
 --------------------------------------------------------------------------------

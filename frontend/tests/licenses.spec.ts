@@ -30,7 +30,7 @@ function imported(): Set<string> {
     return found;
 }
 
-test('every licence the notices hold has its text', () => {
+test('every license the notices hold has its text', () => {
     expect(SECTIONS.length).toBeGreaterThan(0);
     for (const section of SECTIONS) {
         expect(section, section.slice(0, 80)).toMatch(/Copyright|Apache License/);
@@ -57,9 +57,9 @@ test('each package the code imports at run time is in the notices, or the packag
     expect(missing).toEqual([]);
 });
 
-test('the panel’s script names where its licences are; the launcher holds none of others', () => {
+test('the panel’s script names where its licenses are; the launcher holds none of others', () => {
     expect(readFileSync(built('panel.js'), 'utf8')).toMatch(
-        /^\/\*! Licences of the code bundled here: THIRD-PARTY-LICENSES\.txt \*\//,
+        /^\/\*! Licenses of the code bundled here: THIRD-PARTY-LICENSES\.txt \*\//,
     );
     expect(NOTICES).not.toMatch(/, in [^\n]*launcher\.js/);
 });

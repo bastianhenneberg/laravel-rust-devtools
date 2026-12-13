@@ -122,39 +122,6 @@ impl FileStore {
         }
     }
 
-    /// Keep the `capacity` most recent traces, and at least one.
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) fn with_capacity(mut self, capacity: usize) -> Self {
-        self.settings.capacity = capacity.max(1);
-        self
-    }
-
-    /// Keep no trace that started longer than `max_age` ago.
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) fn with_max_age(mut self, max_age: Duration) -> Self {
-        self.settings.max_age = max_age;
-        self
-    }
-
-    /// Keep trace files to `bytes`: a larger trace loses its later spans and log lines. The work's
-    /// own fields are kept whole, so a file is larger when they alone are.
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) fn with_max_trace_bytes(mut self, bytes: usize) -> Self {
-        self.settings.max_trace_bytes = bytes;
-        self
-    }
-
-    /// How many traces this store discarded because the writer couldn't keep up, or couldn't be
-    /// started.
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) fn discarded(&self) -> usize {
-        self.discarded.load(Ordering::Relaxed)
-    }
-
     /// The writer, started on first use; `None` when the thread couldn't be started.
     fn writer(&self) -> Option<&SyncSender<Message>> {
         self.writer
@@ -676,7 +643,39 @@ fn owner_only_file(path: &Path) -> io::Result<fs::File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::trace::{Dropped, Fields, Level, LogRecord, SpanKind, SpanRecord, SpanState, TraceKind};
+
+    impl FileStore {
+        /// Keep the `capacity` most recent traces, and at least one.
+        #[must_use]
+        pub(crate) fn with_capacity(mut self, capacity: usize) -> Self {
+            self.settings.capacity = capacity.max(1);
+            self
+        }
+
+        /// Keep no trace that started longer than `max_age` ago.
+        #[must_use]
+        pub(crate) fn with_max_age(mut self, max_age: Duration) -> Self {
+            self.settings.max_age = max_age;
+            self
+        }
+
+        /// Keep trace files to `bytes`: a larger trace loses its later spans and log lines. The work's
+        /// own fields are kept whole, so a file is larger when they alone are.
+        #[must_use]
+        pub(crate) fn with_max_trace_bytes(mut self, bytes: usize) -> Self {
+            self.settings.max_trace_bytes = bytes;
+            self
+        }
+
+        /// How many traces this store discarded because the writer couldn't keep up, or couldn't be
+        /// started.
+        #[must_use]
+        pub(crate) fn discarded(&self) -> usize {
+            self.discarded.load(Ordering::Relaxed)
+        }
+    }
 
     #[derive(Clone, Default)]
     struct Captured(Arc<Mutex<Vec<u8>>>);

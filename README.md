@@ -43,7 +43,7 @@ come built with the crate.
 Register the service provider in `src/app.rs`. A new application's `src/app.rs` has no
 `with_providers` yet: add it to the chain that starts with `Application::configure()`.
 
-```rust
+```rust,no_run
 use laravel::Application;
 use laravel_rust_devtools::DevtoolsServiceProvider;
 
@@ -51,6 +51,7 @@ Application::configure()
     .with_providers(|providers| {
         providers.add(DevtoolsServiceProvider::new());
     })
+# ;
 ```
 
 ## 3. Migrate
@@ -60,7 +61,7 @@ lives in the application's feature store, under `devtools`: with the `database` 
 when laravel-rust has a database driver, the application needs the `features` table. If it has none
 yet, add a migration with the framework's macro, and migrate:
 
-```rust
+```rust,no_run
 // database/migrations/2026_01_01_000000_create_features_table.rs
 laravel::feature::table!();
 ```
@@ -127,7 +128,15 @@ Whom the gate turns away, the session treats as on a path no route takes.
   have, `405` and for `OPTIONS` `200`, each with `Allow`. The gate keeps their contents from
   someone the rules let in, on this machine or with the key, not the fact that they are there:
 
-```rust
+```rust,no_run
+# #[derive(Clone)]
+# struct User { is_admin: bool }
+# impl laravel::auth::Authenticatable for User {
+#     type Id = i64;
+#     fn auth_id(&self) -> i64 { 0 }
+#     fn auth_password(&self) -> Option<&laravel::hash::PasswordHash> { None }
+#     fn remember_token(&self) -> Option<&str> { None }
+# }
 use laravel::http::Request;
 use laravel_rust_devtools::{DevtoolsGate, DevtoolsServiceProvider};
 
@@ -140,7 +149,9 @@ impl DevtoolsGate for Administrators {
     }
 }
 
+# laravel::Application::configure().with_providers(|providers| {
 providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
+# });
 ```
 
 
@@ -166,15 +177,25 @@ whose cookies differ from those of a path that doesn't exist. With
 `APP_DEBUG=true`, so does the error page of an error before the gate, or in it, such as a session
 store that can't be reached: it names the route:
 
-```rust
+```rust,no_run
+# use laravel_rust_devtools::{DevtoolsGate, DevtoolsServiceProvider};
+# struct Administrators;
+# impl DevtoolsGate for Administrators {
+#     async fn allows(&self, _: &laravel::http::Request) -> laravel::Result<bool> { Ok(true) }
+# }
 use laravel::http::middleware::PreventRequestForgery;
 
+# laravel::Application::configure().with_providers(|providers| {
 providers.add(DevtoolsServiceProvider::new().with_admitting_gate(Administrators));
+# }).with_routing(|routing, _| {
+#     routing.web(|route| {
 
 // At the end of src/routes/web.rs:
 route
     .fallback(async || laravel::abort(404))
     .without_middleware::<PreventRequestForgery>();
+#     });
+# });
 ```
 
 Those let in pass the framework's default CSRF check on the developer tools' routes, not one the
@@ -182,8 +203,11 @@ application set in its place, such as `origin_only`.
 
 To record a crate Cargo downloaded, such as a package from crates.io, name it:
 
-```rust
+```rust,no_run
+# use laravel_rust_devtools::DevtoolsServiceProvider;
+# laravel::Application::configure().with_providers(|providers| {
 providers.add(DevtoolsServiceProvider::new().with_crates(["laravel-rust-permissions"]));
+# });
 ```
 
 Its lines are then recorded by the same rules: masked by field name, and written as they are
@@ -192,19 +216,24 @@ the traces. The libraries [What a trace records](#what-a-trace-records) names st
 named.
 
 An application that offers something of its own about the developer tools, such as a switch for
-its gate, asks `DevtoolsServiceProvider::is_active(config)` first, so that it shows nothing where
+its gate, asks `DevtoolsServiceProvider::runs_with(config)` first, so that it shows nothing where
 they don't run. In its tests, which never run them, `DEVTOOLS_ENABLED=true` makes the answer
 `true`. Set it where the tests build the application, such as with `with_envs`, not in `.env`:
 without a `.env.testing`, the tests read `.env`, and the answer would depend on the machine.
 
-```rust
+```rust,no_run
+# use laravel_rust_devtools::DevtoolsServiceProvider;
+# mod app {
+#     pub fn configure() -> laravel::foundation::ApplicationBuilder { laravel::Application::configure() }
+# }
 // Where the application offers its switch:
-if DevtoolsServiceProvider::is_active(&laravel::config()) {
+if DevtoolsServiceProvider::runs_with(&laravel::config()) {
     // ...
 }
 
 // In tests/, where the tests build the application:
 app::configure().with_envs([("DEVTOOLS_ENABLED", "true")])
+# ;
 ```
 
 ## 6. Switch it on
@@ -220,7 +249,7 @@ without debug assertions, such as `cargo build --release` by default, which cont
 developer tools: no recording, no routes, no toolbar, no script. Only `DevtoolsConfig` stays, with
 the names of its settings, so that an application that sets them in `src/app.rs` builds either way.
 Such a build starts even with `DEVTOOLS_ENABLED=true` or `DEVTOOLS_KEY` set, and logs a warning for
-each each time the application starts, so for every console command too, such as `schedule:run`
+each time the application starts, so for every console command too, such as `schedule:run`
 every minute: they are ignored, and the warning says where to remove them.
 What decides is `debug-assertions`, not the profile's name: a profile that turns them on, release or
 not, compiles the developer tools in, and then only `APP_ENV=local` keeps them off.
@@ -233,10 +262,14 @@ There is no menu item to hang in: the pill is on every page for whoever may see 
 Where they run, the developer tools have one switch for the whole installation, on until switched
 off. An application offers it where it keeps its other settings, in its own page or an MCP tool:
 
-```rust
+```rust,no_run
+# async fn example() -> laravel::Result<()> {
 laravel_rust_devtools::deactivate().await?;
 laravel_rust_devtools::activate().await?;
 let on = laravel_rust_devtools::is_active().await?;
+# let _ = on;
+# Ok(())
+# }
 ```
 
 Off, the developer tools are gone for everyone, on the application's machine and with the key
@@ -382,7 +415,7 @@ developer tools' API gave it.
 The panel is a page of its own, `/_devtools`, in a frame: the application's styles don't reach it,
 and it runs under its own `Content-Security-Policy`, with its own script and styles only, framed by
 the application's own pages only. It speaks German or English and has a light, dark and system
-appearance. Its script and styles are built into the crate; the licences of the packages they hold
+appearance. Its script and styles are built into the crate; the licenses of the packages they hold
 are in `dist/THIRD-PARTY-LICENSES.txt`.
 
 

@@ -44,7 +44,7 @@ fertig gebaut mit dem Crate.
 Den Service-Provider in `src/app.rs` registrieren. In einer neuen Anwendung hat `src/app.rs` noch
 kein `with_providers`: Es kommt in die Kette, die mit `Application::configure()` beginnt.
 
-```rust
+```rust,no_run
 use laravel::Application;
 use laravel_rust_devtools::DevtoolsServiceProvider;
 
@@ -52,6 +52,7 @@ Application::configure()
     .with_providers(|providers| {
         providers.add(DevtoolsServiceProvider::new());
     })
+# ;
 ```
 
 ## 3. Migrieren
@@ -62,7 +63,7 @@ Der Verlauf liegt in Dateien unter `storage/devtools`, nicht in der Datenbank. D
 Tabelle `features`. Hat sie noch keine, leg eine Migration mit dem Makro des Frameworks an und
 migriere:
 
-```rust
+```rust,no_run
 // database/migrations/2026_01_01_000000_create_features_table.rs
 laravel::feature::table!();
 ```
@@ -136,7 +137,15 @@ keine Route nimmt.
   `200`, jeweils mit `Allow`. Das Gate verbirgt ihren Inhalt vor jemandem, den die Regeln
   hineinlassen, auf dem Rechner oder mit dem Schlüssel, nicht, dass es sie gibt:
 
-```rust
+```rust,no_run
+# #[derive(Clone)]
+# struct User { is_admin: bool }
+# impl laravel::auth::Authenticatable for User {
+#     type Id = i64;
+#     fn auth_id(&self) -> i64 { 0 }
+#     fn auth_password(&self) -> Option<&laravel::hash::PasswordHash> { None }
+#     fn remember_token(&self) -> Option<&str> { None }
+# }
 use laravel::http::Request;
 use laravel_rust_devtools::{DevtoolsGate, DevtoolsServiceProvider};
 
@@ -149,7 +158,9 @@ impl DevtoolsGate for Administrators {
     }
 }
 
+# laravel::Application::configure().with_providers(|providers| {
 providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
+# });
 ```
 
 ## 5. Was nur deine Anwendung weiß
@@ -176,15 +187,25 @@ gibt. Mit `APP_DEBUG=true` gilt das auch für die Fehlerseite eines
 Fehlers vor dem Gate oder in ihm, etwa wenn der Sitzungsspeicher nicht erreichbar ist: Sie nennt
 die Route:
 
-```rust
+```rust,no_run
+# use laravel_rust_devtools::{DevtoolsGate, DevtoolsServiceProvider};
+# struct Administrators;
+# impl DevtoolsGate for Administrators {
+#     async fn allows(&self, _: &laravel::http::Request) -> laravel::Result<bool> { Ok(true) }
+# }
 use laravel::http::middleware::PreventRequestForgery;
 
+# laravel::Application::configure().with_providers(|providers| {
 providers.add(DevtoolsServiceProvider::new().with_admitting_gate(Administrators));
+# }).with_routing(|routing, _| {
+#     routing.web(|route| {
 
 // Am Ende von src/routes/web.rs:
 route
     .fallback(async || laravel::abort(404))
     .without_middleware::<PreventRequestForgery>();
+#     });
+# });
 ```
 
 Wer hineinkommt, durchläuft auf den Routen der DevTools die CSRF-Prüfung des Frameworks in ihrer
@@ -193,8 +214,11 @@ Grundform, nicht eine, die die Anwendung an ihre Stelle gesetzt hat, etwa `origi
 Soll ein Crate dazukommen, das Cargo heruntergeladen hat, etwa ein Paket von crates.io, wird es
 genannt:
 
-```rust
+```rust,no_run
+# use laravel_rust_devtools::DevtoolsServiceProvider;
+# laravel::Application::configure().with_providers(|providers| {
 providers.add(DevtoolsServiceProvider::new().with_crates(["laravel-rust-permissions"]));
+# });
 ```
 
 Seine Zeilen gelten dann nach denselben Regeln: maskiert nach Feldnamen, sonst wie geschrieben.
@@ -203,19 +227,24 @@ kann. Die Bibliotheken, die [Was ein Trace aufzeichnet](#was-ein-trace-aufzeichn
 auch benannt draußen.
 
 Eine Anwendung, die selbst etwas zu den DevTools anbietet, etwa einen Schalter für ihr Gate, fragt
-vorher `DevtoolsServiceProvider::is_active(config)`, damit sie nichts davon zeigt, wo sie nicht
+vorher `DevtoolsServiceProvider::runs_with(config)`, damit sie nichts davon zeigt, wo sie nicht
 laufen. In ihren Tests, die sie nie laufen lassen, macht `DEVTOOLS_ENABLED=true` die Antwort zu
 `true`. Das gehört dorthin, wo die Tests die Anwendung bauen, etwa in `with_envs`, nicht in die
 `.env`: Ohne `.env.testing` lesen die Tests die `.env`, und die Antwort hinge vom Rechner ab.
 
-```rust
+```rust,no_run
+# use laravel_rust_devtools::DevtoolsServiceProvider;
+# mod app {
+#     pub fn configure() -> laravel::foundation::ApplicationBuilder { laravel::Application::configure() }
+# }
 // Wo die Anwendung ihren Schalter anbietet:
-if DevtoolsServiceProvider::is_active(&laravel::config()) {
+if DevtoolsServiceProvider::runs_with(&laravel::config()) {
     // ...
 }
 
 // In tests/, wo die Tests die Anwendung bauen:
 app::configure().with_envs([("DEVTOOLS_ENABLED", "true")])
+# ;
 ```
 
 ## 6. Einschalten
@@ -246,10 +275,14 @@ Wo sie laufen, haben die DevTools einen Schalter für die ganze Installation, an
 ausgeschaltet wird. Eine Anwendung bietet ihn dort an, wo sie ihre übrigen Einstellungen hat, auf
 einer eigenen Seite oder als MCP-Werkzeug:
 
-```rust
+```rust,no_run
+# async fn example() -> laravel::Result<()> {
 laravel_rust_devtools::deactivate().await?;
 laravel_rust_devtools::activate().await?;
 let on = laravel_rust_devtools::is_active().await?;
+# let _ = on;
+# Ok(())
+# }
 ```
 
 Aus sind die DevTools für alle weg, auf dem Rechner der Anwendung und mit dem Schlüssel genauso:

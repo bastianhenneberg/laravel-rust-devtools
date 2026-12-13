@@ -9,6 +9,7 @@ use laravel::http::{Redirect, Request, Response, StatusCode, header};
 use laravel::rate_limit::{self, Limit};
 use laravel::time::ToSpan;
 use laravel::validation::ValidRequest;
+use laravel_rust_support::ClientKey;
 
 use super::access::{self, Access, COOKIE, COOKIE_HOURS, DEVICE_COOKIE, DEVICE_DAYS, Proof};
 
@@ -30,13 +31,13 @@ pub(crate) async fn show(request: Request) -> laravel::Result<Response> {
 
 /// `POST /_devtools/login`: a cookie that lets in, if it is the key, and one that remembers the
 /// browser. Wrong keys are limited for a remembered browser on its own, and for everyone else for
-/// each address a connection comes from, whatever client a proxy names.
+/// each address a connection comes from, an IPv6 address by its /64, whatever client a proxy names.
 pub(crate) async fn store(access: Inject<Access>, login: ValidRequest<Login>) -> laravel::Result<Response> {
     let request = login.request();
     let attempts = access.remembered_device(request).map_or_else(
         || {
-            let peer = access::peer(request).map_or_else(String::new, |peer| peer.to_string());
-            format!("devtools-login:{peer}")
+            let client = access::peer(request).map_or_else(String::new, |peer| ClientKey::from(peer).to_string());
+            format!("devtools-login:{client}")
         },
         |device| format!("devtools-login:device:{device}"),
     );

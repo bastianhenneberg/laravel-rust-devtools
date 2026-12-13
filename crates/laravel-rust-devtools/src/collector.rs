@@ -40,32 +40,6 @@ impl Default for Limits {
     }
 }
 
-impl Limits {
-    /// Keep at most `spans` spans per trace.
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) fn with_spans(mut self, spans: usize) -> Self {
-        self.spans = spans;
-        self
-    }
-
-    /// Keep at most `logs` log lines per trace.
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) fn with_logs(mut self, logs: usize) -> Self {
-        self.logs = logs;
-        self
-    }
-
-    /// Cut a field's text after `bytes` bytes, at a character boundary.
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) fn with_value_len(mut self, bytes: usize) -> Self {
-        self.value_len = bytes;
-        self
-    }
-}
-
 /// A `tracing` layer that records each request, console command, queued job, scheduled task,
 /// workflow step and tick as a [`Trace`] and puts it in a [`Store`] when the work ends.
 ///
@@ -116,16 +90,6 @@ pub(crate) struct Collector {
 }
 
 impl Collector {
-    /// A collector that puts finished traces in `store`, within the default [`Limits`].
-    ///
-    /// To read the traces while the collector records them, pass an `Arc` of the store and keep a
-    /// clone.
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) fn new(store: impl Store + 'static) -> Self {
-        Self::shared(Arc::new(store), Switch::on())
-    }
-
     /// A collector that records into `store`, which others hold too, without wrapping it again.
     pub(crate) fn shared(store: Arc<dyn Store>, switch: Switch) -> Self {
         Self {
@@ -141,14 +105,6 @@ impl Collector {
     /// What tells this collector's traces from another's, for [`running`].
     pub(crate) const fn key(&self) -> u64 {
         self.id
-    }
-
-    /// Record within `limits` instead of the default ones.
-    #[must_use]
-    #[cfg(test)]
-    pub(crate) fn with_limits(mut self, limits: Limits) -> Self {
-        self.limits = limits;
-        self
     }
 
     /// Also record the spans and lines of these downloaded crates, such as packages the
@@ -995,32 +951,44 @@ mod tests {
     use super::*;
     use crate::store::MemoryStore;
 
-    #[test]
-    fn secrets_are_recognised_by_their_name() {
-        for name in [
-            "password",
-            "user.password_hash",
-            "API_KEY",
-            "x-csrf-token",
-            "Authorization",
-            "cookie",
-            "x-api-key",
-            "api-key",
-            "api.key",
-            "private-key",
-            "session_id",
-            "signature",
-            "privateKey",
-            "recovery_codes",
-            "otp",
-            "pin",
-            "bearer",
-            "PHPSESSID",
-        ] {
-            assert!(is_secret_name(name), "{name}");
+    impl Limits {
+        /// Keep at most `spans` spans per trace.
+        #[must_use]
+        pub(crate) fn with_spans(mut self, spans: usize) -> Self {
+            self.spans = spans;
+            self
         }
-        for name in ["user", "db.query.text", "cache.key", "route"] {
-            assert!(!is_secret_name(name), "{name}");
+
+        /// Keep at most `logs` log lines per trace.
+        #[must_use]
+        pub(crate) fn with_logs(mut self, logs: usize) -> Self {
+            self.logs = logs;
+            self
+        }
+
+        /// Cut a field's text after `bytes` bytes, at a character boundary.
+        #[must_use]
+        pub(crate) fn with_value_len(mut self, bytes: usize) -> Self {
+            self.value_len = bytes;
+            self
+        }
+    }
+
+    impl Collector {
+        /// A collector that puts finished traces in `store`, within the default [`Limits`].
+        ///
+        /// To read the traces while the collector records them, pass an `Arc` of the store and keep a
+        /// clone.
+        #[must_use]
+        pub(crate) fn new(store: impl Store + 'static) -> Self {
+            Self::shared(Arc::new(store), Switch::on())
+        }
+
+        /// Record within `limits` instead of the default ones.
+        #[must_use]
+        pub(crate) fn with_limits(mut self, limits: Limits) -> Self {
+            self.limits = limits;
+            self
         }
     }
 

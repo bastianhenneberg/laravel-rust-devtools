@@ -24,7 +24,7 @@ listed below.
 - A workspace (`crates/`, `frontend/`) instead of the crate at the root: the toolbar is bundled by a
   Vite build of its own. The crate's `readme` is the repository's `README.md`, so GitHub and
   crates.io show the same text.
-- A prebuilt bundle instead of a `devtools:ui` command, with the licences of what it bundles.
+- A prebuilt bundle instead of a `devtools:ui` command, with the licenses of what it bundles.
 - No feature flag: `.env` and debug builds are the lock, so the developer tools are never on in
   production. Who sees them is the application's decision, through `DevtoolsGate`.
 - A Release build job checks that a release build has none of the developer tools. No Postgres:

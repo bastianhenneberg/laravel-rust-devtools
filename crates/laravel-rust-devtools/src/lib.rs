@@ -20,13 +20,7 @@
 //! `/_devtools/api`. A [`DevtoolsGate`] decides who that is, beyond the provider's own rules or
 //! besides them. These three, and the switch that turns the developer tools off for everyone,
 //! [`deactivate`], [`activate`] and [`is_active`], are the crate's whole API.
-#![warn(
-    missing_docs,
-    unreachable_pub,
-    clippy::missing_errors_doc,
-    clippy::must_use_candidate,
-    rustdoc::missing_crate_level_docs
-)]
+#![warn(missing_docs, unreachable_pub, rustdoc::missing_crate_level_docs)]
 
 #[cfg(debug_assertions)]
 mod collector;
@@ -62,3 +56,11 @@ mod trace;
 pub use gate::DevtoolsGate;
 pub use provider::{DevtoolsConfig, DevtoolsKey, DevtoolsServiceProvider, Enabled, ParseEnabledError};
 pub use switch::{activate, deactivate, is_active};
+
+#[doc = include_str!("../../../README.md")]
+#[cfg(doctest)]
+struct ReadmeDoctests;
+
+#[doc = include_str!("../../../README.de.md")]
+#[cfg(doctest)]
+struct ReadmeDoctestsGerman;

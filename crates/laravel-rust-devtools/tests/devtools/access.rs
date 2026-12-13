@@ -722,6 +722,32 @@ async fn wrong_keys_are_limited() {
         .assert_redirect_to("/");
 }
 
+/// An IPv6 client has a whole /64 to take addresses from: it counts as one.
+#[tokio::test]
+async fn wrong_keys_are_limited_for_a_whole_ipv6_64() {
+    let root = root("wrong-ipv6");
+    let app = create(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new());
+    let address = |last: u16| std::net::Ipv6Addr::new(0x2001, 0xdb8, 1, 2, 0, 0, 0, last);
+
+    for last in 1..=5 {
+        app.post("/_devtools/login")
+            .with_ip(address(last))
+            .form([("key", "guess")])
+            .await
+            .assert_status(422);
+    }
+    app.post("/_devtools/login")
+        .with_ip(address(99))
+        .form([("key", KEY)])
+        .await
+        .assert_status(429);
+    app.post("/_devtools/login")
+        .with_ip(std::net::Ipv6Addr::new(0x2001, 0xdb8, 1, 3, 0, 0, 0, 1))
+        .form([("key", KEY)])
+        .await
+        .assert_redirect_to("/");
+}
+
 /// The count goes by the address the connection comes from: a client a trusted proxy names can
 /// be any.
 #[tokio::test]

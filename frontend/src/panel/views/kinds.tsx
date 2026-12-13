@@ -11,7 +11,7 @@ export const KIND_ICONS: Record<TraceKind, LucideIcon> = {
     tick: TimerIcon,
 };
 
-/** The colour of each kind of span, for its bar and its mark; its name says it, too. */
+/** The color of each kind of span, for its bar and its mark; its name says it, too. */
 export const SPAN_TONES: Record<SpanKind, string> = {
     query: 'fill-chart-1 text-chart-1',
     cache: 'fill-chart-2 text-chart-2',
@@ -23,7 +23,7 @@ export const SPAN_TONES: Record<SpanKind, string> = {
     other: 'fill-muted-foreground text-muted-foreground',
 };
 
-/** The colour of each log level, for its name and its mark in the timeline. */
+/** The color of each log level, for its name and its mark in the timeline. */
 export const LEVEL_TONES: Record<Level, string> = {
     debug: 'stroke-muted-foreground text-muted-foreground',
     info: 'stroke-foreground text-foreground',

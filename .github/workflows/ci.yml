@@ -180,3 +180,5 @@ jobs:
             # A crate nothing uses, or a source file no `mod` line reaches.
             - name: Unused crates and files
               run: cargo shear --deny-warnings --locked
+            - name: American spelling
+              run: scripts/check-spelling.sh

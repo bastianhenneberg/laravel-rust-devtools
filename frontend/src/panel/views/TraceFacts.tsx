@@ -4,7 +4,7 @@ import { elapsed } from '@/format';
 import { cn } from '@/lib/utils';
 import type { Texts } from '@/texts';
 
-/** The colour of a status: success, redirect, client error, server error. */
+/** The color of a status: success, redirect, client error, server error. */
 function statusTone(trace: TraceSummary): string {
     const { status } = trace;
     if (workFailed(trace)) {

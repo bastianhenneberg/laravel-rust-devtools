@@ -43,7 +43,7 @@ come built with the crate.
 Register the service provider in `src/app.rs`. A new application's `src/app.rs` has no
 `with_providers` yet: add it to the chain that starts with `Application::configure()`.
 
-```rust,no_run
+```rust
 use laravel::Application;
 use laravel_rust_devtools::DevtoolsServiceProvider;
 
@@ -51,7 +51,6 @@ Application::configure()
     .with_providers(|providers| {
         providers.add(DevtoolsServiceProvider::new());
     })
-# ;
 ```
 
 ## 3. Migrate
@@ -61,7 +60,7 @@ lives in the application's feature store, under `devtools`: with the `database` 
 when laravel-rust has a database driver, the application needs the `features` table. If it has none
 yet, add a migration with the framework's macro, and migrate:
 
-```rust,no_run
+```rust
 // database/migrations/2026_01_01_000000_create_features_table.rs
 laravel::feature::table!();
 ```
@@ -128,15 +127,7 @@ Whom the gate turns away, the session treats as on a path no route takes.
   have, `405` and for `OPTIONS` `200`, each with `Allow`. The gate keeps their contents from
   someone the rules let in, on this machine or with the key, not the fact that they are there:
 
-```rust,no_run
-# #[derive(Clone)]
-# struct User { is_admin: bool }
-# impl laravel::auth::Authenticatable for User {
-#     type Id = i64;
-#     fn auth_id(&self) -> i64 { 0 }
-#     fn auth_password(&self) -> Option<&laravel::hash::PasswordHash> { None }
-#     fn remember_token(&self) -> Option<&str> { None }
-# }
+```rust
 use laravel::http::Request;
 use laravel_rust_devtools::{DevtoolsGate, DevtoolsServiceProvider};
 
@@ -149,9 +140,7 @@ impl DevtoolsGate for Administrators {
     }
 }
 
-# laravel::Application::configure().with_providers(|providers| {
 providers.add(DevtoolsServiceProvider::new().with_gate(Administrators));
-# });
 ```
 
 
@@ -177,25 +166,15 @@ whose cookies differ from those of a path that doesn't exist. With
 `APP_DEBUG=true`, so does the error page of an error before the gate, or in it, such as a session
 store that can't be reached: it names the route:
 
-```rust,no_run
-# use laravel_rust_devtools::{DevtoolsGate, DevtoolsServiceProvider};
-# struct Administrators;
-# impl DevtoolsGate for Administrators {
-#     async fn allows(&self, _: &laravel::http::Request) -> laravel::Result<bool> { Ok(true) }
-# }
+```rust
 use laravel::http::middleware::PreventRequestForgery;
 
-# laravel::Application::configure().with_providers(|providers| {
 providers.add(DevtoolsServiceProvider::new().with_admitting_gate(Administrators));
-# }).with_routing(|routing, _| {
-#     routing.web(|route| {
 
 // At the end of src/routes/web.rs:
 route
     .fallback(async || laravel::abort(404))
     .without_middleware::<PreventRequestForgery>();
-#     });
-# });
 ```
 
 Those let in pass the framework's default CSRF check on the developer tools' routes, not one the
@@ -203,11 +182,8 @@ application set in its place, such as `origin_only`.
 
 To record a crate Cargo downloaded, such as a package from crates.io, name it:
 
-```rust,no_run
-# use laravel_rust_devtools::DevtoolsServiceProvider;
-# laravel::Application::configure().with_providers(|providers| {
+```rust
 providers.add(DevtoolsServiceProvider::new().with_crates(["laravel-rust-permissions"]));
-# });
 ```
 
 Its lines are then recorded by the same rules: masked by field name, and written as they are
@@ -221,11 +197,7 @@ they don't run. In its tests, which never run them, `DEVTOOLS_ENABLED=true` make
 `true`. Set it where the tests build the application, such as with `with_envs`, not in `.env`:
 without a `.env.testing`, the tests read `.env`, and the answer would depend on the machine.
 
-```rust,no_run
-# use laravel_rust_devtools::DevtoolsServiceProvider;
-# mod app {
-#     pub fn configure() -> laravel::foundation::ApplicationBuilder { laravel::Application::configure() }
-# }
+```rust
 // Where the application offers its switch:
 if DevtoolsServiceProvider::runs_with(&laravel::config()) {
     // ...
@@ -233,7 +205,6 @@ if DevtoolsServiceProvider::runs_with(&laravel::config()) {
 
 // In tests/, where the tests build the application:
 app::configure().with_envs([("DEVTOOLS_ENABLED", "true")])
-# ;
 ```
 
 ## 6. Switch it on
@@ -262,14 +233,10 @@ There is no menu item to hang in: the pill is on every page for whoever may see 
 Where they run, the developer tools have one switch for the whole installation, on until switched
 off. An application offers it where it keeps its other settings, in its own page or an MCP tool:
 
-```rust,no_run
-# async fn example() -> laravel::Result<()> {
+```rust
 laravel_rust_devtools::deactivate().await?;
 laravel_rust_devtools::activate().await?;
 let on = laravel_rust_devtools::is_active().await?;
-# let _ = on;
-# Ok(())
-# }
 ```
 
 Off, the developer tools are gone for everyone, on the application's machine and with the key

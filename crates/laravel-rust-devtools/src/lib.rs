@@ -57,10 +57,7 @@ pub use gate::DevtoolsGate;
 pub use provider::{DevtoolsConfig, DevtoolsKey, DevtoolsServiceProvider, Enabled, ParseEnabledError};
 pub use switch::{activate, deactivate, is_active};
 
-#[doc = include_str!("../../../README.md")]
+// The README's examples need an application, so they compile without running.
+#[doc = include_str!("../../../docs/readme-examples.md")]
 #[cfg(doctest)]
-struct ReadmeDoctests;
-
-#[doc = include_str!("../../../README.de.md")]
-#[cfg(doctest)]
-struct ReadmeDoctestsGerman;
+struct ReadmeExamples;

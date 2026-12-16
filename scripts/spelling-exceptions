@@ -1,0 +1,2 @@
+# The test of the English texts names the British spellings it looks for.
+skip frontend/tests/spelling.spec.ts

@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.6.3 – 2026-12-16
+
+### Changed
+
+- The panel is built with radix-ui 1.8.4 and lucide-react 1.93.0.
+
+### Documentation
+
+- The README shows only the code of its examples. They compile as doctests from `docs/readme-examples.md`, with what
+  they need around them in lines rustdoc hides, and `tests/readme.rs` keeps both READMEs showing the same code.
+- The deprecated `DevtoolsServiceProvider::is_active` says why it was renamed, and the docs keep to American spelling.
+
 ## 0.6.2 – 2026-12-13
 
 ### Upgrading

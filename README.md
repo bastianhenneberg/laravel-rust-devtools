@@ -5,6 +5,10 @@ each page with its last request, and a panel with the history of the application
 commands, queued jobs and scheduled tasks, each with its timeline, queries, log lines, outgoing HTTP,
 cache, mail and errors. It runs only in development: release builds contain none of it.
 
+It goes with the [Inertia DevTools](https://laravel.com/inertia/docs/devtools) browser extension,
+which laravel-rust 0.4 supports with `INERTIA_DEVTOOLS_ENABLED=true`: the extension shows a visit's
+props, status and matched route, this panel what the server did for it.
+
 This is a community package. It is not made, maintained or endorsed by Laravel.
 Deutsch: [README.de.md](https://github.com/bastianhenneberg/laravel-rust-devtools/blob/main/README.de.md)
 
@@ -14,8 +18,8 @@ Deutsch: [README.de.md](https://github.com/bastianhenneberg/laravel-rust-devtool
 
 ## Requirements
 
-- laravel-rust 0.3 (an application on laravel-rust 0.2 stays on version 0.5 of this crate, one on 0.1 on
-  version 0.2.1)
+- laravel-rust 0.4 (an application on laravel-rust 0.3 stays on version 0.6 of this crate, one on 0.2 on
+  version 0.5, one on 0.1 on version 0.2.1)
 - Rust 1.99 or later
 - No Node, and no database of its own: the history lives in files, and the pill's and the panel's
   scripts are built into the crate. The switch lives in the application's feature store (see

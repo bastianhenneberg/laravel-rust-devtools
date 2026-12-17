@@ -4,6 +4,32 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.7.0 – 2026-12-17
+
+The crate runs on laravel-rust 0.4, which carries a fix for several request and WebSocket memory amplification paths.
+
+### Upgrading from 0.6
+
+Upgrade the application to laravel-rust 0.4 first, as its `docs/upgrade.md` describes, and raise this dependency to
+`0.7` in the same step: the earlier releases of this crate need laravel-rust 0.3 or older. Nothing else changes in how
+you use it.
+
+### Changed
+
+- Requires laravel-rust 0.4.
+- The panel is built with radix-ui 1.9.0 and vite 8.4.4.
+- The tests that record on their own thread see all that thread logs, also a line a test on another thread reached
+  first.
+
+### Fixed
+
+- `cargo test --doc` passes on the published crate: the README's examples, which the doctests compile, are now part of
+  the package instead of a file outside it.
+
+### Documentation
+
+- The README says how the panel goes with the Inertia DevTools browser extension that laravel-rust 0.4 supports.
+
 ## 0.6.3 – 2026-12-16
 
 ### Changed

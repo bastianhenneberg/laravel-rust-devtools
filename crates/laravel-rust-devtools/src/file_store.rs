@@ -701,11 +701,11 @@ mod tests {
             .finish();
         let store = FileStore::new("storage/devtools");
 
-        tracing::subscriber::with_default(subscriber, || {
-            for reason in [Discard::Backlog, Discard::Stopped, Discard::Backlog, Discard::Stopped] {
-                store.discard(reason);
-            }
-        });
+        let recording = crate::tests::recording::on_this_thread(subscriber);
+        for reason in [Discard::Backlog, Discard::Stopped, Discard::Backlog, Discard::Stopped] {
+            store.discard(reason);
+        }
+        drop(recording);
 
         let output = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
         assert_eq!(output.matches("can't keep up").count(), 1, "{output}");

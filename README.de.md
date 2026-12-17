@@ -6,6 +6,10 @@ Konsolenbefehle, Jobs und geplanten Aufgaben der Anwendung, jeweils mit Zeitleis
 Log-Zeilen, ausgehendem HTTP, Cache, Mail und Fehlern. Sie läuft nur in der Entwicklung,
 Release-Builds enthalten nichts davon.
 
+Sie passt zur Browsererweiterung [Inertia DevTools](https://laravel.com/inertia/docs/devtools), die
+laravel-rust 0.4 mit `INERTIA_DEVTOOLS_ENABLED=true` unterstützt: Die Erweiterung zeigt Props, Status
+und gewählte Route eines Besuchs, dieses Panel, was der Server dafür getan hat.
+
 Dies ist ein Community-Paket. Es stammt nicht von Laravel, wird nicht von Laravel gepflegt und ist
 nicht offiziell von Laravel. English: [README.md](https://github.com/bastianhenneberg/laravel-rust-devtools/blob/main/README.md)
 
@@ -15,8 +19,8 @@ nicht offiziell von Laravel. English: [README.md](https://github.com/bastianhenn
 
 ## Voraussetzungen
 
-- laravel-rust 0.3 (eine Anwendung auf laravel-rust 0.2 bleibt bei Version 0.5 dieses Crates, eine auf 0.1
-  bei Version 0.2.1)
+- laravel-rust 0.4 (eine Anwendung auf laravel-rust 0.3 bleibt bei Version 0.6 dieses Crates, eine auf 0.2
+  bei Version 0.5, eine auf 0.1 bei Version 0.2.1)
 - Rust 1.99 oder neuer
 - Kein Node und keine eigene Datenbank: Der Verlauf liegt in Dateien, und die Skripte der Pille und
   des Panels sind ins Crate eingebaut. Der Schalter liegt im Feature-Store der Anwendung (siehe

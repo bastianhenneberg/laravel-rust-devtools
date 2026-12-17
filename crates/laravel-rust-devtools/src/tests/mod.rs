@@ -18,6 +18,8 @@ mod installed_logger;
 #[cfg(debug_assertions)]
 mod log_bridge;
 #[cfg(debug_assertions)]
+pub(crate) mod recording;
+#[cfg(debug_assertions)]
 mod reentrancy;
 #[cfg(debug_assertions)]
 mod store_warnings;

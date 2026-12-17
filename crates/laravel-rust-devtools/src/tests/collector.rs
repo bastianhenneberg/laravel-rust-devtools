@@ -1,8 +1,8 @@
 //! The collector against the framework's real spans: what a request, its queries, cache calls, log
 //! lines and the application's own spans become.
 //!
-//! Each test records with its own subscriber on its own thread (`set_default`), so tests can run
-//! side by side. That subscriber doesn't see other threads, such as SQLite's worker:
+//! Each test records with its own subscriber on its own thread (`recording::on_this_thread`), so
+//! tests can run side by side. That subscriber doesn't see other threads, such as SQLite's worker:
 //! `global_subscriber.rs` covers what happens there.
 
 use std::sync::Arc;
@@ -101,7 +101,7 @@ fn create() -> Application {
 fn recording(limits: Limits) -> (Arc<MemoryStore>, DefaultGuard) {
     let store = Arc::new(MemoryStore::new(10));
     let collector = Collector::new(Arc::clone(&store)).with_limits(limits);
-    let guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(collector));
+    let guard = crate::tests::recording::on_this_thread(tracing_subscriber::registry().with(collector));
 
     (store, guard)
 }
@@ -366,7 +366,7 @@ fn a_collector_added_twice_as_clones_records_two_whole_traces() {
     let store = Arc::new(MemoryStore::new(10));
     let collector = Collector::new(Arc::clone(&store));
     let subscriber = tracing_subscriber::registry().with(collector.clone()).with(collector);
-    let _recording = tracing::subscriber::set_default(subscriber);
+    let _recording = crate::tests::recording::on_this_thread(subscriber);
 
     let request = tracing::info_span!(target: "laravel::request", "request", method = "GET", path = "/twice");
     request.in_scope(|| {

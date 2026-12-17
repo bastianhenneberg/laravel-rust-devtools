@@ -58,6 +58,6 @@ pub use provider::{DevtoolsConfig, DevtoolsKey, DevtoolsServiceProvider, Enabled
 pub use switch::{activate, deactivate, is_active};
 
 // The README's examples need an application, so they compile without running.
-#[doc = include_str!("../../../docs/readme-examples.md")]
+#[doc = include_str!("../docs/readme-examples.md")]
 #[cfg(doctest)]
 struct ReadmeExamples;

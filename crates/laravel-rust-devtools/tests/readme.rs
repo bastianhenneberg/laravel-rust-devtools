@@ -1,5 +1,5 @@
-//! The READMEs show their examples without what they need around them to compile; `docs/readme-examples.md` has them
-//! with it, as lines that rustdoc hides, and is what the doctests compile.
+//! The READMEs show their examples without what they need around them to compile; the crate's
+//! `docs/readme-examples.md` has them with it, as lines that rustdoc hides, and is what the doctests compile.
 
 use std::path::Path;
 
@@ -54,7 +54,7 @@ fn without_comments(code: &str) -> String {
 
 #[test]
 fn the_readme_shows_the_examples_the_doctests_compile() -> std::io::Result<()> {
-    let compiled: Vec<String> = examples("docs/readme-examples.md")?
+    let compiled: Vec<String> = examples("crates/laravel-rust-devtools/docs/readme-examples.md")?
         .iter()
         .map(|code| shown(code))
         .collect();
@@ -65,7 +65,7 @@ fn the_readme_shows_the_examples_the_doctests_compile() -> std::io::Result<()> {
 
 #[test]
 fn the_german_readme_shows_the_same_code_with_its_comments_translated() -> std::io::Result<()> {
-    let compiled: Vec<String> = examples("docs/readme-examples.md")?
+    let compiled: Vec<String> = examples("crates/laravel-rust-devtools/docs/readme-examples.md")?
         .iter()
         .map(|code| without_comments(&shown(code)))
         .collect();

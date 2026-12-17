@@ -56,7 +56,7 @@ fn create() -> Application {
 /// is dropped, which writes what is still waiting.
 fn recording(directory: &Path) -> DefaultGuard {
     let collector = Collector::new(FileStore::new(directory));
-    tracing::subscriber::set_default(tracing_subscriber::registry().with(collector))
+    crate::tests::recording::on_this_thread(tracing_subscriber::registry().with(collector))
 }
 
 /// Record into a file store in `directory` for the whole process, as an application does.

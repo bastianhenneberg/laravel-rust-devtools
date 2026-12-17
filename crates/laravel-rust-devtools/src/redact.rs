@@ -54,36 +54,34 @@ fn private_keys(text: &str) -> Vec<Range<usize>> {
 
 /// The token after `Bearer ` in any case, as an `Authorization` header shows it.
 fn bearer_tokens(text: &str) -> Vec<Range<usize>> {
-    let lower = text.to_ascii_lowercase();
-    let mut found = Vec::new();
-    let mut from = 0;
-    while let Some(at) = lower[from..].find("bearer ").map(|at| from + at) {
-        let start = at + "bearer ".len();
-        let start = start + text[start..].len() - text[start..].trim_start_matches(' ').len();
-        let end = start + token_len(&text[start..]);
-        if end - start >= 8 && &text[start..end] != MASKED {
-            found.push(start..end);
-        }
-        from = end.max(start);
-    }
-    found
+    after_scheme(text, "bearer ", |_, token| token.len() >= 8)
 }
 
 /// The base64 `user:password` after `Authorization: Basic `, in any case, also as a map shows the
 /// header (`"authorization": "Basic …"`): after the header's name only, as `basic` alone is an
 /// ordinary word.
 fn basic_credentials(text: &str) -> Vec<Range<usize>> {
+    after_scheme(text, "basic ", |before, token| {
+        !token.is_empty()
+            && before
+                .trim_end_matches([' ', '"', '\'', ':', '='])
+                .ends_with("authorization")
+    })
+}
+
+/// The token after each `scheme`, which ends in a space, in any case, and past more spaces, that
+/// `keep` keeps: it is given what comes before the scheme, in lower case, and the token. A token
+/// masked already is kept out.
+fn after_scheme(text: &str, scheme: &str, keep: impl Fn(&str, &str) -> bool) -> Vec<Range<usize>> {
     let lower = text.to_ascii_lowercase();
     let mut found = Vec::new();
     let mut from = 0;
-    while let Some(at) = lower[from..].find("basic ").map(|at| from + at) {
-        let start = at + "basic ".len();
+    while let Some(at) = lower[from..].find(scheme).map(|at| from + at) {
+        let start = at + scheme.len();
         let start = start + text[start..].len() - text[start..].trim_start_matches(' ').len();
         let end = start + token_len(&text[start..]);
-        let after_header = lower[..at]
-            .trim_end_matches([' ', '"', '\'', ':', '='])
-            .ends_with("authorization");
-        if after_header && end > start && &text[start..end] != MASKED {
+        let token = &text[start..end];
+        if token != MASKED && keep(&lower[..at], token) {
             found.push(start..end);
         }
         from = end.max(start);

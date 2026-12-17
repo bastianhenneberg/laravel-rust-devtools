@@ -3,11 +3,12 @@
 use std::sync::Arc;
 
 use laravel::container::Inject;
-use laravel::http::{Json, NoContent, Query};
+use laravel::http::{IntoResponse, Json, NoContent, Query, Response, header};
 use laravel::routing::Params;
+use serde::Serialize;
 
 use crate::store::Store;
-use crate::trace::{Trace, TraceId, TraceKind, TraceSummary};
+use crate::trace::{TraceId, TraceKind, TraceSummary};
 
 /// The store the collector records into, as the API reads it.
 pub(crate) struct History(pub(crate) Arc<dyn Store>);
@@ -23,40 +24,33 @@ pub(crate) struct TraceFilter {
 }
 
 /// `GET /_devtools/api/traces`: the most recent traces' summaries, the newest first.
-pub(crate) async fn index(
-    history: Inject<History>,
-    Query(filter): Query<TraceFilter>,
-) -> laravel::Result<Json<Vec<TraceSummary>>> {
+pub(crate) async fn index(history: Inject<History>, Query(filter): Query<TraceFilter>) -> laravel::Result<Response> {
     let store = Arc::clone(&history.0);
     let summaries = laravel::task::spawn_blocking(move || store.list()).await??;
     let kind = filter.kind;
 
-    Ok(Json(
-        summaries
-            .into_iter()
-            .filter(|summary| kind.is_none_or(|kind| summary.kind == kind))
-            .take(filter.limit)
-            .collect(),
-    ))
+    let listed: Vec<TraceSummary> = summaries
+        .into_iter()
+        .filter(|summary| kind.is_none_or(|kind| summary.kind == kind))
+        .take(filter.limit)
+        .collect();
+    Ok(unstored(listed))
 }
 
 /// `GET /_devtools/api/traces/{id}`: one trace, whole.
-pub(crate) async fn show(history: Inject<History>, Params(id): Params<TraceId>) -> laravel::Result<Json<Trace>> {
+pub(crate) async fn show(history: Inject<History>, Params(id): Params<TraceId>) -> laravel::Result<Response> {
     let store = Arc::clone(&history.0);
     match laravel::task::spawn_blocking(move || store.get(id)).await?? {
-        Some(trace) => Ok(Json(trace)),
+        Some(trace) => Ok(unstored(trace)),
         None => laravel::abort!(404),
     }
 }
 
 /// `GET /_devtools/api/traces/{id}/summary`: what a list shows of one trace, for the pill.
-pub(crate) async fn summary(
-    history: Inject<History>,
-    Params(id): Params<TraceId>,
-) -> laravel::Result<Json<TraceSummary>> {
+pub(crate) async fn summary(history: Inject<History>, Params(id): Params<TraceId>) -> laravel::Result<Response> {
     let store = Arc::clone(&history.0);
     match laravel::task::spawn_blocking(move || store.summary(id)).await?? {
-        Some(summary) => Ok(Json(summary)),
+        Some(summary) => Ok(unstored(summary)),
         None => laravel::abort!(404),
     }
 }
@@ -67,4 +61,10 @@ pub(crate) async fn destroy(history: Inject<History>) -> laravel::Result<NoConte
     laravel::task::spawn_blocking(move || store.clear()).await??;
 
     Ok(NoContent)
+}
+
+/// `value` as JSON that neither the browser nor a proxy keeps: a trace holds paths, queries and log
+/// lines.
+fn unstored(value: impl Serialize) -> Response {
+    Json(value).with_header(header::CACHE_CONTROL, "no-store")
 }

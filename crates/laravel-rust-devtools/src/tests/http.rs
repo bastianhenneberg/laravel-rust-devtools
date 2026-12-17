@@ -441,6 +441,7 @@ async fn the_api_lists_the_newest_traces_first() {
 
     let all = app.get("/_devtools/api/traces").await;
     all.assert_ok();
+    all.assert_header("cache-control", "no-store");
     assert_eq!(names(&all), ["GET /", "SendInvoice", "GET /orders"]);
     assert_eq!(all.json()[0]["kind"], "request");
 
@@ -467,6 +468,7 @@ async fn the_api_shows_one_trace() {
 
     let job = app.get(format!("/_devtools/api/traces/{}", traces[1].id)).await;
     job.assert_ok();
+    job.assert_header("cache-control", "no-store");
     let shown: Trace = serde_json::from_value(job.json()).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(shown, traces[1]);
     assert_eq!(shown.kind, TraceKind::Job);
@@ -516,6 +518,7 @@ async fn the_api_sums_one_trace_up() {
 
     let job = app.get(format!("/_devtools/api/traces/{}/summary", traces[1].id)).await;
     job.assert_ok();
+    job.assert_header("cache-control", "no-store");
     assert_eq!(job.json(), serde_json::to_value(traces[1].summary()).unwrap());
     assert_eq!(job.json()["name"], "SendInvoice");
     assert_eq!(job.json()["warnings"], 0);

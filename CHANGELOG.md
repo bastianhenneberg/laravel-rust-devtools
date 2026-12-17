@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 - A `devtools_key` or `devtools_device` cookie whose time lies so far in the past that its age overflows is refused
   like any other foreign cookie. A debug build used to panic on it and answer `500`, before any key was checked.
+- The traces under `/_devtools/api` are sent with `Cache-Control: no-store`, so that neither the browser nor a proxy
+  keeps their paths, queries and log lines.
 
 ## 0.7.0 – 2026-12-17
 

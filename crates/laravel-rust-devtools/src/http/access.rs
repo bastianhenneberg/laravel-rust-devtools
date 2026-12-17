@@ -137,9 +137,12 @@ impl Access {
             return false;
         };
         let now = laravel::now().timestamp().as_second();
+        // The browser writes the time: one far enough in the past would overflow the subtraction.
         let fresh = issued
             .parse::<i64>()
-            .is_ok_and(|issued| issued <= now && now - issued < proof.lifetime_in_seconds());
+            .ok()
+            .and_then(|issued| now.checked_sub(issued))
+            .is_some_and(|age| (0..proof.lifetime_in_seconds()).contains(&age));
         fresh && self.is_signed(proof, app_key, issued, signature)
     }
 

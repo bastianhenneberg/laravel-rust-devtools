@@ -668,6 +668,29 @@ async fn the_key_lets_someone_in_for_twelve_hours() {
         .assert_not_found();
 }
 
+/// A cookie may carry any time, also one so far in the past that its age doesn't fit a number:
+/// it is no cookie of the application's, wherever it is sent.
+#[tokio::test]
+async fn a_cookie_issued_before_any_time_lets_nobody_in() {
+    let root = root("ancient");
+    let app = create(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new());
+    let ancient = format!("{}.00", i64::MIN);
+
+    app.get("/_devtools/api/traces")
+        .with_ip(STRANGER)
+        .cookie("devtools_key", &ancient)
+        .await
+        .assert_not_found();
+    let login = app
+        .post("/_devtools/login")
+        .with_ip(STRANGER)
+        .cookie("devtools_device", &ancient)
+        .form([("key", "guess")])
+        .await;
+    login.assert_status(422);
+    login.assert_cookie_missing("devtools_key");
+}
+
 #[tokio::test]
 async fn over_https_the_cookie_is_sent_only_over_https() {
     let root = root("secure");

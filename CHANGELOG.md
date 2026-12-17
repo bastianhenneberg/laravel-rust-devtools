@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- A `devtools_key` or `devtools_device` cookie whose time lies so far in the past that its age overflows is refused
+  like any other foreign cookie. A debug build used to panic on it and answer `500`, before any key was checked.
+
 ## 0.7.0 – 2026-12-17
 
 The crate runs on laravel-rust 0.4, which carries a fix for several request and WebSocket memory amplification paths.

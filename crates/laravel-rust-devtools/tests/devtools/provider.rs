@@ -285,22 +285,6 @@ fn an_application_without_them_may_ask_whether_they_run() {
     }
 }
 
-/// The name before 0.6.2 answers as the new one.
-#[test]
-#[expect(deprecated, reason = "the old name stays until the next breaking release")]
-fn the_name_before_0_6_2_answers_as_the_new_one() {
-    for env in ["local", "production"] {
-        let root = root("old-name");
-        let app = create(&root, &[("APP_ENV", env)]);
-
-        assert_eq!(
-            DevtoolsServiceProvider::is_active(app.config()),
-            DevtoolsServiceProvider::runs_with(app.config()),
-            "{env}"
-        );
-    }
-}
-
 /// `DEVTOOLS_ENABLED` is a yes or a no, written any way the framework reads one; unset, the rules
 /// decide. Anything else stops the application, in a release build too: a typo would turn the
 /// developer tools on or off unnoticed.

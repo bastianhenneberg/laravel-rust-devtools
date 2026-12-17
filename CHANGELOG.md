@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Upgrading from 0.7
+
+Replace `DevtoolsServiceProvider::is_active(config)`, deprecated since 0.6.2, with
+`DevtoolsServiceProvider::runs_with(config)`, which answers the same. Nothing else changes in how you use the crate.
+
+### Removed
+
+- `DevtoolsServiceProvider::is_active`, the name of `runs_with` before 0.6.2, as 0.6.2 announced.
+
 ### Fixed
 
 - A `devtools_key` or `devtools_device` cookie whose time lies so far in the past that its age overflows is refused

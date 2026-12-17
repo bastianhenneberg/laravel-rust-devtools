@@ -223,14 +223,6 @@ impl DevtoolsServiceProvider {
         }
     }
 
-    /// The name of [`runs_with`](Self::runs_with) before 0.6.2, which had the same name as the
-    /// switch's [`is_active`](crate::is_active) but answers something else.
-    #[deprecated(since = "0.6.2", note = "use `DevtoolsServiceProvider::runs_with`")]
-    #[must_use]
-    pub fn is_active(config: &Config) -> bool {
-        Self::runs_with(config)
-    }
-
     /// Let in only whom `gate` allows, of those the rules above let in. It replaces a gate set
     /// before. A build without debug assertions has no developer tools, and drops the gate.
     ///

@@ -20,6 +20,8 @@ Replace `DevtoolsServiceProvider::is_active(config)`, deprecated since 0.6.2, wi
 - A URL in the password of a URL, as anyone can send in a request's path without logging in, no longer makes a debug
   build abort the request with a panic while it masks the passwords: masks that overlap are joined, and every password
   in it is masked, the inner one with the outer. 0.7.0 and before are affected.
+- A bearer token or Basic credentials after their scheme written twice, as in `Authorization: Bearer Bearer <token>`,
+  are masked in a log line or an error's text like any other. 0.7.0 and before showed them.
 
 ### Fixed
 

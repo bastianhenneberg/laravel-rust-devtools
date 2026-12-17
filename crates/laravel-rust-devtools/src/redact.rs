@@ -91,8 +91,11 @@ fn after_scheme(text: &str, scheme: &str, keep: impl Fn(&str, &str) -> bool) -> 
     let mut found = Vec::new();
     let mut from = 0;
     while let Some(at) = lower[from..].find(scheme).map(|at| from + at) {
-        let start = at + scheme.len();
-        let start = start + text[start..].len() - text[start..].trim_start_matches(' ').len();
+        let mut start = after_spaces(text, at + scheme.len());
+        // A scheme written twice, as in `Bearer Bearer <token>`, is no token: what follows it is.
+        while lower[start..].starts_with(scheme) {
+            start = after_spaces(text, start + scheme.len());
+        }
         let end = start + token_len(&text[start..]);
         let token = &text[start..end];
         if token != MASKED && keep(&lower[..at], token) {
@@ -309,6 +312,11 @@ fn is_key_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '-' | '_')
 }
 
+/// Where the spaces that start at `at` in `text` end.
+fn after_spaces(text: &str, at: usize) -> usize {
+    at + text[at..].len() - text[at..].trim_start_matches(' ').len()
+}
+
 fn token_len(text: &str) -> usize {
     text.find(|c: char| !is_token_char(c)).unwrap_or(text.len())
 }
@@ -336,6 +344,27 @@ mod tests {
         );
         assert_eq!(scrubbed("bearer  pat_12_abcdefgh"), "bearer  [masked]");
         assert_eq!(scrubbed("the bearer of bad news"), "the bearer of bad news");
+    }
+
+    #[test]
+    fn a_bearer_token_after_the_scheme_written_twice_is_masked() {
+        assert_eq!(
+            scrubbed("Authorization: Bearer Bearer abc123def456ghi"),
+            "Authorization: Bearer Bearer [masked]"
+        );
+        assert_eq!(
+            scrubbed("the bearer bearer of bad news"),
+            "the bearer bearer of bad news"
+        );
+    }
+
+    #[test]
+    fn basic_credentials_after_the_scheme_written_twice_are_masked() {
+        assert_eq!(
+            scrubbed("Authorization: Basic Basic dXNlcjpvbmU="),
+            "Authorization: Basic Basic [masked]"
+        );
+        assert_eq!(scrubbed("a basic basic idea"), "a basic basic idea");
     }
 
     #[test]

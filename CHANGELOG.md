@@ -15,6 +15,12 @@ Replace `DevtoolsServiceProvider::is_active(config)`, deprecated since 0.6.2, wi
 
 - `DevtoolsServiceProvider::is_active`, the name of `runs_with` before 0.6.2, as 0.6.2 announced.
 
+### Security
+
+- A URL in the password of a URL, as anyone can send in a request's path without logging in, no longer makes a debug
+  build abort the request with a panic while it masks the passwords: masks that overlap are joined, and every password
+  in it is masked, the inner one with the outer. 0.7.0 and before are affected.
+
 ### Fixed
 
 - A `devtools_key` or `devtools_device` cookie whose time lies so far in the past that its age overflows is refused

@@ -19,11 +19,25 @@ pub(crate) fn scrub(text: &mut String) {
         url_passwords,
         prefixed_keys,
     ] {
-        let found = find(text);
-        for range in found.into_iter().rev() {
+        for range in joined(find(text)).into_iter().rev() {
             text.replace_range(range, MASKED);
         }
     }
+}
+
+/// `ranges` in order, with those that overlap joined into one, so that each mask replaces text
+/// no other one has replaced: a secret may hold another, such as the password of a URL that
+/// holds a URL with a password of its own, and both go under the one mask.
+fn joined(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.sort_unstable_by_key(|range| range.start);
+    let mut joined: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        match joined.last_mut() {
+            Some(last) if range.start < last.end => last.end = last.end.max(range.end),
+            _ => joined.push(range),
+        }
+    }
+    joined
 }
 
 /// A PEM block of a private key, from its `BEGIN` line to its `END` line, or to the end of a text
@@ -306,7 +320,7 @@ fn is_token_char(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{KEY_PREFIXES, mask_token_segments, mask_token_segments_in_paths, scrub};
+    use super::{KEY_PREFIXES, joined, mask_token_segments, mask_token_segments_in_paths, scrub};
 
     fn scrubbed(text: &str) -> String {
         let mut text = text.to_owned();
@@ -390,6 +404,27 @@ mod tests {
         assert_eq!(
             scrubbed("https://example.com:8080/invite?to=ada@example.com"),
             "https://example.com:8080/invite?to=ada@example.com"
+        );
+    }
+
+    #[test]
+    fn overlapping_ranges_are_joined_and_the_rest_kept_in_order() {
+        assert_eq!(joined(vec![9..20, 0..4, 12..15, 3..6, 20..22]), [0..6, 9..20, 20..22]);
+        assert_eq!(joined(Vec::new()), Vec::<std::ops::Range<usize>>::new());
+    }
+
+    #[test]
+    fn a_url_in_the_password_of_a_url_is_masked_with_it() {
+        assert_eq!(
+            scrubbed("GET /a://b:c/d://e:a-long-password-of-a-person@f 404"),
+            "GET /a://b:[masked]@f 404"
+        );
+        // The outer password runs to the last `@`, so it holds the inner one: neither shows.
+        assert_eq!(scrubbed("x://u:one@h/y://v:two@k"), "x://u:[masked]@k");
+        // Behind a port, the inner URL's password is masked on its own.
+        assert_eq!(
+            scrubbed("https://host:8080/?next=postgres://app:secret@db/app"),
+            "https://host:8080/?next=postgres://app:[masked]@db/app"
         );
     }
 

@@ -424,6 +424,23 @@ fn the_developer_tools_own_requests_stay_out() {
 
 const RESET_TOKEN: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b";
 
+/// A URL in a URL's password, as anyone may send in a path: both passwords are masked, the outer
+/// one holding the inner, and the request is answered.
+#[laravel::test(app = create)]
+async fn a_url_in_the_password_of_a_url_in_a_request_s_path_is_masked_with_it(app: Application) {
+    let (store, _recording) = recording(Limits::default());
+
+    app.get("/a://b:c/d://e:a-long-password-of-a-person@f")
+        .await
+        .assert_not_found();
+
+    let trace = the_trace(&store);
+    let json = serde_json::to_string(&trace).unwrap();
+    assert!(!json.contains("a-long-password"), "{json}");
+    assert!(!json.contains("c/d://"), "{json}");
+    assert_eq!(trace.name, "GET /a://b:[masked]@f");
+}
+
 #[laravel::test(app = create)]
 async fn a_token_in_a_request_s_path_is_masked_wherever_the_trace_names_the_path(app: Application) {
     for (path, status, route) in [

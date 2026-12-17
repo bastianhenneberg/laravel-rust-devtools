@@ -339,6 +339,22 @@ mod tests {
     }
 
     #[test]
+    fn every_bearer_token_in_a_text_is_masked() {
+        assert_eq!(
+            scrubbed("Bearer abc123def456ghi, then Bearer jkl789mno012pqr"),
+            "Bearer [masked], then Bearer [masked]"
+        );
+    }
+
+    #[test]
+    fn every_basic_credential_in_a_text_is_masked() {
+        assert_eq!(
+            scrubbed("Authorization: Basic dXNlcjpvbmU= and Authorization: Basic dXNlcjp0d28="),
+            "Authorization: Basic [masked] and Authorization: Basic [masked]"
+        );
+    }
+
+    #[test]
     fn a_json_web_token_is_masked() {
         let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl";
         assert_eq!(scrubbed(&format!("token={jwt}; next")), "token=[masked]; next");

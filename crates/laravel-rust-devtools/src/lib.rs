@@ -18,8 +18,9 @@
 //! share, marks each page with its trace for whoever may see the developer tools, adds the pill's
 //! script to their pages, and serves the panel at `/_devtools` and the traces under
 //! `/_devtools/api`. A [`DevtoolsGate`] decides who that is, beyond the provider's own rules or
-//! besides them. These three, and the switch that turns the developer tools off for everyone,
-//! [`deactivate`], [`activate`] and [`is_active`], are the crate's whole API.
+//! besides them. These three, the types of the configuration's fields ([`DevtoolsKey`],
+//! [`Enabled`] and its [`ParseEnabledError`]), and the switch that turns the developer tools off
+//! for everyone, [`deactivate`], [`activate`] and [`is_active`], are the crate's whole API.
 #![warn(missing_docs, unreachable_pub, rustdoc::missing_crate_level_docs)]
 
 #[cfg(debug_assertions)]

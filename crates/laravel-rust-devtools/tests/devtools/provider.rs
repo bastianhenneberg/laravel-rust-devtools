@@ -372,6 +372,9 @@ struct Warnings(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
 
 #[cfg(not(debug_assertions))]
 impl Warnings {
+    /// The test runs alone in its process, where the application has set the process's own
+    /// subscriber by now: with two, tracing asks each of them of every line, whichever thread
+    /// reaches it first, so this thread's capture misses none of its own.
     fn of<T>(&self, work: impl FnOnce() -> T) -> T {
         use tracing_subscriber::layer::SubscriberExt as _;
 

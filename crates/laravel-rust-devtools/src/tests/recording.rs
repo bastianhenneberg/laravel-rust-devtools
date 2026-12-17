@@ -12,7 +12,7 @@ use crate::store::{MemoryStore, Store};
 
 /// Make `subscriber` this thread's until the guard drops.
 ///
-/// While one subscriber is set, tracing asks the thread that first reaches a span or a log line
+/// While at most one subscriber is set, tracing asks the thread that first reaches a span or a log line
 /// whether anyone wants it, and keeps the answer for every thread: a test on another thread, which
 /// records nothing, would leave this subscriber blind to it. A subscriber for the whole process that
 /// wants nothing yet asks to be asked again keeps tracing asking each thread on its own.

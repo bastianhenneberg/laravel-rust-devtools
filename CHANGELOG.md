@@ -22,6 +22,10 @@ Replace `DevtoolsServiceProvider::is_active(config)`, deprecated since 0.6.2, wi
 - The traces under `/_devtools/api` are sent with `Cache-Control: no-store`, so that neither the browser nor a proxy
   keeps their paths, queries and log lines.
 
+### Documentation
+
+- The crate's documentation names every type of its public API, also those of the configuration's fields.
+
 ## 0.7.0 – 2026-12-17
 
 The crate runs on laravel-rust 0.4, which carries a fix for several request and WebSocket memory amplification paths.

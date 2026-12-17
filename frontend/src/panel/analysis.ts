@@ -57,7 +57,8 @@ export function queries(trace: Trace): Queries {
     const byParent = new Map<string, NPlusOne>();
     for (const span of spans) {
         const sql = statement(span);
-        // Every transaction runs them: beginning and ending two is no statement run twice, as the history counts it too.
+        // Every transaction runs them: beginning and ending two is no statement run twice, as the history counts it
+        // too.
         if (sql === null || span.boundary !== null) {
             continue;
         }

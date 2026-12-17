@@ -158,6 +158,23 @@ impl Collector {
         if self.error_text { &[] } else { &["error"] }
     }
 
+    /// The fields and message of a line written in `target`, as the trace keeps them; a line from
+    /// the `log` crate, `from_log`, without the fields that carry its origin.
+    fn read_line(&self, event: &Event<'_>, target: &str, from_log: bool) -> (Fields, String) {
+        let mut fields = Fields::new();
+        let mut message = None;
+        event.record(&mut Recorder {
+            fields: &mut fields,
+            message: Some(&mut message),
+            limits: self.limits,
+            only: kept(target),
+            masked: self.masked(target),
+            skip_log: from_log,
+        });
+        let message = message.map_or_else(String::new, |message| self.message(target, message));
+        (fields, message)
+    }
+
     /// The message of a line `target` wrote, with the error text it quotes masked unless errors'
     /// texts are recorded.
     fn message(&self, target: &str, mut message: String) -> String {
@@ -480,17 +497,8 @@ where
         if *metadata.level() > tracing::Level::DEBUG {
             return;
         }
-        // A line from the `log` crate arrives with the target `log`; the target and file it was
-        // written with are among its fields.
-        let bridged = (metadata.target() == "log").then(|| {
-            let mut origin = LogOrigin::default();
-            event.record(&mut origin);
-            origin
-        });
-        let (target, file) = match &bridged {
-            Some(origin) => (origin.target.as_deref().unwrap_or("log"), origin.file.as_deref()),
-            None => (metadata.target(), metadata.file()),
-        };
+        let bridged = LogOrigin::of_bridged(event);
+        let (target, file) = written_at(metadata, bridged.as_ref());
         if !self.admits(target, file) {
             return;
         }
@@ -519,17 +527,7 @@ where
         }
         drop(building);
 
-        let mut fields = Fields::new();
-        let mut message = None;
-        event.record(&mut Recorder {
-            fields: &mut fields,
-            message: Some(&mut message),
-            limits: self.limits,
-            only: kept(target),
-            masked: self.masked(target),
-            skip_log: bridged.is_some(),
-        });
-        let message = message.map(|message| self.message(target, message));
+        let (fields, message) = self.read_line(event, target, bridged.is_some());
 
         let mut building = lock(&trace);
         if building.finished {
@@ -542,20 +540,15 @@ where
                 .entry("http.response.status_code".to_owned())
                 .or_insert(status);
         }
-        // Other threads of the same work may have filled the trace while the fields were recorded.
-        if building.logs.len() < self.limits.logs {
-            let at = building.started.elapsed();
-            building.logs.push(LogRecord {
-                at,
-                level: level(metadata),
-                target: target.to_owned(),
-                message: message.unwrap_or_default(),
-                span: parent,
-                fields,
-            });
-        } else if has_room {
-            building.dropped.logs += 1;
-        }
+        let line = LogRecord {
+            at: building.started.elapsed(),
+            level: level(metadata),
+            target: target.to_owned(),
+            message,
+            span: parent,
+            fields,
+        };
+        push_line(&mut building, line, self.limits.logs, has_room);
 
         if ends_request {
             let trace = finish(&mut building);
@@ -823,6 +816,38 @@ fn devtools_path(attrs: &Attributes<'_>) -> bool {
 struct LogOrigin {
     target: Option<String>,
     file: Option<String>,
+}
+
+impl LogOrigin {
+    /// Where a line from the `log` crate was written, which arrives with the target `log` and
+    /// carries its own target and file among its fields; `None` for any other line.
+    fn of_bridged(event: &Event<'_>) -> Option<Self> {
+        (event.metadata().target() == "log").then(|| {
+            let mut origin = Self::default();
+            event.record(&mut origin);
+            origin
+        })
+    }
+}
+
+/// The target and file a line was written with: its own, or for a line from the `log` crate, the
+/// ones `bridged` read from it.
+fn written_at<'a>(metadata: &'static Metadata<'static>, bridged: Option<&'a LogOrigin>) -> (&'a str, Option<&'a str>) {
+    match bridged {
+        Some(origin) => (origin.target.as_deref().unwrap_or("log"), origin.file.as_deref()),
+        None => (metadata.target(), metadata.file()),
+    }
+}
+
+/// Append `line` while the trace has room for `limit` lines. Other threads of the same work may
+/// have filled it since the line found room, `had_room`: then it counts as dropped, which a line
+/// that found none already did.
+fn push_line(building: &mut Building, line: LogRecord, limit: usize, had_room: bool) {
+    if building.logs.len() < limit {
+        building.logs.push(line);
+    } else if had_room {
+        building.dropped.logs += 1;
+    }
 }
 
 impl Visit for LogOrigin {

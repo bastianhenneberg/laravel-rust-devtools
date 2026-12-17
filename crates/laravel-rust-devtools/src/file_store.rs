@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use serde::de::DeserializeOwned;
 use tokio::runtime::{Handle, RuntimeFlavor};
 
 use crate::store::{Store, StoreError};
@@ -222,6 +223,20 @@ impl FileStore {
 
         Ok(ids)
     }
+
+    /// The file of the trace `id` that ends in `suffix`, once the writes before have landed:
+    /// `None` for a trace the history no longer keeps, and for a file that isn't a `T`.
+    fn read<T: DeserializeOwned>(&self, id: TraceId, suffix: &str) -> Result<Option<T>, StoreError> {
+        self.flush();
+        if !self.ids()?.contains(&id) {
+            return Ok(None);
+        }
+        match fs::read(self.settings.directory.join(format!("{id}{suffix}"))) {
+            Ok(json) => Ok(serde_json::from_slice(&json).ok()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
 }
 
 impl Store for FileStore {
@@ -261,27 +276,11 @@ impl Store for FileStore {
     }
 
     fn get(&self, id: TraceId) -> Result<Option<Trace>, StoreError> {
-        self.flush();
-        if !self.ids()?.contains(&id) {
-            return Ok(None);
-        }
-        match fs::read(self.settings.directory.join(format!("{id}{TRACE}"))) {
-            Ok(json) => Ok(serde_json::from_slice(&json).ok()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error.into()),
-        }
+        self.read(id, TRACE)
     }
 
     fn summary(&self, id: TraceId) -> Result<Option<TraceSummary>, StoreError> {
-        self.flush();
-        if !self.ids()?.contains(&id) {
-            return Ok(None);
-        }
-        match fs::read(self.settings.directory.join(format!("{id}{SUMMARY}"))) {
-            Ok(json) => Ok(serde_json::from_slice(&json).ok()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error.into()),
-        }
+        self.read(id, SUMMARY)
     }
 
     fn clear(&self) -> Result<(), StoreError> {

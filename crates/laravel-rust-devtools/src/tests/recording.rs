@@ -7,6 +7,7 @@ use tracing::subscriber::{DefaultGuard, Interest};
 use tracing_subscriber::layer::SubscriberExt;
 
 use crate::collector::Collector;
+use crate::harness::alone;
 use crate::store::{MemoryStore, Store};
 
 /// Make `subscriber` this thread's until the guard drops.
@@ -49,6 +50,9 @@ impl tracing::Subscriber for AskEachThread {
 
 #[test]
 fn a_recording_sees_what_another_thread_reached_first() {
+    if !alone!(a_recording_sees_what_another_thread_reached_first) {
+        return;
+    }
     let store = Arc::new(MemoryStore::new(10));
     let recording = on_this_thread(tracing_subscriber::registry().with(Collector::new(Arc::clone(&store))));
     let request = || tracing::info_span!(target: "laravel::request", "request", method = "GET", path = "/first");

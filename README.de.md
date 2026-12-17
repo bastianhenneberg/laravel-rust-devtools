@@ -8,7 +8,7 @@ Release-Builds enthalten nichts davon.
 
 Sie passt zur Browsererweiterung [Inertia DevTools](https://laravel.com/inertia/docs/devtools), die
 laravel-rust 0.4 mit `INERTIA_DEVTOOLS_ENABLED=true` unterstützt: Die Erweiterung zeigt Props, Status
-und gewählte Route eines Besuchs, dieses Panel, was der Server dafür getan hat.
+und passende Route eines Besuchs, dieses Panel, was der Server dafür getan hat.
 
 Dies ist ein Community-Paket. Es stammt nicht von Laravel, wird nicht von Laravel gepflegt und ist
 nicht offiziell von Laravel. English: [README.md](https://github.com/bastianhenneberg/laravel-rust-devtools/blob/main/README.md)

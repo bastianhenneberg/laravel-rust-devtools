@@ -18,8 +18,7 @@ you use it.
 
 - Requires laravel-rust 0.4.
 - The panel is built with radix-ui 1.9.0 and vite 8.4.4.
-- The tests that record on their own thread see all that thread logs, also a line a test on another thread reached
-  first.
+- A test that records on its own thread sees everything that thread logs, also a line another test reached first.
 
 ### Fixed
 

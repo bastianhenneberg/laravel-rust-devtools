@@ -552,17 +552,26 @@ enum File {
 }
 
 impl File {
+    /// The file named `name`, when it is one the store writes: `<id>.json`, `<id>.summary.json`, or, while one of
+    /// them is written, `.<id>.json.<pid>.tmp` or `.<id>.summary.json.<pid>.tmp`, the ID in lowercase hexadecimal
+    /// digits as [`TraceId`] shows it. Any other name is another's, which the store leaves alone.
     fn parse(name: &str) -> Option<Self> {
-        if let Some(rest) = name.strip_prefix('.')
-            && let Some(rest) = rest.strip_suffix(TEMPORARY)
-        {
-            rest.get(..32)?.parse::<TraceId>().ok()?;
+        if let Some(rest) = name.strip_prefix('.') {
+            let (written, pid) = rest.strip_suffix(TEMPORARY)?.rsplit_once('.')?;
+            if pid.is_empty() || !pid.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            Self::parse_written(written)?;
             return Some(Self::Temporary(name.to_owned()));
         }
+        Self::parse_written(name)
+    }
+
+    fn parse_written(name: &str) -> Option<Self> {
         if let Some(id) = name.strip_suffix(SUMMARY) {
-            return id.parse().ok().map(Self::Summary);
+            return trace_id(id).map(Self::Summary);
         }
-        name.strip_suffix(TRACE)?.parse().ok().map(Self::Trace)
+        name.strip_suffix(TRACE).and_then(trace_id).map(Self::Trace)
     }
 
     fn name(&self) -> String {
@@ -572,6 +581,15 @@ impl File {
             Self::Temporary(name) => name.clone(),
         }
     }
+}
+
+/// The ID a file of the store's is named by: 32 lowercase hexadecimal digits, as [`TraceId`] shows it.
+fn trace_id(name: &str) -> Option<TraceId> {
+    let lowercase = name.len() == 32 && name.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+    if !lowercase {
+        return None;
+    }
+    name.parse().ok()
 }
 
 /// The store's files in `directory`; none when it doesn't exist yet. Other files are left alone.
@@ -1148,6 +1166,54 @@ mod tests {
 
         assert_eq!(names(&store), Vec::<String>::new());
         assert_eq!(file_names(&directory), ["README.md"]);
+        drop(store);
+    }
+
+    /// Names next to the store's own, written by someone else: the store's own go, and every one of these stays, half
+    /// written or not.
+    #[test]
+    fn only_the_names_the_store_writes_are_removed() {
+        let directory = directory("near");
+        fs::create_dir_all(&*directory).unwrap();
+        let own = id(Duration::ZERO, 1).to_string();
+        let upper = own.to_uppercase();
+        let short = &own[..31];
+        let foreign = [
+            format!("{upper}.json"),
+            format!("{upper}.summary.json"),
+            format!("{short}.json"),
+            format!("{own}0.json"),
+            format!("{own}.JSON"),
+            format!("{own}.json.bak"),
+            format!("x{own}.json"),
+            format!("{own}.mine.json"),
+            format!(".{upper}.json.1.tmp"),
+            format!(".{own}.json.tmp"),
+            format!(".{own}.json..tmp"),
+            format!(".{own}.json.x1.tmp"),
+            format!(".{own}.txt.1.tmp"),
+            format!(".{own}-mine.1.tmp"),
+            format!(".{own}.json.1.TMP"),
+            format!("{own}.json.1.tmp"),
+        ];
+        let written = [
+            format!("{own}.json"),
+            format!("{own}.summary.json"),
+            format!(".{own}.json.7.tmp"),
+            format!(".{own}.summary.json.7.tmp"),
+        ];
+        let two_minutes_ago = SystemTime::now().checked_sub(Duration::from_secs(120)).unwrap();
+        for name in foreign.iter().chain(&written) {
+            let file = fs::File::create(directory.join(name)).unwrap();
+            file.set_modified(two_minutes_ago).unwrap();
+        }
+
+        let store = FileStore::new(&*directory);
+        store.clear().unwrap();
+
+        let mut foreign = foreign.to_vec();
+        foreign.sort();
+        assert_eq!(file_names(&directory), foreign);
         drop(store);
     }
 

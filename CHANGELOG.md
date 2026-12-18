@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- The history removes only the names it writes itself: `<id>.json`, `<id>.summary.json` and, while one of them is
+  written, `.<id>.json.<pid>.tmp` and `.<id>.summary.json.<pid>.tmp`, the ID in 32 lowercase hexadecimal digits. Before,
+  it took an ID in uppercase too, and any hidden name that started with 32 hexadecimal digits and ended in `.tmp`, such
+  as `.<id>-mine.tmp`, which it removed a minute after it was last written.
+
 ## 0.8.0 – 2026-12-17
 
 ### Upgrading from 0.7

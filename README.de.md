@@ -40,6 +40,11 @@ Verzeichnis. Es gehört in die `.gitignore` der Anwendung:
 /storage/devtools
 ```
 
+`storage/devtools` gehört dem Paket allein: Leg nichts anderes darin ab. Das Paket löscht die Traces,
+die es nicht mehr behält, `<id>.json` und `<id>.summary.json`, und die Dateien, über die es sie
+schreibt, `.<id>.json.<pid>.tmp` und `.<id>.summary.json.<pid>.tmp`; `<id>` sind 32 kleine
+Hexadezimalziffern. Eine Datei unter jedem anderen Namen bleibt liegen.
+
 Einen Befehl `devtools:ui` gibt es nicht: Pille und Panel sind keine Seiten der Anwendung und kommen
 fertig gebaut mit dem Crate.
 

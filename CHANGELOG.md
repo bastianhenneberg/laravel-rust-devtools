@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## Unreleased
 
+### Documentation
+
+- The README says that `storage/devtools` belongs to the package alone, and which names it removes there.
+
 ### Fixed
 
 - The history removes only the names it writes itself: `<id>.json`, `<id>.summary.json` and, while one of them is

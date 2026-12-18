@@ -39,6 +39,11 @@ Add it to the application's `.gitignore`:
 /storage/devtools
 ```
 
+`storage/devtools` belongs to the package alone: keep nothing else in it. The package removes the
+traces it no longer keeps, `<id>.json` and `<id>.summary.json`, and the files it writes them
+through, `.<id>.json.<pid>.tmp` and `.<id>.summary.json.<pid>.tmp`, where `<id>` is 32 lowercase
+hexadecimal digits. A file under any other name stays.
+
 There is no `devtools:ui` command: the pill and the panel are not pages of the application, and they
 come built with the crate.
 

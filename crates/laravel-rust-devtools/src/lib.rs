@@ -1,16 +1,19 @@
-//! Developer tools for [Laravel for Rust](https://laravel.com/rust) applications.
+//! Developer tools for [Laravel for Rust](https://github.com/laravel/rust-framework) applications.
 //!
-//! Early release: the API may still change before 1.0. Versions follow semver, so a change that breaks your code
-//! comes with a new minor version (0.x) and a note in CHANGELOG.md. It is already in use in a real application.
-//! Report vulnerabilities privately as described in [SECURITY.md].
+//! This is a community package. It is not made, maintained or endorsed by Laravel.
 //!
+//! Early and moving with Laravel for Rust (0.x). A minor version can break your code; every break is listed in the
+//! [CHANGELOG] with the steps to upgrade. Security fixes go to the latest minor version: report a vulnerability
+//! privately as described in [SECURITY.md].
+//!
+//! [CHANGELOG]: https://github.com/bastianhenneberg/laravel-rust-devtools/blob/main/crates/laravel-rust-devtools/CHANGELOG.md
 //! [SECURITY.md]: https://github.com/bastianhenneberg/laravel-rust-devtools/blob/main/SECURITY.md
 //!
 //! A floating toolbar for applications in development: a pill at the bottom of each page with its
 //! last request, and a panel with the history of the application's requests, console commands,
 //! queued jobs and scheduled tasks, each with its timeline, queries, log lines, outgoing HTTP,
-//! cache, mail and errors, built on the spans the framework already emits. The crate's README
-//! describes what the panel shows and who sees it.
+//! cache, mail and errors, built on the spans the framework already emits. The sections below
+//! describe what the panel shows and who sees it.
 //!
 //! An application registers the [`DevtoolsServiceProvider`]. In local development only, as
 //! [`DevtoolsConfig`] allows, it records each request, console command, queued job, scheduled task,
@@ -50,6 +53,8 @@
 //! # Ok(())
 //! # }
 //! ```
+//!
+#![doc = include_str!("../docs/guide.md")]
 #![warn(missing_docs, unreachable_pub, rustdoc::missing_crate_level_docs)]
 
 #[cfg(debug_assertions)]

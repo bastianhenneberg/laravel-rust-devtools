@@ -1,7 +1,8 @@
 [package]
 name = "laravel-rust-devtools"
 version = "0.8.1"
-description = "Developer tools for Laravel for Rust applications: an app inspector and request debugger in a floating toolbar."
+description = "Developer tools for Laravel for Rust applications: a request debugger in a floating toolbar, for development only. Community package, not by Laravel."
+documentation = "https://docs.rs/laravel-rust-devtools"
 keywords = ["laravel", "devtools", "debugbar", "tracing", "inertia"]
 categories = ["development-tools::debugging", "web-programming"]
 readme = "../../README.md"
@@ -13,6 +14,7 @@ include = [
     "/src/**",
     "!/src/tests/**",
     "/dist/**",
+    "/docs/guide.md",
     "/docs/readme-examples.md",
     "/Cargo.toml",
     "/LICENSE",
@@ -46,7 +48,7 @@ sha2 = { version = "0.11.3", default-features = false }
 # runtime: a console command or scheduled task waiting for its trace hands its thread's other tasks
 # to another thread with `block_in_place`, which the framework doesn't offer.
 tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread"] }
-# What the Laravel for Rust packages share (MIT, laravel-rust-support, with no dependency the framework doesn't
+# What this author's packages share (MIT, laravel-rust-support, with no dependency the framework doesn't
 # bring): which field names hold a secret, the same list as the audit log, the MCP log and the monitor; whom
 # the login's limit counts, an IPv6 address by its /64; and the key compared by its hash in constant time.
 laravel-rust-support = "0.1"

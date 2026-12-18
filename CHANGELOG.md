@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Documentation
 
+- The crate's documentation has examples: registering the provider with a gate, and the switch.
 - The README says that `storage/devtools` belongs to the package alone, and which names it removes there.
 
 ### Fixed

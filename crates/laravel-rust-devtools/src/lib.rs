@@ -21,6 +21,35 @@
 //! besides them. These three, the types of the configuration's fields ([`DevtoolsKey`],
 //! [`Enabled`] and its [`ParseEnabledError`]), and the switch that turns the developer tools off
 //! for everyone, [`deactivate`], [`activate`] and [`is_active`], are the crate's whole API.
+//!
+//! Register the provider; here with a gate that narrows the developer tools to those logged in:
+//!
+//! ```
+//! use laravel::http::Request;
+//! use laravel_rust_devtools::{DevtoolsGate, DevtoolsServiceProvider};
+//!
+//! struct LoggedIn;
+//!
+//! impl DevtoolsGate for LoggedIn {
+//!     async fn allows(&self, request: &Request) -> laravel::Result<bool> {
+//!         request.authenticated().await
+//!     }
+//! }
+//!
+//! laravel::Application::configure().with_providers(|providers| {
+//!     providers.add(DevtoolsServiceProvider::new().with_gate(LoggedIn));
+//! });
+//! ```
+//!
+//! Turn them off for everyone, such as while showing the application, and on again:
+//!
+//! ```no_run
+//! # async fn example() -> laravel::Result<()> {
+//! laravel_rust_devtools::deactivate().await?;
+//! laravel_rust_devtools::activate().await?;
+//! # Ok(())
+//! # }
+//! ```
 #![warn(missing_docs, unreachable_pub, rustdoc::missing_crate_level_docs)]
 
 #[cfg(debug_assertions)]

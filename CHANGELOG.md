@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.8.2 – 2026-12-18
+
+### Documentation
+
+- The README is short: what the package does, a quick start and its status, with a note at the top that this is a
+  community package, not made by Laravel. The reference moved to the guide on docs.rs (`docs/guide.md`, the crate
+  documentation), whose examples compile as doctests.
+- The crate metadata links the documentation and says it is a community package.
+- The quick start first names what the package needs, with Laravel for Rust 0.4 and Rust 1.99, and its steps run in
+  the order shown.
+
 ## 0.8.1 – 2026-12-18
 
 ### Documentation
@@ -96,9 +107,8 @@ the old name still works and warns as deprecated until the next minor release.
 
 - `DevtoolsServiceProvider::runs_with(config)` says whether the developer tools run with a configuration. Its old
   name, `is_active`, read like the switch `laravel_rust_devtools::is_active()`, which says something else.
-- Wrong keys at `/_devtools/login` are counted for an IPv6 client by its /64, as every other limit of the Laravel for
-  Rust packages counts: whoever has one address of a /64 has all of them, and each would have brought five new
-  tries.
+- Wrong keys at `/_devtools/login` are counted for an IPv6 client by its /64, as every other limit of this author's
+  packages counts: whoever has one address of a /64 has all of them, and each would have brought five new tries.
 - A process that can't read the switch as it starts, as `key:generate` or the first `migrate` on a new installation,
   before the database or its table exists, writes that at `debug`, not as a warning. A read after the start that
   fails still warns.

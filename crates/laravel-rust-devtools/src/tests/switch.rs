@@ -78,6 +78,8 @@ async fn read_on(app: &Application) -> Switch {
 async fn off_a_process_reads_the_switch_again_with_a_page_every_thirty_seconds() {
     let root = Root::named("switch-off-again");
     let app = installed(&root).await;
+    // A clock that runs on would let a slow run cross into the next second before the first travel.
+    app.freeze_time();
     let switch = read_on(&app).await;
     app.scope(crate::deactivate).await.unwrap();
     app.get("/page").await.assert_ok();

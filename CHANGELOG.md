@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.8.3 – 2026-12-21
+
+### Fixed
+
+- Clearing the store leaves a temporary file alone whose process ID starts with a zero, such as `.<id>.json.07.tmp`:
+  the store never writes one, so it is someone else's.
+
+### Changed
+
+- The panel is built with lucide-react 1.94, radix-ui 1.9.1 and TypeScript 7.1.2.
+
 ## 0.8.2 – 2026-12-18
 
 ### Documentation

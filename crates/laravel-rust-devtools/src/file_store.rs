@@ -554,11 +554,12 @@ enum File {
 impl File {
     /// The file named `name`, when it is one the store writes: `<id>.json`, `<id>.summary.json`, or, while one of
     /// them is written, `.<id>.json.<pid>.tmp` or `.<id>.summary.json.<pid>.tmp`, the ID in lowercase hexadecimal
-    /// digits as [`TraceId`] shows it. Any other name is another's, which the store leaves alone.
+    /// digits as [`TraceId`] shows it, the process ID in decimal digits without a leading zero. Any other name is
+    /// another's, which the store leaves alone.
     fn parse(name: &str) -> Option<Self> {
         if let Some(rest) = name.strip_prefix('.') {
             let (written, pid) = rest.strip_suffix(TEMPORARY)?.rsplit_once('.')?;
-            if pid.is_empty() || !pid.bytes().all(|byte| byte.is_ascii_digit()) {
+            if pid.is_empty() || pid.starts_with('0') || !pid.bytes().all(|byte| byte.is_ascii_digit()) {
                 return None;
             }
             Self::parse_written(written)?;
@@ -1191,6 +1192,8 @@ mod tests {
             format!(".{own}.json.tmp"),
             format!(".{own}.json..tmp"),
             format!(".{own}.json.x1.tmp"),
+            format!(".{own}.json.07.tmp"),
+            format!(".{own}.json.0.tmp"),
             format!(".{own}.txt.1.tmp"),
             format!(".{own}-mine.1.tmp"),
             format!(".{own}.json.1.TMP"),

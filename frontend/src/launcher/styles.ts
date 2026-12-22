@@ -28,15 +28,23 @@ export const STYLES = `
 .pill.vertical .request { display: none; }
 .pill.vertical .duration { white-space: normal; text-align: center; line-height: 1.2; }
 /* Short, the pill is as long as the buttons it keeps, so each sits in the middle of its own circle. */
-.pill.collapsed, .pill.folded { padding: 3px; gap: 0; }
+.pill.collapsed { padding: 3px; gap: 0; }
 .pill.collapsed > :not(.logo, .fold) { display: none; }
 .pill.collapsed .fold svg { transform: none; }
+/* Folded on a phone, the pill is a tab on the window's edge, inside the margin a page keeps there. */
+.pill.folded { width: 16px; height: 44px; padding: 0; gap: 0; }
+.pill.folded.right { border-right: 0; border-radius: 8px 0 0 8px; }
+.pill.folded.left { border-left: 0; border-radius: 0 8px 8px 0; }
 .pill.folded > :not(.logo) { display: none; }
+.pill.folded .logo { width: 100%; height: 100%; border-radius: inherit; }
+.pill.folded .logo svg { width: 8px; height: 8px; }
 .fold svg { transform: rotate(180deg); }
 .pill.vertical .fold svg { transform: rotate(270deg); }
 .pill.vertical.collapsed .fold svg { transform: rotate(90deg); }
 /* Resting, the pill shrinks toward its edge and keeps its distance from it, so the pointer doesn't move it. */
 .pill.resting { transform: scale(0.85); opacity: 0.6; }
+/* The tab keeps its size, so a finger still finds it. */
+.pill.folded.resting { transform: none; }
 .pill.bottom { transform-origin: bottom; }
 .pill.top { transform-origin: top; }
 .pill.left { transform-origin: left; }

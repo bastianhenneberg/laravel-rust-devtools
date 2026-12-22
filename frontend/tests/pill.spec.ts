@@ -273,21 +273,43 @@ test('the pill keeps clear of the lower edge, with and without the pointer', asy
     await context.close();
 });
 
-/** A form that ends in its buttons across the window's lower edge, as a phone shows it. */
+/**
+ * A form as a phone shows it: fields and buttons across the whole width but the page's margin, from the
+ * top of the window to its lower edge, so the pill has nowhere to go but that margin.
+ */
 const FORM = `<main style="font: 16px system-ui; box-sizing: border-box; display: flex; flex-direction: column;
-        min-height: 100vh; margin: 0; padding: 16px 16px 0">
-    <h1>New role</h1>
+        gap: 16px; min-height: 100vh; margin: 0; padding: 16px 16px 0">
+    <h1 style="margin: 0">New role</h1>
+    ${Array.from(
+        { length: 12 },
+        (_, i) => `<input aria-label="Field ${i + 1}" style="box-sizing: border-box; width: 100%; height: 36px">`,
+    ).join('')}
     <footer style="display: flex; justify-content: flex-end; gap: 12px; margin-top: auto">
         <button type="button" style="flex: 1; height: 36px">Cancel</button>
         <button type="submit" style="flex: 1; height: 36px">Save</button>
     </footer></main>`;
 
-const overlaps = (a: DOMRect, b: DOMRect) =>
-    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+/** The pill's box, as the eye sees it. */
+const seen = (page: Page) => pill(page).evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
+
+/** Which of the page's fields and buttons `box` covers. */
+const covered = (page: Page, box: DOMRect) =>
+    page.locator('main input, main button').evaluateAll(
+        (elements, pill) =>
+            elements
+                .filter((element) => {
+                    const own = element.getBoundingClientRect();
+                    return (
+                        pill.left < own.right && own.left < pill.right && pill.top < own.bottom && own.top < pill.bottom
+                    );
+                })
+                .map((element) => element.getAttribute('aria-label') ?? element.textContent),
+        box,
+    );
 
 for (const lang of ['en', 'de']) {
     for (const colorScheme of ['light', 'dark'] as const) {
-        test(`on a phone, the pill rests folded on the side and leaves the page's buttons free (${lang}, ${colorScheme})`, async ({
+        test(`on a phone, the pill rests as a tab in the page's margin, over none of its fields and buttons (${lang}, ${colorScheme})`, async ({
             browser,
         }) => {
             const context = await browser.newContext({
@@ -304,26 +326,23 @@ for (const lang of ['en', 'de']) {
             await page.goto(`${ORIGIN}/roles/create`);
             await expect(pill(page).locator('.duration')).not.toBeEmpty();
             await page.mouse.move(0, 0);
-            await expect(pill(page)).toHaveClass(/right/);
-            await expect(pill(page)).not.toHaveClass(/folded/);
-            const awake = await pill(page).evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
 
-            await page.clock.fastForward(6_000);
+            // From the first moment: a page opens to be used, not to show the pill.
+            await expect(pill(page)).toHaveClass(/right/);
             await expect(pill(page)).toHaveClass(/resting/);
             await expect(pill(page)).toHaveClass(/folded/);
             await expect(pill(page).locator('.fold')).toBeHidden();
             await expect.poll(() => pill(page).evaluate((element) => element.getAnimations().length)).toBe(0);
-            const logo = await insets(page, 'logo');
-            expect(new Set([logo.top, logo.right, logo.bottom, logo.left]).size).toBe(1);
-            const resting = await pill(page).evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
-            for (const button of await page.locator('footer button').all()) {
-                const box = await button.evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
-                expect(overlaps(awake, box), await button.innerText()).toBe(false);
-                expect(overlaps(resting, box), await button.innerText()).toBe(false);
-            }
+            const tab = await seen(page);
+            expect(tab.right).toBe(390);
+            expect(tab.width).toBeLessThanOrEqual(16);
+            expect(tab.height).toBeGreaterThanOrEqual(44);
+            expect(await covered(page, tab)).toEqual([]);
+            await page.clock.fastForward(6_000);
+            expect(await seen(page)).toEqual(tab);
             await page.screenshot({ path: `test-results/screens/rest-1170x2532-${lang}-${colorScheme}.png` });
 
-            // Under the finger it unfolds again, and the choice to fold it stays the browser's.
+            // Under the pointer it unfolds again, and the choice to fold it stays the browser's.
             await pill(page).hover();
             await expect(pill(page)).not.toHaveClass(/folded/);
             await expect(pill(page)).not.toHaveClass(/collapsed/);
@@ -351,12 +370,9 @@ for (const edge of ['bottom', 'top'] as const) {
 
         await expect(pill(page)).toHaveClass(/right/);
         await expect(pill(page)).toHaveClass(/vertical/);
-        const shown = await pill(page).evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
-        expect(shown.right).toBe(390 - 12);
-        for (const button of await page.locator('footer button').all()) {
-            const box = await button.evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
-            expect(overlaps(shown, box), await button.innerText()).toBe(false);
-        }
+        const shown = await seen(page);
+        expect(shown.right).toBe(390);
+        expect(await covered(page, shown)).toEqual([]);
         // The browser keeps the edge it was given: in a wide window the pill is there again.
         expect(await page.evaluate(() => localStorage.getItem('laravel-rust-devtools:pill'))).toBe(kept);
         await page.setViewportSize({ width: 1440, height: 900 });
@@ -386,7 +402,7 @@ test('on a phone, the pill dragged toward the lower edge lands on the nearer sid
 
     await expect(pill(page)).toHaveClass(/left/);
     const left = await pill(page).boundingBox();
-    expect(left?.x).toBe(12);
+    expect(left?.x).toBe(0);
     expect(
         JSON.parse((await page.evaluate(() => localStorage.getItem('laravel-rust-devtools:pill'))) ?? '{}').edge,
     ).toBe('left');

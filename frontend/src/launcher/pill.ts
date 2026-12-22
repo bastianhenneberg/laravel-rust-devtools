@@ -188,6 +188,8 @@ export class Pill {
         // Between `<head>` and `<body>`, each stays its parent's first or last child, as the page's
         // rules may expect.
         document.documentElement.insertBefore(host, document.body);
+        // On a phone the pill begins folded: unfolded, it lies over the page's fields.
+        this.resting = this.narrow.matches;
         this.render();
         this.sleep();
     }
@@ -249,7 +251,7 @@ export class Pill {
         pill.className = `pill ${edge}`;
         pill.classList.toggle('vertical', !across(edge));
         pill.classList.toggle('collapsed', place.collapsed);
-        // Across a phone, a pill at full length covers the page's buttons; resting, it keeps to its logo.
+        // Across a phone, a pill at full length covers the page's fields; resting, it keeps to its logo.
         pill.classList.toggle('folded', this.resting && this.narrow.matches);
         pill.classList.toggle('resting', this.resting);
         parts.logo.setAttribute('aria-label', this.frame.isOpen ? t.close : t.open);
@@ -292,10 +294,13 @@ export class Pill {
         const width = pill.offsetWidth;
         const height = pill.offsetHeight;
         const area = getComputedStyle(this.safeArea);
+        // On a phone the pill lies on the side itself: folded, it keeps to the margin a page leaves there, and
+        // unfolded under the pointer it stays under it.
+        const side = this.narrow.matches ? 0 : MARGIN;
         const top = MARGIN + parseFloat(area.paddingTop);
-        const right = innerWidth - width - MARGIN - parseFloat(area.paddingRight);
+        const right = innerWidth - width - side - parseFloat(area.paddingRight);
         const bottom = innerHeight - height - MARGIN - parseFloat(area.paddingBottom);
-        const left = MARGIN + parseFloat(area.paddingLeft);
+        const left = side + parseFloat(area.paddingLeft);
         const x = across(edge) ? clamp(place.at * innerWidth - width / 2, left, right) : edge === 'left' ? left : right;
         const y = across(edge)
             ? edge === 'top'

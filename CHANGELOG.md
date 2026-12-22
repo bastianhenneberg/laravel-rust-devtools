@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.8.4 – 2026-12-22
+
+### Fixed
+
+- On a phone the pill no longer covers the page's fields and buttons: it begins folded, as a tab of 16 by 44 pixels on
+  the window's edge, inside the margin a page keeps there, and unfolded it stays on that edge. A tap on the tab opens
+  the panel as before. Nothing to do for an application.
+
 ## 0.8.3 – 2026-12-21
 
 ### Fixed

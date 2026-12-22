@@ -31,7 +31,7 @@ export const STYLES = `
 .pill.collapsed { padding: 3px; gap: 0; }
 .pill.collapsed > :not(.logo, .fold) { display: none; }
 .pill.collapsed .fold svg { transform: none; }
-/* Folded on a phone, the pill is a tab on the window's edge, inside the margin a page keeps there. */
+/* Folded on a side, the pill is a tab on the window's edge, inside the margin a page keeps there. */
 .pill.folded { width: 16px; height: 44px; padding: 0; gap: 0; }
 .pill.folded.right { border-right: 0; border-radius: 8px 0 0 8px; }
 .pill.folded.left { border-left: 0; border-radius: 0 8px 8px 0; }

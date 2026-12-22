@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- In a wide window the pill no longer covers the page's fields and buttons. At the bottom of the window every field of a
+  long page scrolled beneath it; it now begins on the right edge, folded as a tab of 16 by 44 pixels inside the margin a
+  page keeps there, as on a phone. The pointer or the keyboard (`Tab` reaches it first) unfolds it, and its logo opens
+  the panel as before. Dragged to the upper or lower edge, it stays there at full length. On either side it keeps clear
+  of a scrollbar that takes room.
+- The browser keeps the pill's place under a new key, so a place kept before, mostly the old default at the bottom, is
+  forgotten once, a hidden pill included. Nothing to do for an application.
+
 ## 0.8.4 – 2026-12-22
 
 ### Fixed

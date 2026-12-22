@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { history, html, listed, ORIGIN, pill, serve, type History } from './fixture';
+import { history, html, keep, listed, ORIGIN, pill, serve, type History } from './fixture';
 
 const PAGE = 'f'.repeat(32);
 const LATER = 'e'.repeat(32);
@@ -29,6 +29,7 @@ async function visit(page: Page, options: { lang?: string; head?: string; api?: 
 }
 
 test('the logo opens the panel, docked above the pill, and closes it again', async ({ page }) => {
+    await keep(page, 'bottom');
     await visit(page);
     const logo = part(page, 'logo');
     // A page the panel never opens on loads nothing of it.

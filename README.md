@@ -47,8 +47,8 @@ Application::configure()
     })
 ```
 
-Run the application with `cargo run` and open it on `localhost`: the pill is at the bottom of each page, and
-`Shift+Alt+D` hides and shows it. Behind a proxy or tunnel on the same machine, such as nginx, a dev proxy or
+Run the application with `cargo run` and open it on `localhost`: the pill is a tab on the right edge of each page,
+and `Shift+Alt+D` hides and shows it. Behind a proxy or tunnel on the same machine, such as nginx, a dev proxy or
 `ssh -L`, set `DEVTOOLS_LOCAL=false`: its requests look local too. The
 [guide on docs.rs](https://docs.rs/laravel-rust-devtools) covers who gets in behind a proxy, gates, the switch, what a
 trace records and the configuration.

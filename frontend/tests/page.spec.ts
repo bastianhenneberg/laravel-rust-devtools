@@ -15,7 +15,7 @@ test('a policy without inline styles still styles the pill', async ({ page }) =>
 
     await expect(pill(page)).toContainText('84');
     await expect(pill(page)).toHaveCSS('position', 'fixed');
-    await expect(pill(page)).toHaveCSS('border-radius', '999px');
+    await expect(pill(page)).toHaveCSS('border-radius', '8px 0px 0px 8px');
 });
 
 test("under a policy with a nonce, the launcher runs with the page's nonce", async ({ page }) => {

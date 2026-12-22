@@ -49,9 +49,9 @@ Application::configure()
     })
 ```
 
-Starte die Anwendung mit `cargo run` und öffne sie auf `localhost`: Die Pille steht unten auf jeder Seite, und
-`Shift+Alt+D` blendet sie aus und ein. Hinter einem Proxy oder Tunnel auf demselben Rechner, etwa nginx, einem
-Dev-Proxy oder `ssh -L`, setze `DEVTOOLS_LOCAL=false`: Seine Anfragen sehen ebenfalls lokal aus. Die
+Starte die Anwendung mit `cargo run` und öffne sie auf `localhost`: Die Pille liegt als Lasche am rechten Rand
+jeder Seite, und `Shift+Alt+D` blendet sie aus und ein. Hinter einem Proxy oder Tunnel auf demselben Rechner, etwa
+nginx, einem Dev-Proxy oder `ssh -L`, setze `DEVTOOLS_LOCAL=false`: Seine Anfragen sehen ebenfalls lokal aus. Die
 [Anleitung auf docs.rs](https://docs.rs/laravel-rust-devtools) (auf
 Englisch) erklärt, wer hinter einem Proxy hereinkommt, Gates, den Schalter, was eine Spur aufzeichnet und die
 Einstellungen.

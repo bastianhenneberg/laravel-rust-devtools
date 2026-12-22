@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { html, ORIGIN, pill, serve } from './fixture';
+import { html, keep, ORIGIN, pill, PLACE, serve } from './fixture';
 
 const part = (page: Page, name: string) => pill(page).locator(`.${name}`);
 
@@ -141,6 +141,7 @@ test('until its trace is in, the pill shows what the response told', async ({ pa
 });
 
 test('the pill can be dragged to an edge, where it stays', async ({ page }) => {
+    await keep(page, 'bottom');
     await open(page);
     const box = await pill(page).boundingBox();
     if (!box) {
@@ -153,8 +154,9 @@ test('the pill can be dragged to an edge, where it stays', async ({ page }) => {
     await page.mouse.up();
     await expect(pill(page)).toHaveClass(/left/);
     await expect(pill(page)).toHaveClass(/vertical/);
+    // On a side it lies on the edge itself, as a tab once it rests.
     const left = await pill(page).boundingBox();
-    expect(left?.x).toBe(12);
+    expect(left?.x).toBe(0);
     expect(Math.round((left?.y ?? 0) + (left?.height ?? 0) / 2)).toBe(450);
     // The drag isn't a click on the logo, which would open the panel.
     await expect(part(page, 'logo')).toHaveAttribute('aria-expanded', 'false');
@@ -162,9 +164,11 @@ test('the pill can be dragged to an edge, where it stays', async ({ page }) => {
     await page.reload();
     await expect(pill(page)).toHaveClass(/left/);
 
-    // Near the top's middle, it snaps to it.
+    // Near the top's middle, it snaps to it. The pointer unfolds the tab first.
+    await pill(page).hover();
+    await expect(pill(page)).not.toHaveClass(/folded/);
     const now = await pill(page).boundingBox();
-    await page.mouse.move((now?.x ?? 0) + 17, (now?.y ?? 0) + 10);
+    await page.mouse.move((now?.x ?? 0) + (now?.width ?? 0) / 2, (now?.y ?? 0) + (now?.height ?? 0) / 2);
     await page.mouse.down();
     await page.mouse.move(760, 20, { steps: 8 });
     await page.mouse.up();
@@ -175,6 +179,7 @@ test('the pill can be dragged to an edge, where it stays', async ({ page }) => {
 });
 
 test('the keyboard collapses, moves and hides the pill', async ({ page }) => {
+    await keep(page, 'bottom');
     await open(page);
     const logo = part(page, 'logo');
     const fold = part(page, 'fold');
@@ -218,11 +223,11 @@ const insets = (page: Page, name: string) =>
 
 for (const edge of ['bottom', 'right'] as const) {
     test(`collapsed on the ${edge} edge, the logo and the fold each sit in the middle of one end`, async ({ page }) => {
-        await page.addInitScript(
-            (place) => localStorage.setItem('laravel-rust-devtools:pill', place),
-            JSON.stringify({ edge, at: 0.5, collapsed: true, hidden: false }),
-        );
+        await keep(page, edge, true);
         await open(page);
+        // On a side the pill rests folded; the pointer unfolds it.
+        await pill(page).hover();
+        await expect(pill(page)).not.toHaveClass(/folded/);
 
         const logo = await insets(page, 'logo');
         const fold = await insets(page, 'fold');
@@ -237,6 +242,7 @@ for (const edge of ['bottom', 'right'] as const) {
 }
 
 test('without the pointer, the pill rests smaller and paler', async ({ page }) => {
+    await keep(page, 'bottom');
     await page.clock.install();
     await open(page);
 
@@ -254,6 +260,7 @@ const gapBelow = (page: Page) => pill(page).evaluate((element) => innerHeight - 
 test('the pill keeps clear of the lower edge, with and without the pointer', async ({ browser }) => {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
+    await keep(page, 'bottom');
     await page.clock.install();
     await open(page);
     await page.mouse.move(0, 0);
@@ -275,19 +282,23 @@ test('the pill keeps clear of the lower edge, with and without the pointer', asy
 
 /**
  * A form as a phone shows it: fields and buttons across the whole width but the page's margin, from the
- * top of the window to its lower edge, so the pill has nowhere to go but that margin.
+ * top of the window to its lower edge, so the pill has nowhere to go but that margin. With more `fields`
+ * than the window holds, they scroll past the pill.
  */
-const FORM = `<main style="font: 16px system-ui; box-sizing: border-box; display: flex; flex-direction: column;
+const form = (
+    fields: number,
+) => `<main style="font: 16px system-ui; box-sizing: border-box; display: flex; flex-direction: column;
         gap: 16px; min-height: 100vh; margin: 0; padding: 16px 16px 0">
     <h1 style="margin: 0">New role</h1>
     ${Array.from(
-        { length: 12 },
+        { length: fields },
         (_, i) => `<input aria-label="Field ${i + 1}" style="box-sizing: border-box; width: 100%; height: 36px">`,
     ).join('')}
     <footer style="display: flex; justify-content: flex-end; gap: 12px; margin-top: auto">
         <button type="button" style="flex: 1; height: 36px">Cancel</button>
         <button type="submit" style="flex: 1; height: 36px">Save</button>
     </footer></main>`;
+const FORM = form(12);
 
 /** The pill's box, as the eye sees it. */
 const seen = (page: Page) => pill(page).evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
@@ -346,11 +357,72 @@ for (const lang of ['en', 'de']) {
             await pill(page).hover();
             await expect(pill(page)).not.toHaveClass(/folded/);
             await expect(pill(page)).not.toHaveClass(/collapsed/);
-            expect(await page.evaluate(() => localStorage.getItem('laravel-rust-devtools:pill'))).toBeNull();
+            expect(await page.evaluate((key) => localStorage.getItem(key), PLACE)).toBeNull();
             await context.close();
         });
     }
 }
+
+for (const lang of ['en', 'de']) {
+    for (const colorScheme of ['light', 'dark'] as const) {
+        test(`on a wide window, the pill begins as a tab on the right side, over none of the fields that scroll past (${lang}, ${colorScheme})`, async ({
+            browser,
+        }) => {
+            const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme });
+            const page = await context.newPage();
+            await page.clock.install();
+            await serve(page, {
+                pages: { '/users/1/edit': html(form(40), { lang }) },
+                traces: { page: { name: 'GET /users/1/edit', queries: ['select a'] } },
+            });
+            await page.goto(`${ORIGIN}/users/1/edit`);
+            await expect(pill(page).locator('.duration')).not.toBeEmpty();
+            await page.mouse.move(0, 0);
+
+            await expect(pill(page)).toHaveClass(/right/);
+            await expect(pill(page)).toHaveClass(/folded/);
+            await expect.poll(() => pill(page).evaluate((element) => element.getAnimations().length)).toBe(0);
+            const tab = await seen(page);
+            expect(tab.right).toBe(1440);
+            expect(tab.width).toBeLessThanOrEqual(16);
+            const height = await page.evaluate(() => document.documentElement.scrollHeight);
+            expect(height).toBeGreaterThan(1800);
+            for (let top = 0; top <= height; top += 150) {
+                await page.evaluate((y) => scrollTo(0, y), top);
+                expect(await covered(page, tab), `scrolled to ${top}`).toEqual([]);
+            }
+            await page.clock.fastForward(6_000);
+            expect(await seen(page)).toEqual(tab);
+            await page.screenshot({ path: `test-results/screens/rest-1440x900-${lang}-${colorScheme}.png` });
+
+            // The keyboard reaches it first and unfolds it, as the pointer does.
+            await page.evaluate(() => scrollTo(0, 0));
+            await page.keyboard.press('Tab');
+            await expect(pill(page).locator('.logo')).toBeFocused();
+            await expect(pill(page)).not.toHaveClass(/folded/);
+            await expect(pill(page)).toHaveClass(/vertical/);
+            expect((await seen(page)).right).toBe(1440);
+            await context.close();
+        });
+    }
+}
+
+test('the tab on the right side lies left of a scrollbar that takes room, not over it', async ({ playwright }) => {
+    // Playwright hides scrollbars; a desktop browser on Windows or Linux shows them beside the page.
+    const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await serve(page, {
+        pages: { '/users/1/edit': html(form(40)) },
+        traces: { page: { name: 'GET /users/1/edit', queries: ['select a'] } },
+    });
+    await page.goto(`${ORIGIN}/users/1/edit`);
+    await expect(pill(page)).toHaveClass(/folded/);
+
+    const shown = await page.evaluate(() => document.documentElement.clientWidth);
+    expect(shown).toBeLessThan(1440);
+    expect((await seen(page)).right).toBe(shown);
+    await browser.close();
+});
 
 for (const edge of ['bottom', 'top'] as const) {
     test(`on a phone, a pill the browser keeps on the ${edge} edge shows on the side, clear of the page's buttons`, async ({
@@ -360,7 +432,7 @@ for (const edge of ['bottom', 'top'] as const) {
         const page = await context.newPage();
         // As a wider window or a version before the side was a phone's place left it.
         const kept = JSON.stringify({ edge, at: 0.5, collapsed: false, hidden: false });
-        await page.addInitScript((place) => localStorage.setItem('laravel-rust-devtools:pill', place), kept);
+        await page.addInitScript(([key, place]) => localStorage.setItem(key, place), [PLACE, kept] as const);
         await serve(page, {
             pages: { '/roles/create': html(FORM) },
             traces: { page: { name: 'GET /roles/create', queries: ['select a'] } },
@@ -374,7 +446,7 @@ for (const edge of ['bottom', 'top'] as const) {
         expect(shown.right).toBe(390);
         expect(await covered(page, shown)).toEqual([]);
         // The browser keeps the edge it was given: in a wide window the pill is there again.
-        expect(await page.evaluate(() => localStorage.getItem('laravel-rust-devtools:pill'))).toBe(kept);
+        expect(await page.evaluate((key) => localStorage.getItem(key), PLACE)).toBe(kept);
         await page.setViewportSize({ width: 1440, height: 900 });
         await expect(pill(page)).toHaveClass(new RegExp(edge));
         await expect(pill(page)).not.toHaveClass(/vertical/);
@@ -403,9 +475,7 @@ test('on a phone, the pill dragged toward the lower edge lands on the nearer sid
     await expect(pill(page)).toHaveClass(/left/);
     const left = await pill(page).boundingBox();
     expect(left?.x).toBe(0);
-    expect(
-        JSON.parse((await page.evaluate(() => localStorage.getItem('laravel-rust-devtools:pill'))) ?? '{}').edge,
-    ).toBe('left');
+    expect(JSON.parse((await page.evaluate((key) => localStorage.getItem(key), PLACE)) ?? '{}').edge).toBe('left');
     await context.close();
 });
 
@@ -433,7 +503,8 @@ test('on a touch screen, one tap on the resting logo opens the panel', async ({ 
     await context.close();
 });
 
-test('on a wide window, a resting pill keeps its length', async ({ page }) => {
+test('on a wide window, a resting pill on the lower edge keeps its length', async ({ page }) => {
+    await keep(page, 'bottom');
     await page.clock.install();
     await open(page);
     await page.mouse.move(0, 0);

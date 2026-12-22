@@ -14,7 +14,7 @@ interface Place {
     hidden: boolean;
 }
 
-const STORAGE = 'laravel-rust-devtools:pill';
+const STORAGE = 'laravel-rust-devtools:place';
 const MARGIN = 12;
 /** How close to an edge's middle the pill snaps to it, in pixels. */
 const SNAP = 48;
@@ -38,8 +38,15 @@ const across = (edge: Edge) => edge === 'top' || edge === 'bottom';
  */
 const shownEdge = (edge: Edge, narrow: boolean): Edge => (narrow && across(edge) ? 'right' : edge);
 
+/** The width and height the page shows in, without its scrollbars, which the pill keeps clear of. */
+const viewport = () => [document.documentElement.clientWidth, document.documentElement.clientHeight] as const;
+
+/**
+ * Where the pill begins: on the right side, as across a page it would lie over every field that scrolls past it,
+ * while the side keeps a margin free of them.
+ */
 function load(): Place {
-    const place: Place = { edge: 'bottom', at: 0.5, collapsed: false, hidden: false };
+    const place: Place = { edge: 'right', at: 0.5, collapsed: false, hidden: false };
     try {
         const kept = JSON.parse(localStorage.getItem(STORAGE) ?? '{}') as Partial<Place>;
         if (kept.edge && ['top', 'right', 'bottom', 'left'].includes(kept.edge)) {
@@ -188,8 +195,8 @@ export class Pill {
         // Between `<head>` and `<body>`, each stays its parent's first or last child, as the page's
         // rules may expect.
         document.documentElement.insertBefore(host, document.body);
-        // On a phone the pill begins folded: unfolded, it lies over the page's fields.
-        this.resting = this.narrow.matches;
+        // On a side the pill begins folded: unfolded, it lies over the page's fields.
+        this.resting = !across(shownEdge(this.place.edge, this.narrow.matches));
         this.render();
         this.sleep();
     }
@@ -251,8 +258,9 @@ export class Pill {
         pill.className = `pill ${edge}`;
         pill.classList.toggle('vertical', !across(edge));
         pill.classList.toggle('collapsed', place.collapsed);
-        // Across a phone, a pill at full length covers the page's fields; resting, it keeps to its logo.
-        pill.classList.toggle('folded', this.resting && this.narrow.matches);
+        // On a side, a pill at full length covers the right or left end of the page's fields; resting, it keeps
+        // to its logo.
+        pill.classList.toggle('folded', this.resting && !across(edge));
         pill.classList.toggle('resting', this.resting);
         parts.logo.setAttribute('aria-label', this.frame.isOpen ? t.close : t.open);
         parts.logo.setAttribute('aria-expanded', String(this.frame.isOpen));
@@ -294,23 +302,24 @@ export class Pill {
         const width = pill.offsetWidth;
         const height = pill.offsetHeight;
         const area = getComputedStyle(this.safeArea);
-        // On a phone the pill lies on the side itself: folded, it keeps to the margin a page leaves there, and
+        const [viewWidth, viewHeight] = viewport();
+        // On a side the pill lies on the edge itself: folded, it keeps to the margin a page leaves there, and
         // unfolded under the pointer it stays under it.
-        const side = this.narrow.matches ? 0 : MARGIN;
+        const side = across(edge) ? MARGIN : 0;
         const top = MARGIN + parseFloat(area.paddingTop);
-        const right = innerWidth - width - side - parseFloat(area.paddingRight);
-        const bottom = innerHeight - height - MARGIN - parseFloat(area.paddingBottom);
+        const right = viewWidth - width - side - parseFloat(area.paddingRight);
+        const bottom = viewHeight - height - MARGIN - parseFloat(area.paddingBottom);
         const left = side + parseFloat(area.paddingLeft);
-        const x = across(edge) ? clamp(place.at * innerWidth - width / 2, left, right) : edge === 'left' ? left : right;
+        const x = across(edge) ? clamp(place.at * viewWidth - width / 2, left, right) : edge === 'left' ? left : right;
         const y = across(edge)
             ? edge === 'top'
                 ? top
                 : bottom
-            : clamp(place.at * innerHeight - height / 2, top, bottom);
+            : clamp(place.at * viewHeight - height / 2, top, bottom);
         pill.style.left = `${x}px`;
         pill.style.top = `${y}px`;
         // The docked panel ends above a pill on the bottom edge.
-        this.frame.leave(edge === 'bottom' && !pill.hidden ? innerHeight - bottom + MARGIN : MARGIN);
+        this.frame.leave(edge === 'bottom' && !pill.hidden ? viewHeight - bottom + MARGIN : MARGIN);
     }
 
     /** Lets the pointer drag the pill to any edge; a short move is still a click. */
@@ -356,16 +365,17 @@ export class Pill {
             }
             const x = pill.offsetLeft + pill.offsetWidth / 2;
             const y = pill.offsetTop + pill.offsetHeight / 2;
+            const [viewWidth, viewHeight] = viewport();
             const distances: [Edge, number][] = [
                 ['top', y],
-                ['right', innerWidth - x],
-                ['bottom', innerHeight - y],
+                ['right', viewWidth - x],
+                ['bottom', viewHeight - y],
                 ['left', x],
             ];
             const [edge] = distances
                 .filter(([side]) => shownEdge(side, this.narrow.matches) === side)
                 .reduce((nearest, next) => (next[1] < nearest[1] ? next : nearest));
-            const along = across(edge) ? [x, innerWidth] : [y, innerHeight];
+            const along = across(edge) ? [x, viewWidth] : [y, viewHeight];
             const [position = 0, length = 1] = along;
             const at = Math.abs(position - length / 2) < SNAP ? 0.5 : clamp(position / length, 0, 1);
             this.update({ edge, at });

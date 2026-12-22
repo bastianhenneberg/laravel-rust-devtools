@@ -220,6 +220,19 @@ export async function serve(page: Page, site: Site): Promise<{ asked: string[] }
 /** The pill, inside its element's shadow root. */
 export const pill = (page: Page) => page.locator('laravel-rust-devtools .pill');
 
+/** Where the browser keeps the pill's place. */
+export const PLACE = 'laravel-rust-devtools:place';
+
+/**
+ * Puts the pill on `edge` before the page first loads, as a browser keeps where it was dragged; what the page
+ * keeps after that stays, also when it loads again.
+ */
+export const keep = (page: Page, edge: 'top' | 'right' | 'bottom' | 'left', collapsed = false) =>
+    page.addInitScript(([key, place]) => localStorage.getItem(key) ?? localStorage.setItem(key, place), [
+        PLACE,
+        JSON.stringify({ edge, at: 0.5, collapsed, hidden: false }),
+    ] as const);
+
 /** The panel's page and policy, from the files `src/http/panel.rs` serves them from. */
 const panelFile = (name: string) =>
     readFileSync(

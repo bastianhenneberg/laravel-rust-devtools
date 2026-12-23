@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.9.0 – 2026-12-23
+
+The crate runs on `laravel-rust` 0.5. Nothing else changes: the pill, the panel and what they record stay the same.
+
+### Upgrading
+
+This release requires laravel-rust 0.5. Upgrade the application to laravel-rust 0.5 first, as its `docs/upgrade.md`
+describes, and raise this dependency to `0.9` in the same step: an application on laravel-rust 0.5 can't use a crate
+built for 0.4. Nothing else changes in the application.
+
 ## 0.8.5 – 2026-12-22
 
 ### Fixed

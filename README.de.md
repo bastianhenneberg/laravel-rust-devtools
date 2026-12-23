@@ -26,12 +26,12 @@ Das ist ein Community-Paket. Laravel stellt es nicht her, pflegt es nicht und be
 - **Kein Node, keine Tabellen**: Die Skripte sind ins Crate gebaut, der Verlauf liegt in Dateien.
 
 Das Paket passt zur Browsererweiterung [Inertia DevTools](https://laravel.com/inertia/docs/devtools), die laravel-rust
-0.4 mit `INERTIA_DEVTOOLS_ENABLED=true` unterstützt: Die Erweiterung zeigt die Props eines Besuchs, dieses Panel, was
+0.5 mit `INERTIA_DEVTOOLS_ENABLED=true` unterstützt: Die Erweiterung zeigt die Props eines Besuchs, dieses Panel, was
 der Server dafür getan hat.
 
 ## Schnellstart
 
-Laravel for Rust 0.4 · Rust 1.99. Du brauchst einen Debug-Build mit `APP_ENV=local` und mit einem Datenbanktreiber die
+Laravel for Rust 0.5 · Rust 1.99. Du brauchst einen Debug-Build mit `APP_ENV=local` und mit einem Datenbanktreiber die
 Tabelle `features` des Frameworks (`laravel::feature::table!()`); kein Node.
 
 ```sh

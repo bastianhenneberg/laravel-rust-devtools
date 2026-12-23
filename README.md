@@ -24,12 +24,12 @@ This is a community package. It is not made, maintained or endorsed by Laravel.
 - **No Node, no database tables**: the scripts are built into the crate, the history lives in files.
 
 It goes with the [Inertia DevTools](https://laravel.com/inertia/docs/devtools) browser extension, which laravel-rust
-0.4 supports with `INERTIA_DEVTOOLS_ENABLED=true`: the extension shows a visit's props, this panel what the server did
+0.5 supports with `INERTIA_DEVTOOLS_ENABLED=true`: the extension shows a visit's props, this panel what the server did
 for it.
 
 ## Quick start
 
-Laravel for Rust 0.4 · Rust 1.99. You need a debug build with `APP_ENV=local`, and with a database driver the
+Laravel for Rust 0.5 · Rust 1.99. You need a debug build with `APP_ENV=local`, and with a database driver the
 framework's `features` table (`laravel::feature::table!()`); no Node.
 
 ```sh

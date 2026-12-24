@@ -83,12 +83,19 @@ for (const [what, answer] of [
         const errors: string[] = [];
         page.on('pageerror', (error) => errors.push(error.message));
         await serve(page, { pages: { '/orders': html('<h1>Orders</h1>') }, traces: { page: answer } });
+        const answered = page.waitForResponse(/\/summary$/);
         await page.goto(`${ORIGIN}/orders`);
         await expect(pill(page)).toContainText('/orders');
-        // The launcher asks once and gives up; give it the time to fail.
-        await page.waitForTimeout(500);
+        await (await answered).finished();
+        // The launcher asked once and gave up. An error thrown now comes after any of the launcher's, so it is the
+        // only one, and shows that the page's errors arrive here.
+        await page.evaluate(() =>
+            setTimeout(() => {
+                throw new Error('the last one');
+            }),
+        );
 
-        expect(errors).toEqual([]);
+        await expect.poll(() => errors).toEqual(['the last one']);
     });
 }
 

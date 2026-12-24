@@ -114,14 +114,22 @@ test('a closed panel stops looking', async ({ page }) => {
     await expect(frame(page).getByRole('list', { name: 'History' }).getByRole('button')).toHaveCount(2);
     await part(page, 'logo').click();
     await expect(box(page)).toBeHidden();
-    // The panel hears of it by a message, which the browser delivers in its own time, not the test's clock's.
-    await page.waitForTimeout(200);
+    // The panel hears of it by a message, which the browser delivers before one posted later.
+    const panel = page.frames().find((candidate) => candidate.url().includes('/_devtools?'));
+    await panel?.evaluate(
+        () =>
+            new Promise((heard) => {
+                window.addEventListener('message', heard, { once: true });
+                window.postMessage(null, location.origin);
+            }),
+    );
     const asked = api.asked;
 
     await page.clock.fastForward(20_000);
-    // A request it sent would reach the test's API only a moment later.
-    await page.waitForTimeout(300);
+    // A request it sent reaches the test's API before one sent later.
+    const answered = await panel?.evaluate(async () => (await fetch('/noop.js')).ok);
 
+    expect(answered).toBe(true);
     expect(api.asked).toBe(asked);
     await part(page, 'logo').click();
     await expect.poll(() => api.asked).toBe(asked + 1);

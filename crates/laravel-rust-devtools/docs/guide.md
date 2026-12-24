@@ -106,7 +106,7 @@ Whom the gate turns away, the session treats as on a path no route takes.
   hours, which the application checks itself, is `HttpOnly`, sent only to the same site and, over
   HTTPS, only over HTTPS; a new key, or a new `APP_KEY`, logs everyone out. The page takes five
   wrong keys a minute from one address, the one the connection comes from, whatever client a
-  proxy names. Behind a proxy, every client has the proxy's address, so a browser that entered the
+  proxy names; an IPv6 address counts with all others of its /64. Behind a proxy, every client has the proxy's address, so a browser that entered the
   key once gets a second cookie, `devtools_device`, as OWASP's
   [device cookies](https://owasp.org/www-community/Slow_Down_Online_Guessing_Attacks_with_Device_Cookies)
   do: for 30 days its wrong keys count on their own, five a minute, and wrong keys from anyone else

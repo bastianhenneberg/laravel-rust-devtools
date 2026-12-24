@@ -1,6 +1,8 @@
 //! `/_devtools/login`: the page where someone who isn't on the application's machine enters the
 //! key, which a cookie then carries.
 
+use std::net::{IpAddr, Ipv6Addr};
+
 use axum::http::HeaderValue;
 use laravel::container::Inject;
 use laravel::cookie::{Cookie, SameSite};
@@ -9,7 +11,6 @@ use laravel::http::{Redirect, Request, Response, StatusCode, header};
 use laravel::rate_limit::{self, Limit};
 use laravel::time::ToSpan;
 use laravel::validation::ValidRequest;
-use laravel_rust_support::ClientKey;
 
 use super::access::{self, Access, COOKIE, COOKIE_HOURS, DEVICE_COOKIE, DEVICE_DAYS, Proof};
 
@@ -36,8 +37,8 @@ pub(crate) async fn store(access: Inject<Access>, login: ValidRequest<Login>) ->
     let request = login.request();
     let attempts = access.remembered_device(request).map_or_else(
         || {
-            let client = access::peer(request).map_or_else(String::new, |peer| ClientKey::from(peer).to_string());
-            format!("devtools-login:{client}")
+            let network = access::peer(request).map_or_else(String::new, |peer| network(peer).to_string());
+            format!("devtools-login:{network}")
         },
         |device| format!("devtools-login:device:{device}"),
     );
@@ -65,6 +66,19 @@ pub(crate) async fn store(access: Inject<Access>, login: ValidRequest<Login>) ->
         .max_age(DEVICE_DAYS.days());
 
     Ok(Response::new(Redirect::to("/").with_cookie(key).with_cookie(device)))
+}
+
+/// Whom the limit counts at `peer`: an IPv4 address itself, an IPv6 address with all others of its /64, the block one
+/// connection usually gets.
+///
+/// `request.ip_network()` cuts the same way, but takes the client a trusted proxy names, and with
+/// `TRUSTED_PROXIES=*` anyone names a new one for each guess. laravel-rust 0.5 has the cut for an address of one's
+/// own only inside the framework; once `ip_network` is public there, it replaces this.
+fn network(peer: IpAddr) -> IpAddr {
+    match peer {
+        IpAddr::V4(_) => peer,
+        IpAddr::V6(address) => Ipv6Addr::from_bits(address.to_bits() & (u128::MAX << 64)).into(),
+    }
 }
 
 /// `POST /_devtools/logout`: the cookie, gone.
@@ -149,4 +163,19 @@ fn page(request: &Request, status: StatusCode, notice: Option<Notice>) -> larave
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_ipv6_address_counts_with_its_network_and_an_ipv4_address_alone() {
+        let of = |address: &str| network(address.parse().expect("an address")).to_string();
+
+        assert_eq!(of("2001:db8:1:2:3:4:5:6"), "2001:db8:1:2::");
+        assert_eq!(of("2001:db8:1:2:ffff::1"), "2001:db8:1:2::");
+        assert_ne!(of("2001:db8:1:3::1"), of("2001:db8:1:2::1"));
+        assert_eq!(of("203.0.113.7"), "203.0.113.7");
+    }
 }

@@ -49,8 +49,8 @@ sha2 = { version = "0.11.3", default-features = false }
 # to another thread with `block_in_place`, which the framework doesn't offer.
 tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread"] }
 # What this author's packages share (MIT, laravel-rust-support, with no dependency the framework doesn't
-# bring): which field names hold a secret, the same list as the audit log, the MCP log and the monitor; whom
-# the login's limit counts, an IPv6 address by its /64; and the key compared by its hash in constant time.
+# bring): which field names hold a secret, the same list as the audit log, the MCP log and the monitor; and
+# the key compared by its hash in constant time.
 laravel-rust-support = "0.1"
 
 [dev-dependencies]

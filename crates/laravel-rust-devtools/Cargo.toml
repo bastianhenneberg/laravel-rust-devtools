@@ -51,7 +51,7 @@ tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-th
 # What this author's packages share (MIT, laravel-rust-support, with no dependency the framework doesn't
 # bring): which field names hold a secret, the same list as the audit log, the MCP log and the monitor; and
 # the key compared by its hash in constant time.
-laravel-rust-support = "0.1"
+laravel-rust-support = "0.2"
 
 [dev-dependencies]
 laravel-rust = { version = "0.5.0", default-features = false, features = ["database-sqlite"] }

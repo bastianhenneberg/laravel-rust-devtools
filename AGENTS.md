@@ -60,6 +60,7 @@ Load the relevant skill under `.agents/skills/` (Claude Code finds them through 
 - `auth-and-authorization`, `database-and-models`, `queues-and-workflows`, `validation-and-input`,
   `inertia-frontend`, `testing-laravel-rust-apps` — the framework parts this crate builds on.
 - `upgrading-laravel-rust` — raising laravel-rust to a new release, with the upgrade guide its docs bring.
+- `ai-sdk` — agents, tools and embeddings with `laravel::ai`; this crate uses none of it so far.
 - `rust-best-practices` — general Rust: borrowing, errors, clippy, docs.
 - `shadcn` — shadcn/ui components and tokens for the panel. Loading it runs
   `npx shadcn@latest info --json` (read-only), and it may run `npx shadcn@latest` commands.

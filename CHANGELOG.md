@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.9.1 – 2026-12-24
+
+### Changed
+
+- The login page works out the /64 of an IPv6 address itself instead of through `laravel-rust-support`. Whom it counts
+  stays the same: the address the connection comes from, whatever client a proxy names.
+- The crate builds on laravel-rust-support 0.2. None of its types are part of the crate's API.
+
+### Documentation
+
+- The guide says that wrong keys from an IPv6 address count for its whole /64.
+
+### Upgrading
+
+Nothing to change.
+
 ## 0.9.0 – 2026-12-23
 
 The crate runs on `laravel-rust` 0.5. Nothing else changes: the pill, the panel and what they record stay the same.

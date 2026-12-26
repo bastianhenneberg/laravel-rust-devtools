@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Runs the steps of CI's Rust and Release build jobs with the Rust they use: .github/rust-version, in
-# the official rust image. The local toolchain may be another one, and a
-# newer clippy finds what an older one doesn't. `scripts/rust-like-ci.sh 1.101.0` tries another version,
-# as before raising .github/rust-version.
+# Runs the steps of CI's Rust and Release build jobs with the Rust they use: .github/rust-version, in Docker. The local
+# toolchain may be another one, and a newer clippy finds what an older one doesn't. `scripts/rust-like-ci.sh 1.102.0`
+# tries another version, as before raising .github/rust-version. The Rust comes from rustup on the image rust:1, and the
+# image with it is kept: Docker Hub may get the image of a release only days after it.
 #
 # Downloads and builds are kept in ~/.cache/laravel-rust-devtools-ci/<version>, owned by you; delete the
 # folder to free the space.
@@ -14,8 +14,8 @@ image="laravel-rust-devtools-ci:$version"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/laravel-rust-devtools-ci/$version"
 mkdir -p "$cache/cargo" "$cache/target"
 
-printf 'FROM rust:%s\nRUN rustup component add rustfmt clippy\n' "$version" |
-    docker build -q -t "$image" - >/dev/null
+printf 'FROM rust:1\nRUN rustup toolchain install %s --profile minimal -c rustfmt,clippy && rustup default %s\n' \
+    "$version" "$version" | docker build -q -t "$image" - >/dev/null
 
 # As yourself, so nothing in the repository or the cache belongs to root.
 docker run --rm --user "$(id -u):$(id -g)" \

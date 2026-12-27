@@ -6,7 +6,7 @@
 //! [CHANGELOG] with the steps to upgrade. Security fixes go to the latest minor version: report a vulnerability
 //! privately as described in [SECURITY.md].
 //!
-//! [CHANGELOG]: https://github.com/bastianhenneberg/laravel-rust-devtools/blob/main/crates/laravel-rust-devtools/CHANGELOG.md
+//! [CHANGELOG]: https://github.com/bastianhenneberg/laravel-rust-devtools/blob/main/CHANGELOG.md
 //! [SECURITY.md]: https://github.com/bastianhenneberg/laravel-rust-devtools/blob/main/SECURITY.md
 //!
 //! A floating toolbar for applications in development: a pill at the bottom of each page with its

@@ -10,12 +10,20 @@ set -euo pipefail
 
 root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 version=${1:-$(cat "$root/.github/rust-version")}
+shear=$(sed -n 's/.*tool: cargo-shear@\([0-9.]*\).*/\1/p' "$root/.github/workflows/ci.yml")
 image="laravel-rust-devtools-ci:$version"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/laravel-rust-devtools-ci/$version"
 mkdir -p "$cache/cargo" "$cache/target"
 
-printf 'FROM rust:1\nRUN rustup toolchain install %s --profile minimal -c rustfmt,clippy && rustup default %s\n' \
-    "$version" "$version" | docker build -q -t "$image" - >/dev/null
+# The quick checks come first. The spelling needs only Git and Perl, so it runs outside the image.
+echo "== scripts/check-spelling.sh"
+"$root/scripts/check-spelling.sh"
+
+docker build -q -t "$image" - >/dev/null <<EOF
+FROM rust:1
+RUN rustup toolchain install $version --profile minimal -c rustfmt,clippy && rustup default $version
+RUN cargo install cargo-shear --version $shear --locked --root /usr/local
+EOF
 
 # As yourself, so nothing in the repository or the cache belongs to root.
 docker run --rm --user "$(id -u):$(id -g)" \
@@ -26,6 +34,7 @@ docker run --rm --user "$(id -u):$(id -g)" \
     "$image" bash -euo pipefail -c '
         step() { echo "== $*"; "$@"; }
         rustc --version
+        step cargo shear --deny-warnings --locked
         step cargo fmt --all --check
         step cargo clippy --workspace --all-targets --locked -- -D warnings
         step cargo test --workspace --locked

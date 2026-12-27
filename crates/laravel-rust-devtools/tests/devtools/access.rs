@@ -745,6 +745,26 @@ async fn wrong_keys_are_limited() {
         .assert_redirect_to("/");
 }
 
+/// A server that listens on IPv6 sees an IPv4 client as `::ffff:203.0.113.1`, and those addresses all lie in one /64:
+/// each still counts alone.
+#[tokio::test]
+async fn wrong_keys_are_limited_for_each_ipv4_address_on_an_ipv6_socket() {
+    let root = root("wrong-mapped");
+    let app = create(&root, &[("DEVTOOLS_KEY", KEY)], DevtoolsServiceProvider::new());
+    let address = |last: u8| std::net::Ipv4Addr::new(203, 0, 113, last);
+    let enter = |ip: std::net::IpAddr, key: &'static str| app.post("/_devtools/login").with_ip(ip).form([("key", key)]);
+
+    for _ in 0..5 {
+        enter(address(1).to_ipv6_mapped().into(), "guess")
+            .await
+            .assert_status(422);
+    }
+
+    enter(address(1).to_ipv6_mapped().into(), KEY).await.assert_status(429);
+    enter(address(1).into(), KEY).await.assert_status(429);
+    enter(address(2).to_ipv6_mapped().into(), KEY).await.assert_redirect();
+}
+
 /// An IPv6 client has a whole /64 to take addresses from: it counts as one.
 #[tokio::test]
 async fn wrong_keys_are_limited_for_a_whole_ipv6_64() {

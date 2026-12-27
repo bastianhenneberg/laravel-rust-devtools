@@ -428,7 +428,7 @@ exist.
 | `GET` | `/_devtools/panel.js`, `/_devtools/panel.css` | The panel's script and styles |
 | `GET` | `/_devtools/api/traces` | The history as JSON, the newest first; `kind` and `limit` narrow it |
 | `GET` | `/_devtools/api/traces/{id}` | One trace as JSON |
-| `GET` | `/_devtools/api/traces/{id}/summary` | What the pill shows of one trace |
+| `GET` | `/_devtools/api/traces/{id}/summary` | What the pill shows of one trace; `204` while the history doesn't hold it |
 | `DELETE` | `/_devtools/api/traces` | Clears the history; `204` |
 | `GET`, `POST` | `/_devtools/login` | The page for the key, only with `DEVTOOLS_KEY` set |
 | `POST` | `/_devtools/logout` | Forgets the key's cookie |

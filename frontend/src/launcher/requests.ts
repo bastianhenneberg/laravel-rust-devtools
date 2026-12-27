@@ -159,7 +159,8 @@ export async function summary(fetcher: typeof fetch, id: string): Promise<Summar
         } catch {
             return null;
         }
-        if (response.status === 404) {
+        // Not written yet.
+        if (response.status === 204) {
             continue;
         }
         if (!response.ok) {

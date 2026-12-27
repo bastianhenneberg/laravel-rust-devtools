@@ -504,7 +504,7 @@ async fn a_trace_file_that_isn_t_a_trace_is_not_found() {
     }
     app.get(format!("/_devtools/api/traces/{}/summary", traces[1].id))
         .await
-        .assert_not_found();
+        .assert_no_content();
     app.get(format!("/_devtools/api/traces/{}", traces[2].id))
         .await
         .assert_ok();
@@ -525,11 +525,15 @@ async fn the_api_sums_one_trace_up() {
     assert_eq!(job.json()["repeated"], 0);
     assert!(job.json().get("spans").is_none());
 
-    for missing in ["0000019ad5c3e1f20000000000000001", "not-an-id"] {
-        app.get(format!("/_devtools/api/traces/{missing}/summary"))
-            .await
-            .assert_not_found();
-    }
+    // The pill asks before the trace is written.
+    let unwritten = app
+        .get("/_devtools/api/traces/0000019ad5c3e1f20000000000000001/summary")
+        .await;
+    unwritten.assert_no_content();
+    unwritten.assert_header("cache-control", "no-store");
+    app.get("/_devtools/api/traces/not-an-id/summary")
+        .await
+        .assert_not_found();
     app.get(format!("/_devtools/api/traces/{}/summary/more", traces[1].id))
         .await
         .assert_not_found();

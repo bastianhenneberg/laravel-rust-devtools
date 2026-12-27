@@ -99,6 +99,28 @@ for (const [what, answer] of [
     });
 }
 
+test('a trace not written yet leaves no error in the console', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+    const { asked } = await serve(page, { pages: { '/orders': html('<h1>Orders</h1>') } });
+    await page.goto(`${ORIGIN}/orders`);
+
+    await expect.poll(() => asked.length, { timeout: 5_000 }).toBe(7);
+    expect(errors).toEqual([]);
+});
+
+test('once the developer tools are closed, the pill asks no more', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+    const { asked } = await serve(page, { pages: { '/orders': html('<h1>Orders</h1>') }, traces: { page: 404 } });
+    await page.goto(`${ORIGIN}/orders`);
+
+    await expect.poll(() => errors.length).toBe(1);
+    // Longer than the pauses before the next looks.
+    await page.waitForTimeout(500);
+    expect(asked).toEqual(['page']);
+});
+
 test("the page's fetch still looks like fetch", async ({ page }) => {
     await serve(page, { pages: { '/orders': html('<h1>Orders</h1>') }, traces: TRACES });
     await page.goto(`${ORIGIN}/orders`);

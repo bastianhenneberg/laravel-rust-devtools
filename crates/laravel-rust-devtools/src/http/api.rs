@@ -46,12 +46,13 @@ pub(crate) async fn show(history: Inject<History>, Params(id): Params<TraceId>) 
     }
 }
 
-/// `GET /_devtools/api/traces/{id}/summary`: what a list shows of one trace, for the pill.
+/// `GET /_devtools/api/traces/{id}/summary`: what a list shows of one trace, for the pill. `204` for one the history
+/// doesn't hold: the pill asks before the trace is written, and browsers log a `404` as an error in the page's console.
 pub(crate) async fn summary(history: Inject<History>, Params(id): Params<TraceId>) -> laravel::Result<Response> {
     let store = Arc::clone(&history.0);
     match laravel::task::spawn_blocking(move || store.summary(id)).await?? {
         Some(summary) => Ok(unstored(summary)),
-        None => laravel::abort!(404),
+        None => Ok(NoContent.with_header(header::CACHE_CONTROL, "no-store")),
     }
 }
 

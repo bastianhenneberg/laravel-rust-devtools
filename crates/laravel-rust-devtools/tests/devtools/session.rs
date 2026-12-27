@@ -44,7 +44,7 @@ async fn back_returns_to_the_application_s_page_not_to_the_developer_tools() {
         ("/_devtools/panel.css".to_owned(), 200),
         ("/_devtools/api/traces".to_owned(), 200),
         (format!("/_devtools/api/traces/{trace}"), 404),
-        (format!("/_devtools/api/traces/{trace}/summary"), 404),
+        (format!("/_devtools/api/traces/{trace}/summary"), 204),
     ] {
         let devtools = app.get(&path).with_cookies_from(&page).await;
         assert_eq!(devtools.status().as_u16(), status, "{path}");

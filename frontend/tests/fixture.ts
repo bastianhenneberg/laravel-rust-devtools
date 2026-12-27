@@ -26,8 +26,8 @@ export interface Endpoint {
 export interface Site {
     /** The pages, by path. */
     pages: Record<string, string>;
-    /** The traces the API knows, by ID; a string is sent as it is, as HTML. */
-    traces?: Record<string, Trace | string>;
+    /** The traces the API knows, by ID; a string is sent as it is, as HTML, a number as the status. */
+    traces?: Record<string, Trace | string | number>;
     /** Headers of every page, such as a `Content-Security-Policy`. */
     headers?: Record<string, string>;
     /** Further responses of the application, by path. */
@@ -185,9 +185,12 @@ export async function serve(page: Page, site: Site): Promise<{ asked: string[] }
             if (typeof trace === 'string') {
                 return route.fulfill({ body: trace, contentType: 'text/html' });
             }
+            if (typeof trace === 'number') {
+                return route.fulfill({ status: trace, body: '' });
+            }
             return trace
                 ? route.fulfill({ body: summary(trace), contentType: 'application/json' })
-                : route.fulfill({ status: 404, body: '' });
+                : route.fulfill({ status: 204 });
         }
         const endpoint = site.endpoints?.[path];
         if (endpoint) {

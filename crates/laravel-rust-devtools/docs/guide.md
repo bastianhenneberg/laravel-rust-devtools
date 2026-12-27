@@ -99,7 +99,8 @@ Whom the gate turns away, the session treats as on a path no route takes.
   gate, lets anyone in. Or
   trust the proxy, `trust_proxies(["127.0.0.1"])`, and have it send `X-Forwarded-For` (in nginx,
   `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`): that header then stays and
-  shuts its requests out.
+  shuts its requests out. If the application names the headers it believes with `trust_forwarded_headers`,
+  `X-Forwarded-For` has to be among them: the framework removes the others, even a trusted proxy's.
 - **Anyone else enters the key**, `DEVTOOLS_KEY`, once at `/_devtools/login`. The key never goes
   in a URL, and the cookie the browser keeps doesn't hold it: it holds when it was issued and an
   HMAC-SHA256 of that time and the key under `APP_KEY`, encrypted as well. It lets in for 12

@@ -72,7 +72,7 @@ pub(crate) async fn store(access: Inject<Access>, login: ValidRequest<Login>) ->
 /// connection usually gets.
 ///
 /// `request.ip_network()` cuts the same way, but takes the client a trusted proxy names, and with
-/// `TRUSTED_PROXIES=*` anyone names a new one for each guess. laravel-rust 0.5 has the cut for an address of one's
+/// `TRUSTED_PROXIES=*` anyone names a new one for each guess. laravel-rust 0.7 has the cut for an address of one's
 /// own only inside the framework; once `ip_network` is public there, it replaces this.
 fn network(peer: IpAddr) -> IpAddr {
     match peer {

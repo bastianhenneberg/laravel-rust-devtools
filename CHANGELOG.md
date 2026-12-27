@@ -4,6 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the crate follows
 [Semantic Versioning](https://semver.org/).
 
+## 0.10.0 – 2026-12-27
+
+The crate runs on `laravel-rust` 0.7 and `laravel-rust-support` 0.3.
+
+### Changed
+
+- `GET /_devtools/api/traces/{id}/summary` answers `204` instead of `404` for a trace the history doesn't hold. The pill
+  asks before the trace is written, and browsers logged each `404` as an error in the page's console. A `404` now means
+  that the developer tools are closed, and the pill stops asking.
+
+### Documentation
+
+- The guide says that `X-Forwarded-For` has to be among the headers of `trust_forwarded_headers`, new in laravel-rust 0.7,
+  where a trusted proxy on the application's own machine is to be told from a local browser.
+
+### Upgrading
+
+This release requires laravel-rust 0.7. Upgrade the application to laravel-rust 0.7 first, as its `docs/upgrade.md`
+describes, and raise this dependency to `0.10` in the same step: an application on laravel-rust 0.7 can't use a crate
+built for 0.5.
+
+Nothing else changes in the application, unless code of yours reads the summary's address. The crate has no tables of
+its own and no `:ui` command, and its route parameters keep their names.
+
 ## 0.9.1 – 2026-12-24
 
 ### Changed

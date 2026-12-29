@@ -865,7 +865,7 @@ SOFTWARE.
 
 --------------------------------------------------------------------------------
 
-lucide-react 1.94.0 (ISC), in panel.js
+lucide-react 1.96.0 (ISC), in panel.js
 
 ISC License
 
